@@ -20,7 +20,7 @@ This is the technical reference. For setup and everyday controls, use the [macOS
 
 Google's [developer forum guidance](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283/2) directs third-party clients to ACP, which has no consumer quota method. Open Antigravity to check quota. Older background print-mode reads could open a Google sign-in page after an authentication or network failure. Aims keeps any existing Antigravity reminders and omits cached Antigravity quotas.
 
-Grok's ACP billing response can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. If Kiro's access has expired, open the native CLI to renew it before refreshing.
+Grok's ACP billing response can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. On Grok versions that do not expose this method, use the [Grok Usage dashboard](https://grok.com/dashboard/usage). If Kiro's access has expired, open the native CLI to renew it before refreshing.
 
 `aims usage --refresh` and the app's automatic five-minute refresh do not send a model prompt. Claude reads the exact profile's existing OAuth access through aims and requests Anthropic's usage API with a bounded timeout and response size. It never follows redirects, renews a token, writes credentials or falls back to a paid probe. If access has expired or is rejected, use that account in Claude Code and retry Refresh; API/token overrides do not fall back to an unrelated subscription login. The menu app receives only the credential-free usage snapshot. Native status-line reports continue to update the cache independently.
 

@@ -92,7 +92,7 @@ func Load(filter string) (Snapshot, error) {
 	for _, spec := range []struct{ id, name string }{{"kiro", "Kiro"}, {"grok", "Grok"}, {"agy", "Antigravity"}, {"opencode", "OpenCode"}} {
 		m := meters[spec.id]
 		p := Provider{ID: spec.id, Name: spec.name, Installed: m.Installed, Rows: []Row{}, Error: m.Error, AttemptedAt: m.AttemptedAt}
-		if p.Error != "" && spec.id != "agy" {
+		if p.Error != "" && spec.id != "agy" && p.Error != meter.GrokUsageUnavailable {
 			p.Error = "Usage refresh failed; the previous reading is retained. Check the provider CLI."
 		}
 		for i, r := range m.Rows {

@@ -18,6 +18,10 @@ import (
 // stdio`), which signs in with the CLI's cached login.
 type grok struct{}
 
+const GrokUsageUnavailable = "This Grok CLI does not report plan quota over ACP. Check usage in Grok."
+
+var errACPMethodNotFound = errors.New("ACP method not found")
+
 func (grok) ID() string    { return "grok" }
 func (grok) Title() string { return "Grok" }
 func (grok) Bin() string   { return "grok" }
@@ -25,6 +29,9 @@ func (grok) Bin() string   { return "grok" }
 func (grok) Read(ctx context.Context, bin string) Reading {
 	raw, err := acpCall(ctx, bin, []string{"agent", "stdio"}, "_x.ai/billing")
 	if err != nil {
+		if errors.Is(err, errACPMethodNotFound) {
+			return Reading{Error: GrokUsageUnavailable}
+		}
 		return Reading{Error: "grok: " + err.Error()}
 	}
 	return parseGrok(raw)
@@ -72,6 +79,7 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 			ID     *int            `json:"id"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
+				Code    int    `json:"code"`
 				Message string `json:"message"`
 			} `json:"error"`
 		}
@@ -79,6 +87,8 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 			continue
 		}
 		switch {
+		case *msg.ID == 2 && msg.Error != nil && msg.Error.Code == -32601:
+			return nil, errACPMethodNotFound
 		case msg.Error != nil:
 			return nil, errors.New(msg.Error.Message)
 		case *msg.ID == 1:
