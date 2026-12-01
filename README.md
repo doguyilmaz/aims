@@ -25,7 +25,7 @@
 
 - **Keep accounts separate.** Each account has its own login. Share history and settings, or keep them private.
 - **Keep sessions moving.** Supervised Claude/Codex sessions can continue on another account at a limit and return when the preferred account recovers.
-- **See your limits.** Claude, Codex, Kiro, Grok, Antigravity model groups and OpenCode budgets, with reported reset times and banked resets.
+- **See your limits.** Claude, Codex, Kiro, Grok and OpenCode budgets, with reported reset times and banked resets.
 
 ## Get started
 

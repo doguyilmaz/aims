@@ -1,5 +1,5 @@
 // Package meter reads the plan limits of AI tools aims does not run sessions
-// on yet (Antigravity, Grok, Kiro, OpenCode), through each tool's own CLI
+// on yet (Grok, Kiro, OpenCode), through each tool's own CLI
 // wherever it offers one.
 package meter
 
@@ -56,12 +56,11 @@ type Status struct {
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
 
-var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
+var all = []Meter{kiro{}, grok{}, opencode{}}
 
 // binOf finds the tool's CLI; AIMS_<ID>_BIN names another one.
-func binOf(m Meter) string {
-	name := m.Bin()
-	if v := os.Getenv("AIMS_" + strings.ToUpper(m.ID()) + "_BIN"); v != "" {
+func binOf(id, name string) string {
+	if v := os.Getenv("AIMS_" + strings.ToUpper(id) + "_BIN"); v != "" {
 		name = v
 	}
 	bin, _ := exec.LookPath(name)
@@ -82,9 +81,14 @@ func Cached() []Status {
 	fsx.ReadJSONLenient(path(), &cache)
 	var out []Status
 	for _, m := range all {
-		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m) != "", Reading: observedReading(cache[m.ID()])})
+		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m.ID(), m.Bin()) != "", Reading: observedReading(cache[m.ID()])})
 	}
-	return out
+	// Antigravity only supports ACP for third-party clients, and ACP has no
+	// quota call. Running the print command can start interactive Google OAuth.
+	return append(out, Status{
+		ID: "agy", Title: "Antigravity", Installed: binOf("agy", "agy") != "",
+		Reading: Reading{Error: "Check quota with /usage inside Antigravity."},
+	})
 }
 
 // Refresh asks every installed tool at once and saves what they report. A
@@ -97,7 +101,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
 			continue
 		}
-		bin := binOf(m)
+		bin := binOf(m.ID(), m.Bin())
 		if bin == "" {
 			continue
 		}
@@ -187,13 +191,4 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-func firstLine(b []byte) string {
-	for i, c := range b {
-		if c == '\n' || i == 120 {
-			return string(b[:i])
-		}
-	}
-	return string(b)
 }

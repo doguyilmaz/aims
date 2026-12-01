@@ -1,0 +1,16 @@
+[windows] skip 'the sentinel provider is a shell script'
+
+chmod 755 fake-agy
+env AIMS_AGY_BIN=$WORK/fake-agy
+exec aims usage --json --refresh
+stdout 'Check quota with /usage inside Antigravity'
+exec aims usage agy --refresh
+stdout 'Check quota with /usage inside Antigravity'
+exec aims usage agy --live
+stdout 'Check quota with /usage inside Antigravity'
+exec aims keepalive
+! exists $WORK/agy-started
+
+-- fake-agy --
+#!/bin/sh
+touch "$WORK/agy-started"

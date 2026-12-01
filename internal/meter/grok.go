@@ -23,12 +23,11 @@ func (grok) Title() string { return "Grok" }
 func (grok) Bin() string   { return "grok" }
 
 func (grok) Read(ctx context.Context, bin string) Reading {
-	login := grokLoginSnapshot(time.Now())
 	raw, err := acpCall(ctx, bin, []string{"agent", "stdio"}, "_x.ai/billing")
 	if err != nil {
 		return Reading{Error: "grok: " + err.Error()}
 	}
-	return enrichGrokWeb(ctx, raw, parseGrok(raw), login, time.Now())
+	return parseGrok(raw)
 }
 
 // acpCall starts an ACP agent, initializes it and returns the result of one
@@ -111,7 +110,7 @@ func parseGrok(raw []byte) Reading {
 		Tier string `json:"subscription_tier"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Config == nil || (doc.Config.CreditUsagePercent == nil && doc.Config.CurrentPeriod.End.IsZero()) {
-		return Reading{Error: "grok did not report its credits (" + firstLine(raw) + ")"}
+		return Reading{Error: "grok did not report its credits"}
 	}
 	c := doc.Config
 	w := tool.Window{ID: "credits", Label: label(c.CurrentPeriod.Type), ResetsAt: c.CurrentPeriod.End}

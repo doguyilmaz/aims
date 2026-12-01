@@ -8,6 +8,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/tool"
 )
 
 type fixtureMeter struct {
@@ -28,6 +29,7 @@ func (f fixtureMeter) Read(context.Context, string) Reading {
 
 func TestFailedRefreshRetainsAgeOfPreviousReading(t *testing.T) {
 	t.Setenv(config.HomeVar, t.TempDir())
+	t.Setenv("AIMS_AGY_BIN", path()+"-missing")
 	oldAll := all
 	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Error: "offline"}}}
 	t.Cleanup(func() { all = oldAll })
@@ -62,6 +64,20 @@ func TestLegacyFailureDoesNotClaimAnObservationTime(t *testing.T) {
 	r := observedReading(Reading{Error: "offline", At: time.Now(), Rows: []Row{{Name: "retained"}}})
 	if !r.At.IsZero() || r.AttemptedAt.IsZero() || len(r.Rows) != 1 {
 		t.Fatalf("legacy failure was presented as a successful fresh read: %+v", r)
+	}
+}
+
+func TestIncompleteNativeQuotaDoesNotReportZeroUsage(t *testing.T) {
+	kiro := parseKiro([]byte(`{"usageBreakdownList":[{"usageLimitWithPrecision":50,"nextDateReset":1893456000},{"usageLimitWithPrecision":50,"currentUsageWithPrecision":0}]}`))
+	opencode := parseOpenCode([]byte(`{"data":{"go":{"weekly":{"resetsAt":1893456000000},"monthly":{"percent":0}},"budgets":[{"limit":50},{"limit":50,"spent":0}]}}`))
+	for _, windows := range [][]tool.Window{
+		{kiro.Rows[0].Windows[0], kiro.Rows[1].Windows[0]},
+		opencode.Rows[0].Windows,
+		{opencode.Rows[1].Windows[0], opencode.Rows[2].Windows[0]},
+	} {
+		if !windows[0].PercentUnknown || windows[1].PercentUnknown || windows[1].Percent != 0 {
+			t.Fatalf("missing usage and explicit zero were conflated: %+v", windows)
+		}
 	}
 }
 
