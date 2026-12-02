@@ -45,15 +45,11 @@ func TestLoadDefaultsAndNormalize(t *testing.T) {
 func TestBrokenConfigIsNeverOverwritten(t *testing.T) {
 	home := testutil.Sandbox(t)
 	path := filepath.Join(home, ".aims", "config.json")
-	testutil.Write(t, path, `{"tools": {`)
-	if _, err := Load(); err == nil {
-		t.Fatal("broken config loaded")
-	}
-	if _, err := Update(func(*Config) error { return nil }); err == nil {
-		t.Fatal("broken config updated")
-	}
-	if testutil.Read(t, path) != `{"tools": {` {
-		t.Fatal("broken config was rewritten")
+	for _, data := range []string{"", `{"tools": {`, "null", `{"version":2}`, `{"tools":{"future":null}}`, `{"tools":{"claude":{"profiles":{"../work":{}}}}}`, `{"tools":{"codex":{"profiles":{"work":{"share":"typo"}}}}}`} {
+		testutil.Write(t, path, data)
+		if _, err := Update(func(*Config) error { return nil }); err == nil || testutil.Read(t, path) != data {
+			t.Fatalf("invalid config accepted or overwritten: %q", data)
+		}
 	}
 }
 
@@ -251,5 +247,18 @@ func TestProjectOrder(t *testing.T) {
 	})
 	if err != nil || c.Tools["claude"].Projects != nil || strings.Join(c.Tools["claude"].Order, ",") != "a" {
 		t.Errorf("cleaned: %v %+v", err, c.Tools["claude"])
+	}
+}
+
+func TestLegacyProfileNamesAndNullState(t *testing.T) {
+	testutil.Sandbox(t)
+	testutil.Write(t, configPath(), `{"tools":{"claude":{"profiles":{"work-":{},"other.":{}}}}}`)
+	c, err := Load()
+	if err != nil || len(c.Tools["claude"].Order) != 2 {
+		t.Fatalf("legacy config: %v %v", c, err)
+	}
+	testutil.Write(t, statePath(), "null")
+	if err := UpdateState("claude", "work-", func(p *ProfileState) { p.NeedsLogin = true }); err != nil || !LoadState().Get("claude", "work-").NeedsLogin {
+		t.Fatalf("null cache recovery: %v", err)
 	}
 }

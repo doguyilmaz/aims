@@ -7,10 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
@@ -44,8 +43,10 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = os.Environ()
+	cmd, err := proc.CommandContext(ctx, bin, args, nil)
+	if err != nil {
+		return nil, err
+	}
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	in, err := cmd.StdinPipe()
@@ -64,6 +65,14 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	}()
+	// A descendant may still hold the peer end after the native CLI exits.
+	// Close our pipes on cancellation so the scanner and writer can return.
+	stopClose := context.AfterFunc(ctx, func() {
+		_ = out.Close()
+		_ = in.Close()
+	})
+	defer stopClose()
+
 	send := func(id int, m string, params any) error {
 		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": m, "params": params})
 		_, err := in.Write(append(b, '\n'))
@@ -74,6 +83,7 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 	}
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	expected := 1
 	for sc.Scan() {
 		var msg struct {
 			ID     *int            `json:"id"`
@@ -83,7 +93,7 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.ID == nil {
+		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.ID == nil || *msg.ID != expected || msg.Result == nil && msg.Error == nil {
 			continue
 		}
 		switch {
@@ -92,6 +102,7 @@ func acpCall(ctx context.Context, bin string, args []string, method string) (jso
 		case msg.Error != nil:
 			return nil, errors.New(msg.Error.Message)
 		case *msg.ID == 1:
+			expected = 2
 			if err := send(2, method, map[string]any{}); err != nil {
 				return nil, err
 			}

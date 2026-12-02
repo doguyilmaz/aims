@@ -16,6 +16,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
@@ -69,6 +70,14 @@ func binOf(id, name string) string {
 
 func path() string { return filepath.Join(config.Home(), "meters.json") }
 
+func loadReadings() map[string]Reading {
+	var cache map[string]Reading
+	if !fsx.ReadJSONLenient(path(), &cache) || cache == nil {
+		return map[string]Reading{}
+	}
+	return cache
+}
+
 // Load returns the last reading of every installed tool.
 func Load() []Status {
 	return slices.DeleteFunc(Cached(), func(s Status) bool { return !s.Installed })
@@ -77,8 +86,7 @@ func Load() []Status {
 // Cached keeps previous readings visible when a native CLI is temporarily
 // absent from PATH. It does not contact any provider.
 func Cached() []Status {
-	var cache map[string]Reading
-	fsx.ReadJSONLenient(path(), &cache)
+	cache := loadReadings()
 	var out []Status
 	for _, m := range all {
 		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m.ID(), m.Bin()) != "", Reading: observedReading(cache[m.ID()])})
@@ -121,11 +129,13 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		return nil, nil
 	}
 	err := fsx.WithLock(path(), func() error {
-		cache := map[string]Reading{}
-		fsx.ReadJSONLenient(path(), &cache)
+		cache := loadReadings()
 		for id, r := range got {
+			old := observedReading(cache[id])
+			if old.AttemptedAt.After(r.AttemptedAt) && !old.AttemptedAt.After(config.Now()) {
+				continue
+			}
 			if r.Error != "" && len(r.Rows) == 0 {
-				old := observedReading(cache[id])
 				r.Plan, r.Rows = old.Plan, old.Rows
 				r.At = old.At // retain the age of the numbers, not the failed attempt
 			}
@@ -180,7 +190,10 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, err := proc.CommandContext(ctx, bin, args, nil)
+	if err != nil {
+		return nil, err
+	}
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,5 +79,48 @@ func TestCanceledCodexRequestsStopTheirWorkers(t *testing.T) {
 				t.Fatal("Codex worker survived the completed canceled request")
 			}
 		})
+	}
+}
+
+func TestAppServerProtocolFailureAndCancellation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX helper")
+	}
+	for _, tc := range []struct{ name, script, want string }{
+		{"rejected", `read -r line
+echo '{"id":0,"error":{"message":"rejected fixture"}}'`, "rejected fixture"},
+		{"inherited stdout", `sleep 6 & wait`, "did not answer in time"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "codex")
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+tc.script+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			timeout := 8 * time.Second
+			if tc.name == "inherited stdout" {
+				timeout = 750 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			start := time.Now()
+			_, err := rpc(ctx, tool.Home{Bin: bin}, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || (tc.name == "inherited stdout" && time.Since(start) > 4*time.Second) {
+				t.Fatalf("unexpected result after %s: %v", time.Since(start), err)
+			}
+		})
+	}
+}
+
+func TestMissingAccountOrLimitsIsUnknown(t *testing.T) {
+	for _, data := range []string{"null", "{}"} {
+		if p := interpret(&reply{Result: []byte(data)}, nil); p.Status != tool.ProbeError {
+			t.Errorf("accepted missing account: %+v", p)
+		}
+		if p := interpret(&reply{Result: []byte(`{"account":{"type":"chatgpt"}}`)}, &reply{Result: []byte(data)}); p.UsageReported || p.UsageError == "" {
+			t.Errorf("accepted missing quota: %+v", p)
+		}
+	}
+	if p := interpret(&reply{Result: []byte(`{"account":null,"requiresOpenaiAuth":false}`)}, nil); p.Status != tool.ProbeOK {
+		t.Fatalf("broke explicit no-auth backend: %+v", p)
 	}
 }

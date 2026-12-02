@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestAttachedUsesPreparedPATH(t *testing.T) {
@@ -37,10 +38,28 @@ func TestAttachedUsesPreparedPATH(t *testing.T) {
 	if err != nil || resolved != bin {
 		t.Fatalf("prepared PATH lookup: %s %v", resolved, err)
 	}
-	code, err := RunAttached(name, []string{"-test.run=^TestAttachedPATHHelper$"}, env, "")
+	if runtime.GOOS == "windows" {
+		// An npm native shim launches the same test image through each entry point.
+		shim := filepath.Join(dir, "fixture.cmd")
+		if err := os.WriteFile(shim, []byte("@ECHO OFF\r\n\"%dp0%\\"+name+"\" %*\r\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		name = "fixture"
+	}
+	args := []string{"-test.run=^TestAttachedPATHHelper$"}
+	code, err := RunAttached(name, args, env, "")
 	if err != nil || code != 23 {
 		t.Fatalf("child did not use prepared PATH: %d %v", code, err)
 	}
+	_, code, err = OutputContextInDir(t.Context(), name, args, env, t.TempDir(), 10*time.Second)
+	if err != nil || code != 23 {
+		t.Fatalf("helper did not use prepared command: %d %v", code, err)
+	}
+	result, err := RunCaptured(name, args, CaptureOptions{Env: env, Dir: t.TempDir(), Timeout: 10 * time.Second})
+	if err != nil || result.Code != 23 {
+		t.Fatalf("headless run did not use prepared command: %+v %v", result, err)
+	}
+
 }
 
 func TestAttachedPATHHelper(t *testing.T) {

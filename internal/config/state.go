@@ -54,8 +54,10 @@ type State map[tool.ID]map[string]*ProfileState
 
 // LoadState reads the state. It is a cache: a damaged file reads as empty.
 func LoadState() State {
-	s := State{}
-	fsx.ReadJSONLenient(statePath(), &s)
+	var s State
+	if !fsx.ReadJSONLenient(statePath(), &s) || s == nil {
+		return State{}
+	}
 	return s
 }
 

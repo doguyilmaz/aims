@@ -109,3 +109,62 @@ func TestOpenCodeKeepsZeroBudgetsGoAndPerModelLimits(t *testing.T) {
 		t.Fatal("per-model spend was guessed from an aggregate")
 	}
 }
+
+func TestNullMeterCacheAndEmptyKiroReport(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	if err := os.WriteFile(path(), []byte("null"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := all
+	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Plan: "fixture plan"}}}
+	t.Cleanup(func() { all = old })
+	if _, err := Refresh(t.Context(), "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadReadings()["fixture"]; got.Plan != "fixture plan" {
+		t.Fatalf("lost reading: %+v", got)
+	}
+	for _, raw := range []string{"null", "{}", `{"usageBreakdownList":[]}`} {
+		if parseKiro([]byte(raw)).Error == "" {
+			t.Errorf("empty quota accepted: %s", raw)
+		}
+	}
+}
+
+func TestDelayedCommitRetainsNewerObservation(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	originalMeters, originalClock := all, config.Now
+	t.Cleanup(func() { all, config.Now = originalMeters, originalClock })
+	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Plan: "delayed"}}}
+	now := time.Now().UTC()
+	config.Now = func() time.Time { return now }
+	for _, tc := range []struct {
+		name  string
+		stamp time.Time
+		want  string
+	}{
+		{"newer completed read", now.Add(-time.Second), "already saved"},
+		{"clock corrected", now.Add(time.Hour), "delayed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := fsx.WriteJSON(path(), map[string]Reading{"fixture": {Plan: "already saved", AttemptedAt: tc.stamp}}, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// This reading completes first, then waits for the batch to acquire the file lock.
+			first := true
+			config.Now = func() time.Time {
+				if first {
+					first = false
+					return now.Add(-time.Minute)
+				}
+				return now
+			}
+			if _, err := Refresh(t.Context(), "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			if got := loadReadings()["fixture"].Plan; got != tc.want {
+				t.Errorf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}

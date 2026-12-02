@@ -39,15 +39,21 @@ func kiroDB() string {
 }
 
 func (kiro) Read(ctx context.Context, _ string) Reading {
+	if _, err := os.Stat(kiroDB()); os.IsNotExist(err) {
+		return Reading{Error: "kiro-cli is not logged in"}
+	}
 	q := func(sql string) (string, error) {
-		out, code, err := proc.Output("sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
+		out, code, err := proc.OutputContext(ctx, "sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
 		if err == nil && code != 0 {
 			err = fmt.Errorf("sqlite3 exited %d", code)
 		}
 		return strings.TrimSpace(out), err
 	}
 	tokRaw, err := q("select value from auth_kv where key='kirocli:odic:token'")
-	if err != nil || tokRaw == "" {
+	if err != nil {
+		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
+	}
+	if tokRaw == "" {
 		return Reading{Error: "kiro-cli is not logged in"}
 	}
 	profRaw, _ := q("select value from state where key='api.codewhisperer.profile'")
@@ -151,6 +157,9 @@ func parseKiro(raw []byte) Reading {
 			}
 		}
 		r.Rows = append(r.Rows, Row{Name: name, Windows: []tool.Window{w}, Detail: detail})
+	}
+	if len(r.Rows) == 0 {
+		return Reading{Error: "Kiro did not report a usable allowance"}
 	}
 	return r
 }

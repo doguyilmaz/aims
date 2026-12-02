@@ -6,6 +6,8 @@
 package config
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -155,6 +157,8 @@ func ensureHome() error { return os.MkdirAll(Home(), 0o700) }
 // ProfilesRoot holds the profile directories aims creates.
 func ProfilesRoot() string { return filepath.Join(Home(), "profiles") }
 
+// Older releases also allowed trailing punctuation in registered names.
+var storedNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`)
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,38}[A-Za-z0-9])?$`)
 
 // ValidName reports whether s can name a profile.
@@ -182,8 +186,36 @@ func LoadIn(dir string) (*Config, error) {
 
 func load() (*Config, error) {
 	c := &Config{Version: 1, Failover: Failover{Auto: true, CooldownMinutes: 300, Threshold: 95}}
-	if _, err := fsx.ReadJSON(configPath(), c); err != nil {
+	data, err := os.ReadFile(configPath())
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(data, &c); err != nil {
+			return nil, fmt.Errorf("%s is not valid JSON: %w", fsx.Tildify(configPath()), err)
+		}
+	case !errors.Is(err, os.ErrNotExist):
 		return nil, err
+	}
+	if c == nil {
+		return nil, fmt.Errorf("config.json must contain a configuration object")
+	}
+	if c.Version != 1 {
+		return nil, fmt.Errorf("unsupported config.json version %d", c.Version)
+	}
+	for id, t := range c.Tools {
+		if tools.Get(id) == nil {
+			return nil, fmt.Errorf("unsupported tool %q in config.json", id)
+		}
+		if t == nil {
+			continue // normalize fills a missing tool
+		}
+		for name, p := range t.Profiles {
+			if !storedNameRe.MatchString(name) {
+				return nil, fmt.Errorf("invalid %s profile name %q in config.json", id, name)
+			}
+			if p != nil && p.Share != "" && !ValidShare(p.Share) {
+				return nil, fmt.Errorf("invalid sharing mode %q for %s/%s in config.json", p.Share, id, name)
+			}
+		}
 	}
 	c.normalize()
 	return c, nil
