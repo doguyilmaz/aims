@@ -28,8 +28,22 @@ try {
     $start.Arguments = 'mcp'
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
-    $running = [Diagnostics.Process]::Start($start)
+    $start.RedirectStandardOutput = $true
+    # Windows PowerShell's Process.StandardInput uses Console.InputEncoding.
+    # MCP expects UTF-8 JSON lines without a byte-order mark.
+    $previousEncoding = [Console]::InputEncoding
     try {
+        [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+        $running = [Diagnostics.Process]::Start($start)
+    } finally {
+        [Console]::InputEncoding = $previousEncoding
+    }
+    try {
+        $running.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"installer-test","version":"1.0.0"}}}')
+        $response = $running.StandardOutput.ReadLineAsync()
+        if (!$response.Wait(10000) -or !$response.Result -or (ConvertFrom-Json $response.Result).id -ne 1) {
+            throw 'fixture MCP server did not initialize before upgrade'
+        }
         & $installer
         if ($running.HasExited) { throw 'upgrade interrupted the existing CLI process' }
     } finally {
