@@ -28,6 +28,17 @@ stdout '"providerInstances"'
 ! stdout 'unknownFutureSetting'
 cmp $WORK/t3-settings.json t3.json
 
+# Target one account and inspect its effective setup without changing settings.
+exec aims bridge t3 claude@work --settings $WORK/export.json --check --json
+stdout '"profile": "work"'
+stdout '"binaryPath":'
+stdout '"homePath":'
+! stdout 'codex_aims'
+! stdout 'managed-token-ref'
+! exec aims bridge t3 claude@missing --settings $WORK/export.json
+stderr 'no claude profile'
+cmp $WORK/t3-settings.json t3.json
+
 # Re-exporting is idempotent and never rewrites an existing destination.
 exec aims bridge t3 --settings $WORK/export.json
 ! stdout '  add:'

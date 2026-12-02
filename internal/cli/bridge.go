@@ -73,21 +73,22 @@ func newBridgeCmd() *cobra.Command {
 
 func newBridgeT3Cmd() *cobra.Command {
 	var settings, output string
-	var asJSON bool
+	var asJSON, check bool
 	cmd := &cobra.Command{
-		Use:   "t3",
+		Use:   "t3 [tool@profile]",
 		Short: "Plan T3 Code connections to aims' existing CLI accounts",
 		Long: "Builds an additive plan for T3 Code's existing-CLI providers. Existing\n" +
 			"providers and all other settings are preserved. Managed T3 logins stay\n" +
 			"separate; aims' credential files are never read or copied.\n\n" +
-			"By default this only previews the plan. --json prints the new entries.\n" +
+			"By default this previews account paths and new entries. Use --check to\n" +
+			"inspect local plugins and MCP configuration, or --json for a JSON plan.\n" +
 			"--output writes merged settings to a NEW private file and refuses to\n" +
 			"overwrite any file or write to live settings. Review it, close T3 fully,\n" +
 			"and back up its settings before installing it. Never replace settings\n" +
 			"while T3 is running; regenerate the export if its settings have changed.",
-		Example: "aims bridge t3\naims bridge t3 --json\naims bridge t3 --output ./t3-settings.aims.json\naims bridge t3 --settings /path/to/settings.json",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Example: "aims bridge t3\naims bridge t3 claude@work --check\naims bridge t3 codex@personal --json\naims bridge t3 --output ./t3-settings.aims.json\naims bridge t3 --settings /path/to/settings.json",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if output != "" && asJSON {
 				return fmt.Errorf("choose --json or --output")
 			}
@@ -101,9 +102,24 @@ func newBridgeT3Cmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan, err := bridge.PlanT3(cfg, settings)
+			var only *bridge.Selection
+			if len(args) > 0 {
+				m := toolAt.FindStringSubmatch(args[0])
+				if m == nil {
+					return fmt.Errorf("use a profile such as claude@work or codex@personal")
+				}
+				a, err := parseTool(m[1])
+				if err != nil {
+					return err
+				}
+				only = &bridge.Selection{Tool: a.ID(), Profile: m[2]}
+			}
+			plan, err := bridge.PlanT3(cfg, settings, only)
 			if err != nil {
 				return err
+			}
+			if check {
+				plan.CheckIntegrations(cfg)
 			}
 			if asJSON {
 				return writeJSON(cmd, plan)
@@ -115,6 +131,13 @@ func newBridgeT3Cmd() *cobra.Command {
 			}
 			for _, id := range plan.Reuse {
 				fmt.Fprintln(out, "  keep existing connection: "+id)
+			}
+			for _, c := range plan.Connections {
+				home := c.HomePath
+				if home == "" {
+					home = "(leave blank; use the exported environment)"
+				}
+				fmt.Fprintf(out, "  %s@%s → %s\n    Binary path: %s\n    Home path: %s\n", c.Tool, c.Profile, c.InstanceID, c.BinaryPath, home)
 			}
 			for _, w := range plan.Warnings {
 				fmt.Fprintln(out, "  ! "+w)
@@ -139,6 +162,7 @@ func newBridgeT3Cmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&check, "check", false, "check plugin sharing and MCP configuration locally without starting providers")
 	cmd.Flags().StringVar(&settings, "settings", "", "T3 server settings file (default: $T3CODE_HOME/userdata/settings.json or ~/.t3/userdata/settings.json)")
 	cmd.Flags().StringVar(&output, "output", "", "write merged settings to a NEW private export file")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the additive plan as JSON; existing settings and secrets are omitted")

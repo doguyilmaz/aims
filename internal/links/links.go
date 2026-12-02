@@ -569,12 +569,52 @@ func dropUnused(o Options, name string) (Report, error) {
 	return r, nil
 }
 
+func (o Options) wrongType(name string, fi os.FileInfo) bool {
+	if fi == nil {
+		return false
+	}
+	if name == o.Layout.SettingsFile {
+		return fi.IsDir()
+	}
+	return !fi.IsDir() && slices.Contains(o.Layout.SharedDirs, name)
+}
+
+func seedSettings(path, contents string) error {
+	f, err := fsx.CreatePrivateTemp(filepath.Dir(path), ".aims-settings-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.WriteString(contents)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+	if err := renameNoReplace(f.Name(), path); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
+}
+
 func ensureOne(o Options, name string) (Report, error) {
 	target := filepath.Join(o.Hub, name)
 	link := filepath.Join(o.Dir, name)
 	lfi := fsx.Lstat(link)
 	hfi := fsx.Stat(target)
 	r := Report{Name: name}
+	// Publish a complete, valid file before either home installs its first integration.
+	if name == o.Layout.SettingsFile && hfi == nil {
+		if _, err := os.Lstat(target); err == nil {
+			return Report{Name: name, Action: Conflict, Detail: "shared settings target is unavailable; existing link kept"}, nil
+		} else if !os.IsNotExist(err) {
+			return r, err
+		}
+		if o.Layout.InitialSettings != "" && (lfi == nil || pointsTo(link, target)) {
+			if err := seedSettings(target, o.Layout.InitialSettings); err != nil {
+				return r, err
+			}
+			hfi = fsx.Stat(target)
+		}
+	}
 	if o.MissingOnly && lfi != nil && !pointsTo(link, target) && !(hfi != nil && sameFile(lfi, hfi)) && !slices.Contains(o.Layout.LockDirs, name) && !(o.StateShared && o.Layout.IsDisposable(name)) {
 		return Report{Name: name, Action: Conflict, Detail: "independent entry kept; reconcile explicitly with aims sync after closing affected tools"}, nil
 	}
@@ -584,7 +624,10 @@ func ensureOne(o Options, name string) (Report, error) {
 	if hfi != nil && !hfi.IsDir() && !hfi.Mode().IsRegular() {
 		return Report{Name: name, Action: Conflict, Detail: "shared target is a special file; left untouched"}, nil
 	}
-	if hfi != nil && (!hfi.IsDir() && slices.Contains(o.Layout.SharedDirs, name) || hfi.IsDir() && name == o.Layout.SettingsFile) {
+	if o.wrongType(name, lfi) && lfi.Mode()&fs.ModeSymlink == 0 && !isJunction(link) {
+		return Report{Name: name, Action: Conflict, Detail: "local entry has the wrong file type; left untouched"}, nil
+	}
+	if o.wrongType(name, hfi) {
 		return Report{Name: name, Action: Conflict, Detail: "shared target has the wrong file type; left untouched"}, nil
 	}
 	if tfi := fsx.Lstat(target); lfi != nil && tfi != nil && (tfi.Mode()&fs.ModeSymlink != 0 || isJunction(target)) && !pointsTo(link, target) && !(hfi != nil && sameFile(lfi, hfi)) {
@@ -610,7 +653,7 @@ func ensureOne(o Options, name string) (Report, error) {
 	case lfi != nil && lfi.Mode()&fs.ModeSymlink != 0, lfi != nil && isJunction(link):
 		if pointsTo(link, target) {
 			if hfi == nil && slices.Contains(o.Layout.SharedDirs, name) {
-				if err := os.MkdirAll(target, 0o755); err != nil {
+				if err := fsx.MkdirAllPrivate(target); err != nil {
 					return r, err
 				}
 				r.Action = Linked
@@ -629,7 +672,7 @@ func ensureOne(o Options, name string) (Report, error) {
 			r.Action = Linked
 			return r, makeLink(target, link, hfi.IsDir())
 		case slices.Contains(o.Layout.SharedDirs, name):
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := fsx.MkdirAllPrivate(target); err != nil {
 				return r, err
 			}
 			r.Action = Linked

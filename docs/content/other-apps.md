@@ -136,11 +136,14 @@ T3 supports multiple provider instances. Its **managed** Codex connections manag
 
 ```bash
 aims bridge t3
-aims bridge t3 --json
+aims bridge t3 claude@work --check
+aims bridge t3 codex@personal --json
 aims bridge t3 --output ./t3-settings.aims.json
 ```
 
-The first command previews an additive plan. `--json` prints new provider entries and diagnostics, without disclosing existing settings. `--output` creates a **new**, owner-readable file containing the original settings plus those entries. It refuses existing files, symlinks and the live settings path. The live application and its settings stay untouched.
+The preview maps each aims profile to its T3 instance and shows the binary and home paths for that account. Select one profile to inspect or export it independently. T3's **Configure manually** flow uses the fields of the selected instance. Finding the native CLI on PATH does not enumerate the accounts registered in aims. The generated entries include the environment required to route each login. See [T3's existing Codex login setup](https://github.com/pingdotgg/t3code/blob/0353e276be35d8ab1a84d0d009db8c5bb7388cdd/docs/user/providers-codex.md).
+
+`--json` prints new provider entries and diagnostics, without disclosing existing settings. `--output` creates a **new**, owner-readable file containing the original settings plus those entries. It refuses existing files, symlinks and the live settings path. The live application and its settings stay untouched.
 
 The merged export retains any inline secrets already present in the original T3 settings. Keep that file private and out of version control; use `--json` when you only need the credential-free additions. aims never reads or copies the CLI credential files or keychain entries.
 
@@ -148,7 +151,7 @@ The exporter:
 
 - Creates separate existing-CLI connections with names such as `aims · Codex / personal`.
 - Reuses an existing direct connection when its configured login matches exactly; a managed connection or matching history path is insufficient.
-- Preserves all existing provider instances, model selections and unknown settings. A reserved instance ID with different settings is an error, never overwritten.
+- Preserves all existing provider instances, model selections and unknown settings. An existing aims instance can retain its label, MCP environment and launch arguments. Conflicting login or aims routing on its reserved ID stops the export.
 - Sets database and memory routing consistently with aims. Profiles with their own history stay private; independent databases are retained.
 - Preserves the unset `CLAUDE_CONFIG_DIR` for an adopted default login. Explicitly setting it to `~/.claude` would select another macOS keychain entry and another `.claude.json`.
 - Refuses profiles with custom `env`, rather than exporting API keys or silently dropping account settings. Use `aims exec` for those profiles, or configure the connection manually. Relative or tilde Claude homes are also refused because T3 expands them and could change their keychain identity.
@@ -174,6 +177,12 @@ For Antigravity sessions, use [T3's Antigravity provider](https://github.com/pin
 For account quotas, run [`/usage` inside Antigravity](https://antigravity.google/docs/cli/commands/usage). T3's Antigravity Usage view reports tokens and cost from local conversation history.
 
 ### MCP startup after switching providers
+
+Run `aims bridge t3 codex@personal --check` or `aims bridge t3 claude@work --check` before starting a thread. The check inspects the local profile and the selected instance. It reports broken plugin/settings sharing, differences in Claude user MCP registrations, and Codex MCP environment requirements and executable path problems in the base configuration. Launch arguments can override that configuration. Secret resolution, executable lookup on the T3 server's PATH, plugin-provided MCP servers, project trust and OAuth sign-in are runtime checks.
+
+- A plugin installed in the user's CLI home is visible to profiles that share both its registry and settings. For existing profiles, `aims doctor` inspects missing links and independent entries.
+- Claude user MCP registrations live in a per-login file. A normal `aims claude` launch synchronizes the participating profiles. T3's direct CLI and `aims bridge run` do not perform that sync. After changing a user registration, finish affected work and use `aims sync claude` if the check reports a difference.
+- For a project-scoped Claude MCP server, open the same project in T3 and review Claude's project approval. The working directory selects the project's `.mcp.json`. A plugin or marketplace referenced by a local path must also exist on the machine running the provider.
 
 T3 can reuse a running Codex app-server across turns. Provider environment and launch arguments take effect when T3 starts a new app-server. If the old process keeps reporting the same warnings after you save the provider settings, let provider work finish, then quit and reopen T3 to start a fresh process.
 

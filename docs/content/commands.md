@@ -204,14 +204,15 @@ Start a native CLI with the preferred or explicit account. stdin, stdout, stderr
 
 Start an installed upstream `claude-agent-acp` or `codex-acp` with the selected aims account environment. The adapter keeps its bundled native runtime and explicit executable overrides. On Windows, standard npm command shims run through their recorded Node entrypoint or native executable, with arguments passed directly. Custom batch scripts require an explicit native/runtime command (for example `aims exec -- node <adapter-entrypoint>`). No protocol translation, adapter downloads or preview upgrades happen in aims. See [ACP clients](../other-apps#acp-clients).
 
-### `aims bridge t3`
+### `aims bridge t3 [tool@profile]`
 
-Previews additive T3 Code existing-CLI connections for aims profiles. Existing providers, defaults and unknown settings are retained; managed T3 logins remain separate. Use T3's import flow to add available CLI conversations to its own thread list.
+Shows the native binary, home and instance for each aims profile. A selector such as `claude@work` limits the preview or export to one account. Existing providers, defaults and unknown settings are retained; managed T3 logins remain separate. Use T3's import flow to add available CLI conversations to its own thread list.
 
 | Flag | |
 | --- | --- |
 | `--settings` | Read another T3 server settings file instead of `$T3CODE_HOME/userdata/settings.json` or `~/.t3/userdata/settings.json` |
-| `--json` | Print new connections and diagnostics; omit existing settings and credentials |
+| `--check` | Inspect local plugin sharing, Claude user MCP registration differences and Codex MCP startup requirements. |
+| `--json` | Print the profile mapping, new connections and diagnostics. |
 | `--output` | Write merged settings to a **new**, private export file. Refuses existing paths, symlinks and live settings. |
 
 Close T3 before installing a reviewed export, generate it from the latest settings and retain a backup. The exporter does not modify running apps, copy credentials or change sharing modes. See [T3 Code setup](../other-apps#t3-code) for activation, keychain identity and import limits.

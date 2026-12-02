@@ -272,6 +272,8 @@ type Layout struct {
 	SkillsDir string
 	// SettingsFile is the shared settings entry used by integrations.
 	SettingsFile string
+	// InitialSettings is the minimal valid file used to link a shared home before its first native edit.
+	InitialSettings string
 	// Markers are entries only the tool's own folder has. An existing folder
 	// given as a profile's --dir must hold one, so a code repository (with its
 	// own CLAUDE.md or plugins/) is never mistaken for a config folder.
