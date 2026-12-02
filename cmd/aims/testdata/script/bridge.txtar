@@ -4,6 +4,14 @@ stdout '"tool": "codex"'
 ! exists $HOME/.aims
 ! exists $HOME/.t3
 
+# Testscript can hard-link its command names to one executable on Linux.
+# The bridge requires native providers with a distinct file identity from aims.
+mkdir fixture-providers
+cp $TEST_PROVIDER_BINARY fixture-providers/claude$exe
+cp $TEST_PROVIDER_BINARY fixture-providers/codex$exe
+env AIMS_CLAUDE_BIN=$WORK/fixture-providers/claude$exe
+env AIMS_CODEX_BIN=$WORK/fixture-providers/codex$exe
+
 exec aims add claude default --existing
 exec aims add claude work
 exec aims add codex default --existing
@@ -18,6 +26,8 @@ cmp $WORK/t3-settings.json t3.json
 grep '"unknownFutureSetting"' $WORK/export.json
 grep '"managed-token-ref"' $WORK/export.json
 grep '"setupMode": "existing"' $WORK/export.json
+grep '"binaryPath": ".*fixture-providers.*claude' $WORK/export.json
+grep '"binaryPath": ".*fixture-providers.*codex' $WORK/export.json
 grep '"name": "CLAUDE_CONFIG_DIR"' $WORK/export.json
 ! exists $HOME/.t3
 
