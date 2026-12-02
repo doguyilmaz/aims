@@ -103,8 +103,8 @@ func TestT3EnvironmentPreservesDefaultKeychainAndPrivateHistory(t *testing.T) {
 			if i.Config["homePath"] != "" || m["CLAUDE_CONFIG_DIR"] != "" {
 				t.Fatal("export created a different default keychain identity")
 			}
-			if _, ok := m["CLAUDE_CONFIG_DIR"]; !ok {
-				t.Fatal("export did not clear an inherited Claude home")
+			if _, ok := m["CLAUDE_CONFIG_DIR"]; ok {
+				t.Fatal("an explicitly empty Claude home hides the default plugins")
 			}
 		}
 		if i.Driver == "codex" && strings.HasSuffix(i.DisplayName, "/ other") {
@@ -139,6 +139,32 @@ func TestT3ReusesOnlyExactDirectLogin(t *testing.T) {
 				t.Fatalf("reuse: %v", p.Reuse)
 			}
 		})
+	}
+}
+
+func TestT3DefaultClaudeDistinguishesInheritedAndLegacyEmptyHomes(t *testing.T) {
+	cfg := setup(t)
+	only := &Selection{"claude", "default"}
+	file := filepath.Join(t.TempDir(), "settings.json")
+	testutil.Write(t, file, `{"providerInstances":{"manual":{"driver":"claudeAgent","config":{"homePath":""}}}}`)
+	p, err := PlanT3(cfg, file, only)
+	if err != nil || len(p.Add) != 1 || len(p.Reuse) != 0 {
+		t.Fatalf("treated an unknown manual login as the default: %+v %v", p, err)
+	}
+	if !strings.Contains(strings.Join(p.Warnings, " "), "T3 server with CLAUDE_CONFIG_DIR unset") {
+		t.Fatal("omitted requirement on server environment")
+	}
+	id := p.Add[0]
+	old := p.Instances[id]
+	old.Environment = append(old.Environment, Variable{"CLAUDE_CONFIG_DIR", ""})
+	b, _ := json.Marshal(map[string]any{"providerInstances": map[string]any{id: old}})
+	testutil.Write(t, file, string(b))
+	p, err = PlanT3(cfg, file, only)
+	if err != nil || !slices.Contains(p.Reuse, id) || !strings.Contains(strings.Join(p.Warnings, " "), "remove the empty CLAUDE_CONFIG_DIR row") {
+		t.Fatalf("did not diagnose the legacy instance: %+v %v", p, err)
+	}
+	if testutil.Read(t, file) != string(b) {
+		t.Fatal("rewrote an existing connection")
 	}
 }
 
@@ -266,7 +292,7 @@ func TestT3OpaqueCredentialAndHomeOverrides(t *testing.T) {
 		{"relative", `[]`, false},
 	} {
 		raw, _ := json.Marshal(map[string]any{"driver": "codex", "config": map[string]string{"homePath": tc.home}, "environment": json.RawMessage(tc.env)})
-		if got := sameT3Login(raw, cfg, a, "other"); got != tc.reuse {
+		if got := sameT3Login(raw, cfg, a, "other", false); got != tc.reuse {
 			t.Errorf("home %q env %s: got %v", tc.home, tc.env, got)
 		}
 	}

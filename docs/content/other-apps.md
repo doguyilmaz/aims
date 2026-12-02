@@ -153,7 +153,7 @@ The exporter:
 - Reuses an existing direct connection when its configured login matches exactly; a managed connection or matching history path is insufficient.
 - Preserves all existing provider instances, model selections and unknown settings. An existing aims instance can retain its label, MCP environment and launch arguments. Conflicting login or aims routing on its reserved ID stops the export.
 - Sets database and memory routing consistently with aims. Profiles with their own history stay private; independent databases are retained.
-- Preserves the unset `CLAUDE_CONFIG_DIR` for an adopted default login. Explicitly setting it to `~/.claude` would select another macOS keychain entry and another `.claude.json`.
+- For an adopted default Claude login, leave **Home path** blank, remove any `CLAUDE_CONFIG_DIR` environment row and start the T3 server with that variable unset. An empty row can hide installed plugins. Setting it to `~/.claude` selects a different macOS keychain entry and account file. The preview flags the empty row in an older connection.
 - Refuses profiles with custom `env`, rather than exporting API keys or silently dropping account settings. Use `aims exec` for those profiles, or configure the connection manually. Relative or tilde Claude homes are also refused because T3 expands them and could change their keychain identity.
 
 T3 server settings normally live at `~/.t3/userdata/settings.json`, or `$T3CODE_HOME/userdata/settings.json`. For another installation:
@@ -183,6 +183,7 @@ Run `aims bridge t3 codex@personal --check` or `aims bridge t3 claude@work --che
 - A plugin installed in the user's CLI home is visible to profiles that share both its registry and settings. For existing profiles, `aims doctor` inspects missing links and independent entries.
 - Claude user MCP registrations live in a per-login file. A normal `aims claude` launch synchronizes the participating profiles. T3's direct CLI and `aims bridge run` do not perform that sync. After changing a user registration, finish affected work and use `aims sync claude` if the check reports a difference.
 - For a project-scoped Claude MCP server, open the same project in T3 and review Claude's project approval. The working directory selects the project's `.mcp.json`. A plugin or marketplace referenced by a local path must also exist on the machine running the provider.
+- For a local stdio server declared by a legacy `.codex-plugin/plugin.json` package, Codex 0.173.0 resolves a relative `cwd` against the installed plugin directory. Set `"cwd": "."` and pass the packaged script as a relative argument. This was tested with both an adopted login and a shared profile. The root `plugin.json` Agent Plugins format has its own placeholder expansion. [Codex plugin configuration parser](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/codex-mcp/src/plugin_config.rs) · [Agent Plugins parser](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/codex-mcp/src/agent_plugin_config.rs)
 
 T3 can reuse a running Codex app-server across turns. Provider environment and launch arguments take effect when T3 starts a new app-server. If the old process keeps reporting the same warnings after you save the provider settings, let provider work finish, then quit and reopen T3 to start a fresh process.
 

@@ -98,12 +98,12 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 			// in profile names without accidentally merging two accounts.
 			id := instance.Driver + "_aims_" + hex.EncodeToString([]byte(name))
 			if raw, reserved := p.existing[id]; reserved {
-				if !sameT3Login(raw, cfg, a, name) || !sameT3Routing(raw, instance, a.Layout().HomeEnv) {
+				if !sameT3Login(raw, cfg, a, name, true) || !sameT3Routing(raw, instance, a.Layout().HomeEnv) {
 					return nil, fmt.Errorf("T3 instance %q already exists with different settings for its login or routing; review the existing connection before exporting", id)
 				}
 			} else {
 				for _, k := range keys {
-					if sameT3Login(p.existing[k], cfg, a, name) {
+					if sameT3Login(p.existing[k], cfg, a, name, false) {
 						id = k
 						break
 					}
@@ -116,6 +116,17 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 				p.Add = append(p.Add, id)
 			}
 			p.Connections = append(p.Connections, T3Connection{Selection: Selection{a.ID(), name}, InstanceID: id, BinaryPath: instance.Config["binaryPath"], HomePath: instance.Config["homePath"]})
+			if a.ID() == "claude" && cfg.HomeEnv(a.ID(), name) == "" {
+				var existing storedT3Instance
+				if raw := p.existing[id]; raw != nil {
+					_ = json.Unmarshal(raw, &existing)
+				}
+				w := "start the T3 server with CLAUDE_CONFIG_DIR unset so the native CLI uses this default login and its plugins"
+				if _, present := existing.variable(a.Layout().HomeEnv); present {
+					w = "remove the empty CLAUDE_CONFIG_DIR row from this T3 instance, then " + w
+				}
+				p.Warnings = append(p.Warnings, "claude/"+name+": "+w)
+			}
 		}
 	}
 	if len(p.Add)+len(p.Reuse) == 0 {
@@ -189,6 +200,11 @@ func t3Instance(cfg *config.Config, a tool.Adapter, name string) (T3Instance, er
 		i.Config["setupMode"], i.Config["shadowHomePath"] = "existing", ""
 	}
 	m := routing(cfg, a, name)
+	// Claude uses the presence of this variable for plugin discovery. T3
+	// transmits an empty value literally and cannot unset a server variable.
+	if id == "claude" && home == "" {
+		delete(m, l.HomeEnv)
+	}
 	for _, k := range l.ConflictingEnv {
 		m[k] = ""
 	}
@@ -245,7 +261,7 @@ func (v storedT3Variable) literal() (string, bool) {
 
 // sameT3Login recognizes a configured direct CLI. A managed account, shared
 // transcript path or opaque credential override cannot establish identity.
-func sameT3Login(raw json.RawMessage, cfg *config.Config, a tool.Adapter, name string) bool {
+func sameT3Login(raw json.RawMessage, cfg *config.Config, a tool.Adapter, name string, reserved bool) bool {
 	var i storedT3Instance
 	if json.Unmarshal(raw, &i) != nil || i.Enabled != nil && !*i.Enabled || i.Config.Mode == "managed" || i.Config.Shadow != "" {
 		return false
@@ -275,8 +291,14 @@ func sameT3Login(raw json.RawMessage, cfg *config.Config, a tool.Adapter, name s
 		got = fsx.Abs(got)
 	} else {
 		v, found := i.variable(a.Layout().HomeEnv)
+		if !found {
+			// A generated default Claude instance intentionally inherits the
+			// server's home. Its reserved ID and routing are checked together.
+			// A manual connection with no home information is ambiguous.
+			return reserved && a.ID() == "claude" && cfg.HomeEnv(a.ID(), name) == ""
+		}
 		value, known := v.literal()
-		if !found || !known {
+		if !known {
 			return false
 		}
 		got = value
