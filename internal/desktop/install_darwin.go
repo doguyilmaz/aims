@@ -24,9 +24,8 @@ func binaryPlistXML(data []byte) ([]byte, error) {
 	return cmd.Output()
 }
 
-// Install copies an explicitly selected app or builds the matching source
-// shipped with the running CLI during the source-preview release phase.
-func Install(ctx context.Context, from string, out, stderr io.Writer) error {
+// Install uses the reviewed release in the tap, or the bundled source during preview.
+func Install(ctx context.Context, from string, build bool, out, stderr io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -34,9 +33,29 @@ func Install(ctx context.Context, from string, out, stderr io.Writer) error {
 	destination := filepath.Join(home, "Applications", "Aims Usage.app")
 	if from != "" {
 		if _, err := os.Stat(from); os.IsNotExist(err) {
-			return fmt.Errorf("local bundle %q was not found. Run aims app install to build the app here, or pass the full path to an existing Aims Usage.app", from)
+			return fmt.Errorf("local bundle %q was not found. Run aims app install, or pass the full path to an existing Aims Usage.app", from)
 		}
 		return installBundle(ctx, from, destination)
+	}
+	if !build {
+		release, err := readUsageRelease(ctx, usageManifestURL)
+		if err != nil {
+			return fmt.Errorf("checking the Aims Usage release (use aims app install --build for the source preview): %w", err)
+		}
+		if release != nil {
+			fmt.Fprintf(stderr, "Downloading Aims Usage %s (build %s)…\n", release.Version, release.Build)
+			return release.install(ctx, release.archiveURL(), destination)
+		}
+		fmt.Fprintln(stderr, "The first packaged Aims Usage release is pending.")
+	}
+	swift, err := exec.LookPath("swift")
+	if err != nil {
+		return fmt.Errorf("the source preview requires Swift 6.2.0 or newer; install the toolchain or supply an existing bundle with --from")
+	}
+	if swift == "/usr/bin/swift" && os.Getenv("DEVELOPER_DIR") == "" {
+		if err := exec.CommandContext(ctx, "/usr/bin/xcode-select", "-p").Run(); err != nil {
+			return fmt.Errorf("the source preview requires Apple developer tools with Swift 6.2.0 or newer; install them or supply an existing bundle with --from")
+		}
 	}
 	dir, err := os.MkdirTemp("", "aims-app-source-")
 	if err != nil {

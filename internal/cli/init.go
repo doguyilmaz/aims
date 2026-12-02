@@ -80,12 +80,12 @@ aims init --yes --current personal --second work --share settings`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := runInit(cmd.Context(), o); err != nil {
 				if app && errors.Is(err, errNoTools) {
-					return installApp(cmd, "")
+					return installApp(cmd, "", false)
 				}
 				return err
 			}
 			if app {
-				return installApp(cmd, "")
+				return installApp(cmd, "", false)
 			}
 			if ui.Interactive() && !o.yes {
 				return offerDesktopApp(cmd)

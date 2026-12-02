@@ -78,7 +78,7 @@ For the optional native menu bar, Edge Dock and pinned overview, see [Aims Usage
 
 ### `aims app` (macOS only)
 
-Install/open the optional menu bar and Edge Dock. `aims app install` builds the source embedded in the macOS CLI with Swift 6.2.0 or newer. Use `aims app install --from '/path/to/Aims Usage.app'` for an existing bundle. Both paths verify the signature and install to `~/Applications`. `aims app open` launches the detected bundle. `aims app status --json` is read-only; `aims app link-cli` exposes a bundled CLI in `~/.local/bin` only when no CLI is on PATH and never overwrites a file/link. Add the directory to PATH if needed. No shell file is changed.
+Run `aims app` to open the optional menu bar and Edge Dock. On first use in a terminal, it offers to install and open Aims Usage. `aims app install` installs it in `~/Applications`. The installer uses the reviewed archive from the tap when published. During source preview it builds from bundled source with Swift 6.2.0 or newer. Select the source explicitly with `--build` or install an existing bundle with `--from '/path/to/Aims Usage.app'`. `aims app status --json` reports the detected paths. `aims app link-cli` can expose the bundled CLI in `~/.local/bin` when no CLI is on PATH. Add that directory to PATH if needed.
 
 The TUI's **m** shortcut and `init --app` / `setup --app` lead to this installation. App controls and optional informational doctor checks are absent on Linux and Windows. `doctor --fix` never installs it.
 

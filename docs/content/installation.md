@@ -78,14 +78,17 @@ Release archives for every platform, with `checksums.txt`, are on the [releases 
 
 The menu bar, Edge Dock and overview ship together in **Aims Usage.app**. The app includes an aims executable and reads your existing aims configuration and native provider logins. Standalone CLI/package-manager updates remain separate.
 
-With a CLI built from this revision, install the source preview from any project on macOS 14.0.0 or newer. Install Apple’s Swift 6.2.0 or newer toolchain first. SwiftPM downloads the pinned Sparkle dependency during the first build.
+With a CLI built from this revision, run this from any project on macOS 14.0.0 or newer.
 
 ```sh
-aims app install
-aims app open
+aims app
 ```
 
-The CLI builds its bundled app source in a temporary folder, verifies the signature, and installs the app in `~/Applications`. To install a bundle you already built or downloaded, use `aims app install --from '/path/to/Aims Usage.app'`. The interactive `aims app` menu offers both paths. Run `aims app status --json` to see the installed path.
+The command opens an installed copy. On a fresh Mac it offers to install and open the app. Use `aims app install` for installation alone, or `aims app status --json` to check the installed path.
+
+The first packaged release is pending. During this preview the installer builds from bundled source using Swift 6.2.0 or newer. SwiftPM downloads the pinned Sparkle dependency on the first build. Once the signed ZIP and its install record are published, the same command downloads the reviewed archive and checks its checksum, app signature and macOS Gatekeeper assessment. Homebrew and Swift are optional for that path.
+
+For development use `aims app install --build`. Use `aims app install --from '/path/to/Aims Usage.app'` for an existing bundle. Each method installs to `~/Applications`.
 
 The published v0.5.0 CLI predates the bundled-source installer. With that version, build from the Aims repository using `scripts/build-macos-app.sh` and pass the resulting app's absolute path to `--from`. The separate `aims-usage` cask and public signed app archive await their first release.
 

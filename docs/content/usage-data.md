@@ -65,7 +65,7 @@ The development app and standalone aims may be different versions. Older aims ca
 
 Aims Usage includes pinned Sparkle 2.10.1 support. Signed release builds with a configured HTTPS update feed and public verification key offer **Check for Updates…** in More and Settings → Updates & About. Automatic checks are opt-in, and automatic installation and system profiling default to off. The menu, Edge Dock and bundled aims update together. A custom aims executable or the provider CLIs still update through their own installers.
 
-The prepared Homebrew cask is named `aims-usage`, declares Sparkle updates, installs `Aims Usage.app` and declares the standalone `aims` cask as a dependency. The app cask has no separate binary link or profile/login cleanup; an existing CLI keeps its installer ownership. The release preparation workflow retains the signed ZIP, appcast and cask for review without publishing them.
+The prepared Homebrew cask is named `aims-usage`, declares Sparkle updates and installs `Aims Usage.app`. The app cask has no separate binary link or profile/login cleanup; an existing CLI keeps its installer ownership. The release preparation workflow retains the signed ZIP, appcast, cask and CLI install record for review without publishing them.
 
 Development and fixture preview builds have no active update channel. CI development artifacts are not public updater releases. Preparing a public release requires signing/notarization credentials, the matching Sparkle private key and publication of the signed archive plus appcast. Installation/relaunch still needs a two-build smoke test before enabling a production feed. Removing or updating the app does not remove aims data, logins, reminders or history.
 

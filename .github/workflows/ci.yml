@@ -53,7 +53,7 @@ jobs:
           go build -o "$RUNNER_TEMP/aims" ./cmd/aims
           (
             cd "$RUNNER_TEMP/aims-project"
-            HOME="$RUNNER_TEMP/aims-test-home" "$RUNNER_TEMP/aims" app install
+            HOME="$RUNNER_TEMP/aims-test-home" "$RUNNER_TEMP/aims" app install --build
           )
           mkdir -p dist
           ditto "$RUNNER_TEMP/aims-test-home/Applications/Aims Usage.app" 'dist/Aims Usage.app'

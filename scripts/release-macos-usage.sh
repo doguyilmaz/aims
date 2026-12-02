@@ -45,5 +45,12 @@ python3 -B "$repo/scripts/verify-macos-appcast.py" "$output/usage-appcast.xml" "
 python3 -B "$repo/scripts/prepare-macos-usage-cask.py" "$archive" \
   --version "$AIMS_USAGE_VERSION" --build "$AIMS_USAGE_BUILD_NUMBER" \
   --url-prefix "$AIMS_USAGE_DOWNLOAD_URL_PREFIX" --output "$output/aims-usage.rb"
-(cd "$output" && shasum -a 256 ./*.zip usage-appcast.xml aims-usage.rb > checksums.txt)
+files=("$(basename "$archive")" usage-appcast.xml aims-usage.rb)
+if [[ "${AIMS_USAGE_DOWNLOAD_URL_PREFIX%/}" == "https://github.com/doguyilmaz/aims/releases/download/usage-v${AIMS_USAGE_VERSION}-${AIMS_USAGE_BUILD_NUMBER}" ]]; then
+  python3 -B "$repo/scripts/prepare-macos-usage-cask.py" "$archive" \
+    --version "$AIMS_USAGE_VERSION" --build "$AIMS_USAGE_BUILD_NUMBER" \
+    --url-prefix "$AIMS_USAGE_DOWNLOAD_URL_PREFIX" --manifest --output "$output/aims-usage.json"
+  files+=(aims-usage.json)
+fi
+(cd "$output" && shasum -a 256 "${files[@]}" > checksums.txt)
 echo "Prepared signed artifacts in $output; no release or update feed was published."

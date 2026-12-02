@@ -16,8 +16,8 @@ func TestBinaryBundleMetadata(t *testing.T) {
 	if err := exec.Command("/usr/bin/plutil", "-convert", "binary1", path).Run(); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := readBundle(bundle); err != nil || version != "0.3.0" {
-		t.Fatalf("binary metadata not recognized: %s %v", version, err)
+	if version, err := readBundle(bundle); err != nil || version.Marketing != "0.3.0" {
+		t.Fatalf("binary metadata not recognized: %+v %v", version, err)
 	}
 }
 
@@ -66,8 +66,17 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 }
 
 func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
-	err := Install(t.Context(), filepath.Join(t.TempDir(), "missing.app"), io.Discard, io.Discard)
+	err := Install(t.Context(), filepath.Join(t.TempDir(), "missing.app"), false, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "aims app install") {
 		t.Fatalf("missing bundle: %v", err)
+	}
+}
+
+func TestExplicitBuildWithoutToolchain(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	err := Install(t.Context(), "", true, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "Swift 6.2.0") {
+		t.Fatalf("missing toolchain: %v", err)
 	}
 }

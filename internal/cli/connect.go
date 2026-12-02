@@ -47,7 +47,7 @@ aims setup --tools codex --no-skill`,
 				if cmd.Flags().NFlag() != 1 {
 					return fmt.Errorf("use aims setup --app separately from tool integration flags")
 				}
-				return installApp(cmd, "")
+				return installApp(cmd, "", false)
 			}
 			if cmd.Flags().NFlag() == 0 && ui.Interactive() {
 				cfg, err := config.Load()
