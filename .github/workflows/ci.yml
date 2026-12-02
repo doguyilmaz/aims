@@ -49,7 +49,14 @@ jobs:
         id: macos-app
         if: runner.os == 'macOS'
         run: |
-          scripts/build-macos-app.sh
+          mkdir -p "$RUNNER_TEMP/aims-project" "$RUNNER_TEMP/aims-test-home"
+          go build -o "$RUNNER_TEMP/aims" ./cmd/aims
+          (
+            cd "$RUNNER_TEMP/aims-project"
+            HOME="$RUNNER_TEMP/aims-test-home" "$RUNNER_TEMP/aims" app install
+          )
+          mkdir -p dist
+          ditto "$RUNNER_TEMP/aims-test-home/Applications/Aims Usage.app" 'dist/Aims Usage.app'
           codesign --verify --deep --strict 'dist/Aims Usage.app'
           plutil -lint 'dist/Aims Usage.app/Contents/Info.plist'
           app_version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' 'dist/Aims Usage.app/Contents/Info.plist')

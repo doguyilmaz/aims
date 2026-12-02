@@ -13,13 +13,18 @@ import (
 func newAppCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "app", Short: "Install or open the macOS menu bar and Edge Dock",
-		Long: "Aims Usage includes the menu bar, optional Edge Dock and pinned overview.\nIt bundles aims; an existing standalone CLI keeps its own installer.\nThe public cask is separate from aims. Source previews can use install --from.",
+		Long: "Aims Usage includes the menu bar, optional Edge Dock and pinned overview.\nIt bundles aims; an existing standalone CLI keeps its own installer.\nBuild the app from bundled source with Swift 6.2.0 or newer, or supply a signed local bundle with install --from.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runAppMenu(cmd) },
 	}
 	var from string
-	install := &cobra.Command{Use: "install", Short: "Install with Homebrew or an explicitly selected local app", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return installApp(cmd, from) }}
+	install := &cobra.Command{Use: "install", Short: "Build from bundled source or install an existing local app", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("from") && strings.TrimSpace(from) == "" {
+				return fmt.Errorf("--from requires the path to an existing Aims Usage.app")
+			}
+			return installApp(cmd, fsx.ExpandHome(from))
+		}}
 	install.Flags().StringVar(&from, "from", "", "copy a signature-verified local Aims Usage.app to ~/Applications; never replace an existing app")
 	var asJSON bool
 	status := &cobra.Command{Use: "status", Short: "Show app and terminal command installation", Args: cobra.NoArgs,
@@ -52,7 +57,7 @@ func runAppMenu(cmd *cobra.Command) error {
 		return printAppStatus(cmd, s, false)
 	}
 	choice := "install"
-	opts := []ui.Option{{Label: "Install Aims Usage", Value: "install", Hint: "public Homebrew cask; retains your existing CLI"}, {Label: "Install a local app…", Value: "local", Hint: "source preview or a downloaded bundle"}}
+	opts := []ui.Option{{Label: "Install Aims Usage", Value: "install", Hint: "build from bundled source using Swift 6.2.0 or newer"}, {Label: "Install a local app…", Value: "local", Hint: "source preview or a downloaded bundle"}}
 	if s.Installed {
 		choice = "open"
 		opts = []ui.Option{{Label: "Open Aims Usage", Value: "open"}, {Label: "Show installation", Value: "status"}}
@@ -63,8 +68,8 @@ func runAppMenu(cmd *cobra.Command) error {
 	}
 	switch choice {
 	case "local":
-		path := "dist/Aims Usage.app"
-		if err := ui.NewRail().Input("Aims Usage.app path", "The signature is verified; existing apps are kept.", path, &path, func(value string) error {
+		path := ""
+		if err := ui.NewRail().Input("Aims Usage.app path", "Enter the path to an existing bundle, for example ~/Downloads/Aims Usage.app.", path, &path, func(value string) error {
 			if strings.TrimSpace(value) == "" {
 				return fmt.Errorf("choose an Aims Usage.app path")
 			}
@@ -87,10 +92,10 @@ func installApp(cmd *cobra.Command, from string) error {
 	if status := desktop.Inspect(); from == "" && status.Installed {
 		return printAppStatus(cmd, status, false)
 	}
-	if err := desktop.Install(cmd.Context(), from, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+	if err := desktop.Install(cmd.Context(), from, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 		return err
 	}
-	if from != "" && desktop.Inspect().CLIPath == "" {
+	if desktop.Inspect().CLIPath == "" {
 		path, err := desktop.LinkCLI("")
 		if err != nil {
 			return fmt.Errorf("app installed; terminal command was kept: %w", err)
@@ -121,7 +126,7 @@ func offerDesktopApp(cmd *cobra.Command) error {
 		return nil
 	}
 	install := false
-	if err := ui.NewRail().Confirm("Add the macOS menu bar and Edge Dock?", "Optional Homebrew app. You can also install later with aims app install.", &install); err != nil {
+	if err := ui.NewRail().Confirm("Add the macOS menu bar and Edge Dock?", "Builds locally with Swift 6.2.0 or newer. You can also install later with aims app install.", &install); err != nil {
 		return err
 	}
 	if install {

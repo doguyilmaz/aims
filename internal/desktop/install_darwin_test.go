@@ -65,27 +65,9 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 	}
 }
 
-func TestBrewInstallKeepsExistingCLIInstaller(t *testing.T) {
-	dir := t.TempDir()
-	log := filepath.Join(dir, "args")
-	if err := os.WriteFile(filepath.Join(dir, "aims"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	// The fixture only records arguments; no package manager is run.
-	if err := os.WriteFile(filepath.Join(dir, "brew"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$AIMS_TEST_BREW_ARGS\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	t.Setenv("AIMS_TEST_BREW_ARGS", log)
-	if err := Install(context.Background(), "", nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	args, _ := os.ReadFile(log)
-	if string(args) != "install\n--cask\n--skip-cask-deps\n"+Cask+"\n" {
-		t.Fatalf("unexpected brew args: %s", args)
-	}
-	data, _ := os.ReadFile(filepath.Join(dir, "aims"))
-	if !strings.Contains(string(data), "exit 0") {
-		t.Fatal("existing CLI changed")
+func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
+	err := Install(t.Context(), filepath.Join(t.TempDir(), "missing.app"), io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "aims app install") {
+		t.Fatalf("missing bundle: %v", err)
 	}
 }

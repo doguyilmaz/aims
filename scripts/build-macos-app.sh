@@ -111,7 +111,7 @@ if [[ "$preview" == true ]]; then
   cp "$repo/macos/AimsUsage/Fixtures/usage.json" "$build/Aims Usage.app/Contents/Resources/usage-preview.json"
 fi
 python3 "$repo/scripts/configure-macos-updates.py" "$build/Aims Usage.app/Contents/Info.plist"
-"$repo/scripts/sign-macos-app.sh" "$build/Aims Usage.app"
+/bin/bash "$repo/scripts/sign-macos-app.sh" "$build/Aims Usage.app"
 mkdir -p "$repo/dist"
 # Refuse to replace an unrelated directory or a symbolic link.
 if [[ -e "$app" || -L "$app" ]]; then

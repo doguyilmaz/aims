@@ -14,7 +14,6 @@ import (
 )
 
 const BundleID = "com.doguyilmaz.aims.usage"
-const Cask = "doguyilmaz/tap/aims-usage"
 
 func Supported() bool { return runtime.GOOS == "darwin" }
 

@@ -78,17 +78,16 @@ Release archives for every platform, with `checksums.txt`, are on the [releases 
 
 The menu bar, Edge Dock and overview ship together in **Aims Usage.app**. The app includes an aims executable and reads your existing aims configuration and native provider logins. Standalone CLI/package-manager updates remain separate.
 
-**Source preview:** the signed public app archive, `aims-usage` cask and production Sparkle feed have not been activated. Build from a checkout containing the app on macOS 14.0.0+ with Swift 6.2.0+ and the Go version declared in `go.mod` available on `PATH`:
+With a CLI built from this revision, install the source preview from any project on macOS 14.0.0 or newer. Install Apple’s Swift 6.2.0 or newer toolchain first. SwiftPM downloads the pinned Sparkle dependency during the first build.
 
 ```sh
-scripts/build-macos-app.sh
-'dist/Aims Usage.app/Contents/Resources/aims' app install --from 'dist/Aims Usage.app'
-"$HOME/Applications/Aims Usage.app/Contents/Resources/aims" app open
+aims app install
+aims app open
 ```
 
-This copies the verified bundle to `~/Applications` without replacing an existing app. It exposes the bundled CLI at `~/.local/bin/aims` only when no terminal CLI exists; add that directory to PATH if needed. Existing CLI installations and shell files remain intact. Set up Claude/Codex profiles with `aims init`; for an existing custom `AIMS_HOME`, select that same folder in the app's Settings. Provider CLIs manage their own logins. See [Aims Usage for macOS](../macos-usage) for the complete guide and preview images.
+The CLI builds its bundled app source in a temporary folder, verifies the signature, and installs the app in `~/Applications`. To install a bundle you already built or downloaded, use `aims app install --from '/path/to/Aims Usage.app'`. The interactive `aims app` menu offers both paths. Run `aims app status --json` to see the installed path.
 
-On macOS, the CLI offers `aims app`, `aims app install`, `aims app open` and `aims app status --json`; the TUI offers **m**, and init/setup expose `--app`. Public installation uses the app cask after its release; source previews use `--from` above. The prepared app cask also installs the CLI dependency, while a direct download already includes a bundled CLI. **More → Terminal command…** in the app adds that command to `~/.local/bin` without overwriting an existing CLI. These app-specific commands/options and doctor checks are absent on Linux/Windows. An absent optional app is informational in doctor and never installed by `doctor --fix`.
+The published v0.5.0 CLI predates the bundled-source installer. With that version, build from the Aims repository using `scripts/build-macos-app.sh` and pass the resulting app's absolute path to `--from`. The separate `aims-usage` cask and public signed app archive await their first release.
 
 ## Check it works
 
