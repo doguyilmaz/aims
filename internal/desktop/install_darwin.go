@@ -79,10 +79,16 @@ func Install(ctx context.Context, from string, build bool, out, stderr io.Writer
 	}
 	revision := "development"
 	if info, ok := debug.ReadBuildInfo(); ok {
+		dirty := false
 		for _, setting := range info.Settings {
 			if setting.Key == "vcs.revision" {
 				revision = setting.Value
+			} else if setting.Key == "vcs.modified" && setting.Value == "true" {
+				dirty = true
 			}
+		}
+		if dirty {
+			revision += "-dirty"
 		}
 	}
 	cmd := exec.CommandContext(ctx, "/bin/bash", "scripts/build-macos-app.sh")
@@ -148,7 +154,7 @@ func verifyBundle(ctx context.Context, bundle string) error {
 func Open(ctx context.Context) error {
 	s := Inspect()
 	if !s.Installed {
-		return fmt.Errorf("Aims Usage is not installed; run aims app install")
+		return fmt.Errorf("install Aims Usage with aims app install")
 	}
 	return exec.CommandContext(ctx, "/usr/bin/open", s.Path).Run()
 }

@@ -22,7 +22,9 @@ public enum UsageEnvironment {
             environment["AIMS_HOME"] = selectedHome
         }
         let custom = try additionalPaths.components(separatedBy: .newlines).map {
-            try homePath($0, homeDirectory: homeDirectory)
+            let folder = try homePath($0, homeDirectory: homeDirectory)
+            guard !folder.contains(":") else { throw UsageError.invalidSearchFolder }
+            return folder
         }.filter { !$0.isEmpty }
         let common = [
             ".local/bin", "go/bin", ".cargo/bin", ".npm-global/bin", "bin", ".grok/bin", ".opencode/bin", ".kiro/bin",

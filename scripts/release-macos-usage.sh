@@ -4,6 +4,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 : "${AIMS_USAGE_VERSION:?Set the MAJOR.MINOR.PATCH app version}"
 : "${AIMS_USAGE_BUILD_NUMBER:?Set a monotonically increasing integer build number}"
+: "${AIMS_CLI_VERSION:?Set the bundled CLI version}"
 : "${AIMS_USAGE_SIGNING_IDENTITY:?Set the Developer ID Application identity}"
 : "${AIMS_USAGE_FEED_URL:?Set the stable HTTPS appcast URL}"
 : "${AIMS_USAGE_PUBLIC_ED_KEY:?Set the Sparkle public key}"

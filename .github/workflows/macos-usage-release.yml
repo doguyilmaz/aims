@@ -13,7 +13,6 @@ on:
         type: string
       cli_version:
         description: Bundled aims SemVer
-        default: 0.4.7-dev
         required: true
         type: string
 

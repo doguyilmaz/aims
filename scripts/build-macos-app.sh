@@ -4,12 +4,20 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B "$repo/scripts/configure-macos-updates.py" --validate
 version=${AIMS_USAGE_VERSION:-0.3.0}
-cli_version=${AIMS_CLI_VERSION:-0.4.7-dev}
+cli_version=${AIMS_CLI_VERSION:-}
 build_number=${AIMS_USAGE_BUILD_NUMBER:-2}
 source_revision=${AIMS_USAGE_SOURCE_REVISION:-$("$repo/scripts/source-revision.sh" "$repo")}
 if [[ ! "$source_revision" =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "AIMS_USAGE_SOURCE_REVISION must contain only letters, digits, dots, hyphens or underscores" >&2
   exit 2
+fi
+if [[ -z "$cli_version" ]]; then
+  tag=$(git -C "$repo" describe --tags --match 'v[0-9]*' --exclude '*-*' --exclude '*+*' --abbrev=0 2>/dev/null || true)
+  cli_version="${tag#v}"
+  if [[ -z "$cli_version" ]]; then cli_version=0.0.0-dev; fi
+  if [[ -z "$tag" || "$source_revision" == *-dirty || "$(git -C "$repo" describe --tags --exact-match --match "$tag" HEAD 2>/dev/null || true)" != "$tag" ]]; then
+    cli_version+="+local.${source_revision//_/-}"
+  fi
 fi
 core='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 if [[ ! "$version" =~ ^${core}$ ]]; then

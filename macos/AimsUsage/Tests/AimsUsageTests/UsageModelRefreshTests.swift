@@ -96,3 +96,35 @@ import Testing
     await model.refresh()
     #expect(model.error == nil)
 }
+
+@MainActor @Test func onlyWorkingCLIPathsAreSaved() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cli = directory.appendingPathComponent("aims")
+    let reading = directory.appendingPathComponent("snapshot")
+    try UsageRefreshFixture().reading().write(to: reading)
+    try Data("""
+        #!/bin/sh
+        [ "$1" = usage ] && [ "$2" = --json ] && [ "$#" = 2 ] || exit 1
+        /bin/cat "$AIMS_HOME/snapshot"
+        """.utf8).write(to: cli)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    #expect(await model.applyPaths(configHome: directory.path, additionalPaths: directory.path, executablePath: cli.path))
+    #expect(model.snapshot != nil)
+    for (home, badCLI) in [(directory.path, "/usr/bin/false"), (directory.appendingPathComponent("missing").path, cli.path)] {
+        #expect(await !model.applyPaths(configHome: home, additionalPaths: "/different", executablePath: badCLI))
+        #expect(model.error != nil)
+        #expect(model.snapshot != nil)
+        #expect(model.configHome == directory.path)
+        #expect(model.additionalPaths == directory.path)
+        #expect(model.executablePath == cli.path)
+        #expect(defaults.string(forKey: "executablePath") == cli.path)
+        #expect(defaults.string(forKey: "configHome") == directory.path)
+        #expect(defaults.string(forKey: "additionalPaths") == directory.path)
+    }
+}

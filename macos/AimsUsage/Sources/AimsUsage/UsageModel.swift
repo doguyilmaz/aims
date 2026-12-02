@@ -93,7 +93,8 @@ final class UsageModel {
         didSet { UserDefaults.standard.set(slimScrollbars, forKey: "slimScrollbars") }
     }
     private(set) var configHome: String
-    private(set) var additionalPaths = UserDefaults.standard.string(forKey: "additionalPaths") ?? ""
+    private(set) var additionalPaths: String
+    private let pathDefaults: UserDefaults
     private var command: UsageCommand?
     private var shuttingDown = false
     private var nextProviderRefresh = ContinuousClock.now
@@ -108,15 +109,21 @@ final class UsageModel {
         }
     }
 
-    init(configHomeOverride: String? = nil, commandRunner: (@MainActor ([String]) async throws -> Data)? = nil) {
+    init(
+        configHomeOverride: String? = nil, pathDefaults: UserDefaults = .standard,
+        commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
+    ) {
+        self.pathDefaults = pathDefaults
+        additionalPaths = pathDefaults.string(forKey: "additionalPaths") ?? ""
+        executablePath = pathDefaults.string(forKey: "executablePath") ?? ""
         self.commandRunner = commandRunner
         if let configHomeOverride {
             configHome = configHomeOverride
             return
         }
-        let stored = UserDefaults.standard.string(forKey: "configHome")
+        let stored = pathDefaults.string(forKey: "configHome")
         configHome = stored ?? ProcessInfo.processInfo.environment["AIMS_HOME"] ?? ""
-        if stored == nil && !configHome.isEmpty { UserDefaults.standard.set(configHome, forKey: "configHome") }
+        if stored == nil && !configHome.isEmpty { pathDefaults.set(configHome, forKey: "configHome") }
     }
 
     func dockFocus(for providerID: String) -> DockWindowFocus {
@@ -145,20 +152,40 @@ final class UsageModel {
         }
     }
 
-    func applyPaths(configHome: String, additionalPaths: String) async -> Bool {
-        guard !isRefreshing, !shuttingDown else { return false }
+    func applyPaths(configHome: String, additionalPaths: String, executablePath: String) async -> Bool {
+        guard !isRefreshing, !shuttingDown, fixtureURL == nil else { return false }
+        isRefreshing = true
+        defer {
+            isRefreshing = false
+            command = nil
+        }
         do {
             let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let selectedHome = try UsageEnvironment.homePath(configHome, homeDirectory: home)
+            if !selectedHome.isEmpty {
+                var isDirectory: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: selectedHome, isDirectory: &isDirectory),
+                    isDirectory.boolValue else { throw UsageError.missingDataFolder }
+            }
             _ = try UsageEnvironment.make(
-                base: [:], homeDirectory: home, aimsHome: configHome, additionalPaths: additionalPaths)
-            self.configHome = try UsageEnvironment.homePath(configHome, homeDirectory: home)
+                base: [:], homeDirectory: home, aimsHome: selectedHome, additionalPaths: additionalPaths)
+            let candidate = try await loadSnapshot(
+                live: false, configHome: selectedHome, additionalPaths: additionalPaths, executablePath: executablePath)
+            try Task.checkCancellation()
+            self.configHome = selectedHome
             self.additionalPaths = additionalPaths
-            UserDefaults.standard.set(self.configHome, forKey: "configHome")
-            UserDefaults.standard.set(additionalPaths, forKey: "additionalPaths")
-            snapshot = nil
+            self.executablePath = executablePath
+            pathDefaults.set(selectedHome, forKey: "configHome")
+            pathDefaults.set(additionalPaths, forKey: "additionalPaths")
+            pathDefaults.set(executablePath, forKey: "executablePath")
+            snapshot = candidate
+            summaryDate = Date()
+            providerRefreshError = nil
             error = nil
-            await refresh(live: false)
-            return error == nil
+            nextProviderRefresh = .now
+            return true
+        } catch is CancellationError {
+            return false
         } catch {
             self.error = error.localizedDescription
             return false
@@ -175,9 +202,7 @@ final class UsageModel {
     var showMenuPercent = UserDefaults.standard.object(forKey: "showMenuPercent") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showMenuPercent, forKey: "showMenuPercent") }
     }
-    var executablePath = UserDefaults.standard.string(forKey: "executablePath") ?? "" {
-        didSet { UserDefaults.standard.set(executablePath, forKey: "executablePath") }
-    }
+    private(set) var executablePath: String
 
     var fixtureURL: URL? {
         if let path = ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] { return URL(fileURLWithPath: path) }
@@ -221,14 +246,10 @@ final class UsageModel {
             if live { nextProviderRefresh = ContinuousClock.now.advanced(by: .seconds(300)) }
         }
         do {
-            let data: Data
-            if commandRunner == nil, let fixtureURL {
-                data = try Data(contentsOf: fixtureURL)
-            } else {
-                data = try await runCommand(["usage", "--json"] + (live ? ["--refresh"] : []))
-            }
+            let reading = try await loadSnapshot(
+                live: live, configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
             try Task.checkCancellation()
-            snapshot = try UsageSnapshot.decode(data)
+            snapshot = reading
             summaryDate = Date()
             if !preserveRefreshError { providerRefreshError = nil }
             error = providerRefreshError
@@ -237,6 +258,16 @@ final class UsageModel {
             if live { providerRefreshError = error.localizedDescription }
             self.error = error.localizedDescription
         }
+    }
+
+    private func loadSnapshot(live: Bool, configHome: String, additionalPaths: String, executablePath: String)
+        async throws -> UsageSnapshot
+    {
+        if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
+        let data = try await runCommand(
+            ["usage", "--json"] + (live ? ["--refresh"] : []), configHome: configHome,
+            additionalPaths: additionalPaths, executablePath: executablePath)
+        return try UsageSnapshot.decode(data)
     }
 
     func addReminder(provider: String, row: String, label: String, at: Date) async -> Bool {
@@ -257,7 +288,8 @@ final class UsageModel {
             command = nil
         }
         do {
-            let data = try await runCommand(arguments)
+            let data = try await runCommand(
+                arguments, configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
             try Task.checkCancellation()
             snapshot = try UsageSnapshot.decode(data)
             error = providerRefreshError
@@ -270,15 +302,17 @@ final class UsageModel {
         }
     }
 
-    private func runCommand(_ arguments: [String]) async throws -> Data {
+    private func runCommand(_ arguments: [String], configHome: String, additionalPaths: String, executablePath: String)
+        async throws -> Data
+    {
         if let commandRunner { return try await commandRunner(arguments) }
         let command = UsageCommand()
         self.command = command
         return try await command.run(
-            executable: executable(), arguments: arguments, configHome: configHome, additionalPaths: additionalPaths)
+            executable: executable(at: executablePath), arguments: arguments, configHome: configHome, additionalPaths: additionalPaths)
     }
 
-    private func executable() throws -> URL {
+    private func executable(at executablePath: String) throws -> URL {
         if !executablePath.isEmpty {
             guard executablePath.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: executablePath) else {
                 throw UsageError.missingCLI

@@ -104,7 +104,7 @@ func (r usageRelease) download(ctx context.Context, url, path string) error {
 		return closeErr
 	}
 	if n > limit || !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), r.SHA256) {
-		return fmt.Errorf("Aims Usage archive failed size or SHA-256 verification")
+		return fmt.Errorf("downloaded Aims Usage archive failed size or SHA-256 verification")
 	}
 	return nil
 }
@@ -135,7 +135,7 @@ func (r usageRelease) install(ctx context.Context, url, destination string) erro
 		return fmt.Errorf("release app requires a Developer ID Application signature: %w", err)
 	}
 	if err := exec.CommandContext(ctx, "/usr/sbin/spctl", "--assess", "--type", "execute", bundle).Run(); err != nil {
-		return fmt.Errorf("Gatekeeper could not verify the release app: %w", err)
+		return fmt.Errorf("release app failed Gatekeeper verification: %w", err)
 	}
 	return installBundle(ctx, bundle, destination)
 }
