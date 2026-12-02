@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -308,6 +309,9 @@ func choose(ctx context.Context, o Options, cfg *config.Config, preferred string
 		return preferred
 	case pick.Name != "":
 		o.say(Info, "%s: %s, so this session uses %s", a.ID(), describe(cfg, pick.Skipped), pick.Name)
+		if a.ID() == "codex" && !o.Headless && len(o.Args) == 0 && !slices.Contains(profiles.Apart(cfg, a.ID(), pick.Name), preferred) {
+			o.say(Hint, "inside Codex, type !aims history to find a conversation started on %s", preferred)
+		}
 	case pick.Soonest != "":
 		o.say(Warn, "%s: no account looks usable: %s; trying %s (earliest known reset in %s)", a.ID(), describe(cfg, pick.Skipped), pick.Soonest, profiles.Duration(time.Until(pick.ReadyAt)))
 		hints(o, pick.Skipped)
