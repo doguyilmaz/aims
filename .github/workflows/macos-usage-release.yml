@@ -4,15 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: App version (MAJOR.MINOR.PATCH)
+        description: Published Aims product version (MAJOR.MINOR.PATCH)
         required: true
         type: string
       build_number:
         description: Integer build number, greater than every previously published build
-        required: true
-        type: string
-      cli_version:
-        description: Bundled aims SemVer
         required: true
         type: string
 
@@ -30,13 +26,14 @@ jobs:
     env:
       AIMS_USAGE_VERSION: ${{ inputs.version }}
       AIMS_USAGE_BUILD_NUMBER: ${{ inputs.build_number }}
-      AIMS_CLI_VERSION: ${{ inputs.cli_version }}
+      AIMS_CLI_VERSION: ${{ inputs.version }}
       AIMS_USAGE_FEED_URL: ${{ vars.AIMS_USAGE_FEED_URL }}
       AIMS_USAGE_PUBLIC_ED_KEY: ${{ vars.AIMS_USAGE_PUBLIC_ED_KEY }}
       AIMS_USAGE_SIGNING_IDENTITY: ${{ vars.AIMS_USAGE_SIGNING_IDENTITY || secrets.MACOS_SIGN_IDENTITY }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/v${{ inputs.version }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:

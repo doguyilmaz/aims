@@ -24,7 +24,7 @@ func binaryPlistXML(data []byte) ([]byte, error) {
 	return cmd.Output()
 }
 
-// Install uses the reviewed release in the tap, or the bundled source during preview.
+// Install downloads the packaged app unless the caller requests a local bundle or source build.
 func Install(ctx context.Context, from string, build bool, out, stderr io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -40,13 +40,10 @@ func Install(ctx context.Context, from string, build bool, out, stderr io.Writer
 	if !build {
 		release, err := readUsageRelease(ctx, usageManifestURL)
 		if err != nil {
-			return fmt.Errorf("checking the Aims Usage release (use aims app install --build for the source preview): %w", err)
+			return fmt.Errorf("checking the Aims Usage release: %w", err)
 		}
-		if release != nil {
-			fmt.Fprintf(stderr, "Downloading Aims Usage %s (build %s)…\n", release.Version, release.Build)
-			return release.install(ctx, release.archiveURL(), destination)
-		}
-		fmt.Fprintln(stderr, "The first packaged Aims Usage release is pending.")
+		fmt.Fprintf(stderr, "Downloading Aims Usage %s (build %s)…\n", release.Version, release.Build)
+		return release.install(ctx, release.archiveURL(), destination)
 	}
 	swift, err := exec.LookPath("swift")
 	if err != nil {

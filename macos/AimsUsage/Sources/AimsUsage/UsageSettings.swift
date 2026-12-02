@@ -11,7 +11,7 @@ struct UsageSettings: View {
 
     private var selectedSection: UsageSettingsSection { section ?? .general }
     private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
     }
 
     var body: some View {

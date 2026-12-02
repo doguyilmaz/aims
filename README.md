@@ -52,7 +52,7 @@ aims doctor --check        # inspect setup and recovery needs
 
 One app: a menu-bar overview and an optional Edge Dock. Choose Compact or Gauges; place the Dock on either edge of your chosen display. Pick the account, allowance and Used/Remaining percentage for each indicator.
 
-With a CLI built from this revision, `aims app` opens Aims Usage or offers to install it. The current source preview needs Swift 6.2.0 or newer. Signed public downloads, the separate Homebrew app cask and automatic updates are not active yet. The app includes a CLI and reads your existing accounts; display choices do not switch CLI logins.
+With a CLI built from this revision, `aims app` opens Aims Usage or offers to install it. Normal installation downloads the packaged app. Until the first package is published, developers can use `aims app install --build` with Swift 6.2.0 or newer. Signed public downloads, the separate Homebrew app cask and automatic updates are not active yet. The app includes a CLI and reads your existing accounts; display choices do not switch CLI logins.
 
 [Build and set up the app →](https://aims.doguyilmaz.com/macos-usage)
 
