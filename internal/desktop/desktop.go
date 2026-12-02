@@ -14,7 +14,6 @@ import (
 )
 
 const BundleID = "com.doguyilmaz.aims.usage"
-const Cask = "doguyilmaz/tap/aims-usage"
 
 func Supported() bool { return runtime.GOOS == "darwin" }
 
@@ -45,72 +44,73 @@ func Inspect() Status {
 	}
 	for _, path := range paths {
 		if version, err := readBundle(path); err == nil {
-			s.Installed, s.Path, s.Version = true, path, version
+			s.Installed, s.Path, s.Version = true, path, version.Marketing
 			break
 		}
 	}
 	return s
 }
 
-func readBundle(path string) (string, error) {
+type bundleVersion struct {
+	Marketing string
+	Build     string
+}
+
+func readBundle(path string) (bundleVersion, error) {
 	f, err := os.Open(filepath.Join(path, "Contents", "Info.plist"))
 	if err != nil {
-		return "", err
+		return bundleVersion{}, err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, 65537))
 	if err != nil {
-		return "", err
+		return bundleVersion{}, err
 	}
 	if len(data) > 65536 {
-		return "", fmt.Errorf("app metadata is too large")
+		return bundleVersion{}, fmt.Errorf("app metadata is too large")
 	}
 	if bytes.HasPrefix(data, []byte("bplist")) {
 		data, err = binaryPlistXML(data)
 		if err != nil {
-			return "", err
+			return bundleVersion{}, err
 		}
 	}
-	decoder := xml.NewDecoder(bytes.NewReader(data))
+	// Only the outer dictionary describes the app that macOS launches.
+	var plist struct {
+		XMLName xml.Name `xml:"plist"`
+		Dicts   []struct {
+			Entries []struct {
+				XMLName xml.Name
+				Text    string `xml:",chardata"`
+			} `xml:",any"`
+		} `xml:"dict"`
+	}
+	if err := xml.Unmarshal(data, &plist); err != nil {
+		return bundleVersion{}, err
+	}
+	if len(plist.Dicts) != 1 {
+		return bundleVersion{}, fmt.Errorf("invalid app metadata in %s", path)
+	}
 	values := map[string]string{}
-	var key string
-	for {
-		token, err := decoder.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-		if start, ok := token.(xml.StartElement); ok {
-			switch start.Name.Local {
-			case "key":
-				if err := decoder.DecodeElement(&key, &start); err != nil {
-					return "", err
-				}
-			case "string":
-				var value string
-				if err := decoder.DecodeElement(&value, &start); err != nil {
-					return "", err
-				}
-				values[key] = value
-				key = ""
-			}
+	entries := plist.Dicts[0].Entries
+	for i := 0; i+1 < len(entries); i += 2 {
+		if entries[i].XMLName.Local == "key" && entries[i+1].XMLName.Local == "string" {
+			values[entries[i].Text] = entries[i+1].Text
 		}
 	}
 	if values["CFBundleIdentifier"] != BundleID || values["CFBundleExecutable"] != "AimsUsage" {
-		return "", fmt.Errorf("not an Aims Usage release/development app: %s", path)
+		return bundleVersion{}, fmt.Errorf("not an Aims Usage release/development app: %s", path)
 	}
 	for _, rel := range []string{"MacOS/AimsUsage", "Resources/aims"} {
 		info, err := os.Stat(filepath.Join(path, "Contents", rel))
 		if err != nil {
-			return "", err
+			return bundleVersion{}, err
 		}
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-			return "", fmt.Errorf("app executable is missing or not executable: %s", rel)
+			return bundleVersion{}, fmt.Errorf("app executable is missing or not executable: %s", rel)
 		}
 	}
-	return values["CFBundleShortVersionString"], nil
+	return bundleVersion{Marketing: values["CFBundleShortVersionString"], Build: values["CFBundleVersion"]}, nil
 }
 
 // linkCLI exclusively creates a per-user command. Existing files, unrelated

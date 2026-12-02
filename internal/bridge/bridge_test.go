@@ -37,7 +37,7 @@ func TestExportsRefusePendingPrivateHistoryWithoutRepair(t *testing.T) {
 	if _, _, err := AgentEnvironment(cfg, a, "other", nil); err == nil {
 		t.Fatal("launcher environment accepted stale shared history")
 	}
-	if _, err := PlanT3(cfg, filepath.Join(t.TempDir(), "settings.json")); err == nil {
+	if _, err := PlanT3(cfg, filepath.Join(t.TempDir(), "settings.json"), nil); err == nil {
 		t.Fatal("T3 export accepted stale shared history")
 	}
 	si, _ := os.Stat(source)

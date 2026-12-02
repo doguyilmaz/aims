@@ -92,3 +92,42 @@ func TestMergeKeepsUnrelatedSymlink(t *testing.T) {
 		t.Fatal("merge traversed an unrelated destination symlink")
 	}
 }
+
+func TestFirstSetupKeepsIncompatibleEntriesAndDanglingHubSettings(t *testing.T) {
+	hub, dir := dirs(t)
+	l := tool.Layout{Shared: tool.Names("plugins", "settings.json"), SharedDirs: []string{"plugins"}, SettingsFile: "settings.json", InitialSettings: "{}\n"}
+	o := Options{Hub: hub, Dir: dir, Layout: l}
+	testutil.Write(t, filepath.Join(dir, "plugins"), "keep this file")
+	testutil.Write(t, filepath.Join(dir, "settings.json", "inside"), "keep this directory")
+	for _, inspect := range []func(Options) []Report{Check, Ensure} {
+		for _, r := range inspect(o) {
+			if r.Action != Conflict || r.Repairable {
+				t.Fatalf("wrong-type entry: %+v", r)
+			}
+		}
+	}
+	if testutil.Read(t, filepath.Join(dir, "plugins")) != "keep this file" || testutil.Read(t, filepath.Join(dir, "settings.json", "inside")) != "keep this directory" {
+		t.Fatal("local entries changed")
+	}
+	if fsx.Lstat(filepath.Join(hub, "settings.json")) != nil || fsx.Lstat(filepath.Join(hub, "plugins")) != nil {
+		t.Fatal("promoted incompatible entries")
+	}
+	target := filepath.Join(hub, l.SettingsFile)
+	if err := os.Symlink("missing-external-target", target); err != nil {
+		t.Skip(err)
+	}
+	o.Dir = t.TempDir()
+	for _, inspect := range []func(Options) []Report{Check, Ensure} {
+		for _, r := range inspect(o) {
+			if r.Name == l.SettingsFile && (r.Action != Conflict || r.Repairable) {
+				t.Fatalf("dangling settings: %+v", r)
+			}
+		}
+	}
+	if raw, err := os.Readlink(target); err != nil || raw != "missing-external-target" {
+		t.Fatal("replaced external settings link")
+	}
+	if fsx.Lstat(filepath.Join(hub, "missing-external-target")) != nil {
+		t.Fatal("wrote through dangling link")
+	}
+}

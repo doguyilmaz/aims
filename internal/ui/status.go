@@ -405,20 +405,3 @@ func Until(t time.Time) string {
 	}
 	return profiles.Duration(d) + ", until " + clock
 }
-
-// wrap breaks text into lines of at most width columns.
-func wrap(text string, width int) []string {
-	var lines []string
-	line := ""
-	for _, w := range strings.Fields(text) {
-		if line != "" && lipgloss.Width(line)+1+lipgloss.Width(w) > width {
-			lines = append(lines, line)
-			line = ""
-		}
-		if line != "" {
-			line += " "
-		}
-		line += w
-	}
-	return append(lines, line)
-}

@@ -12,17 +12,13 @@ Your AI limits, without opening a terminal. One native app provides a menu-bar o
 
 ## Install the source preview
 
-Public signed downloads, the separate `aims-usage` Homebrew cask and the automatic-update channel are **not active yet**. The existing `aims` package installs the CLI.
-
-With macOS 14.0.0+, Swift 6.2.0+ and the Go version in `go.mod`, build from a checkout:
+On macOS 14.0.0 or newer, a CLI built from this revision can build and install its matching menu app. The build requires Apple’s Swift 6.2.0 or newer toolchain and network access for the first SwiftPM dependency download.
 
 ```sh
-scripts/build-macos-app.sh
-'dist/Aims Usage.app/Contents/Resources/aims' app install --from 'dist/Aims Usage.app'
-"$HOME/Applications/Aims Usage.app/Contents/Resources/aims" app open
+aims app
 ```
 
-The local installer verifies the signature and keeps existing app/CLI installations. It does not replace an installed app automatically. The app bundles its CLI; your accounts, credentials and history stay in their existing homes.
+On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. For the published v0.5.0 CLI, follow the [checkout build instructions](../installation#aims-usage-for-macos).
 
 Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in their own CLIs. For a custom `AIMS_HOME`, choose that existing folder in **Settings → CLI & paths**; files are not moved.
 

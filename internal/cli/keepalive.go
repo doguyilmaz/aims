@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,7 +18,8 @@ import (
 // newKeepAliveCmd is `aims keepalive`: renew logins that ran out, now, or
 // every hour in the background with `on`.
 func newKeepAliveCmd() *cobra.Command {
-	return &cobra.Command{
+	var scheduled bool
+	cmd := &cobra.Command{
 		Use:   "keepalive [on|off]",
 		Short: "Renew logins before they lapse while an account is not used",
 		Long: "A login lasts while it is used: the tool renews it on each request once its\n" +
@@ -36,6 +38,11 @@ aims keepalive`,
 			if len(args) == 1 {
 				return switchKeepAlive(args[0])
 			}
+			if scheduled {
+				if err := ops.LoadScheduledEnvironment(); err != nil {
+					return err
+				}
+			}
 			res, err := ops.KeepAlive(cmd.Context())
 			if err != nil {
 				return err
@@ -49,6 +56,11 @@ aims keepalive`,
 			return nil
 		},
 	}
+	if runtime.GOOS == "windows" {
+		cmd.Flags().BoolVar(&scheduled, "scheduled", false, "load the scheduled provider paths")
+		_ = cmd.Flags().MarkHidden("scheduled")
+	}
+	return cmd
 }
 
 func switchKeepAlive(arg string) error {

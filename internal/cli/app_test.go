@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/doguyilmaz/aims/internal/desktop"
@@ -61,5 +62,14 @@ func TestAbsentAppIsInformational(t *testing.T) {
 	check := desktopDoctorCheck(desktop.Status{})
 	if check.Status != "info" || check.Command != "aims app install" {
 		t.Fatalf("optional app became a problem: %+v", check)
+	}
+}
+
+func TestAppInstallRejectsConflictingSources(t *testing.T) {
+	cmd := newAppCmd()
+	cmd.SetArgs([]string{"install", "--build", "--from", "/local/Aims Usage.app"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "none of the others can") {
+		t.Fatalf("expected source selection error, got %v", err)
 	}
 }

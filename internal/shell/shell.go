@@ -50,7 +50,8 @@ func Detect() Shell {
 	return Bash
 }
 
-func quote(sh Shell, v string) string {
+// Quote returns one literal shell argument.
+func Quote(sh Shell, v string) string {
 	switch sh {
 	case PowerShell:
 		// PowerShell also ends a single-quoted string at the typographic quotes.
@@ -66,11 +67,11 @@ var psQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019"
 func set(sh Shell, k, v string) string {
 	switch sh {
 	case PowerShell:
-		return fmt.Sprintf("$env:%s = %s", k, quote(sh, v))
+		return fmt.Sprintf("$env:%s = %s", k, Quote(sh, v))
 	case Fish:
-		return fmt.Sprintf("set -gx %s %s", k, quote(sh, v))
+		return fmt.Sprintf("set -gx %s %s", k, Quote(sh, v))
 	}
-	return fmt.Sprintf("export %s=%s", k, quote(sh, v))
+	return fmt.Sprintf("export %s=%s", k, Quote(sh, v))
 }
 
 func unset(sh Shell, k string) string {
@@ -171,7 +172,7 @@ func Init(sh Shell, aims []string) string {
 		}
 		parts := make([]string, len(aims))
 		for i, p := range aims {
-			parts[i] = quote(sh, p)
+			parts[i] = Quote(sh, p)
 		}
 		if sh == PowerShell {
 			return "& " + strings.Join(parts, " ")

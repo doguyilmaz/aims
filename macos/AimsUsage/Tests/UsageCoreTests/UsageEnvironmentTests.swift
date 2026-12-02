@@ -25,6 +25,10 @@ import Testing
     #expect(!(environment["PATH"] ?? "").split(separator: ":").contains("."))
     #expect(throws: UsageError.self) {
         try UsageEnvironment.make(
+            base: [:], homeDirectory: "/fixture/home", aimsHome: "", additionalPaths: "/fixture/bin:relative")
+    }
+    #expect(throws: UsageError.self) {
+        try UsageEnvironment.make(
             base: [:], homeDirectory: "/fixture/home", aimsHome: "relative/path", additionalPaths: "")
     }
 }

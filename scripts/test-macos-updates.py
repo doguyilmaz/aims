@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -96,9 +97,12 @@ class UsageCaskTests(unittest.TestCase):
             self.assertIn(hashlib.sha256(archive.read_bytes()).hexdigest(), result)
             self.assertIn("https://example.invalid/usage-v0.3.0-2/" + archive.name, result)
             self.assertIn('cask "aims-usage"', result)
+            self.assertEqual(cask.release_info(archive, "0.3.0", "2", "https://example.invalid/usage-v0.3.0-2"),
+                             {"version": "0.3.0", "build": "2", "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()})
+            self.assertIn('version "0.3.0,2"', result)
             self.assertIn("auto_updates true", result)
             self.assertNotIn("\n  binary ", result)
-            self.assertIn('depends_on cask: "doguyilmaz/tap/aims"', result)
+            self.assertNotIn("depends_on cask:", result)
             self.assertNotIn("zap", result)
             self.assertNotIn(".aims", result.replace("com.doguyilmaz.aims.usage", ""))
 
@@ -118,6 +122,20 @@ class UsageCaskTests(unittest.TestCase):
             ]:
                 with self.subTest(version=version, build=build, prefix=prefix), self.assertRaises(ValueError):
                     cask.render(archive, version, build, prefix)
+
+    def test_cli_manifest_pins_the_official_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "Aims-Usage-0.3.0-2-universal.zip"
+            archive.write_bytes(b"fixture ZIP")
+            command = [sys.executable, "-B", str(Path(__file__).with_name("prepare-macos-usage-cask.py")),
+                       str(archive), "--version", "0.3.0", "--build", "2", "--manifest", "--url-prefix"]
+            prefix = "https://github.com/doguyilmaz/aims/releases/download/usage-v0.3.0-2"
+            data = json.loads(subprocess.check_output(command + [prefix]))
+            self.assertEqual(data, {"version": "0.3.0", "build": "2",
+                                    "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()})
+            other = subprocess.run(command + [prefix.replace("0.3.0-2", "0.3.0-1")], capture_output=True)
+            self.assertNotEqual(other.returncode, 0)
+            self.assertEqual(other.stdout, b"")
 
     def test_existing_cask_output_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:

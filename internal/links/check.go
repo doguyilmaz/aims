@@ -48,20 +48,25 @@ func Check(o Options) []Report {
 		}
 		hfi := fsx.Stat(target)
 		r := Report{Name: name, Action: OK}
+		provision := slices.Contains(o.Layout.SharedDirs, name) || name == o.Layout.SettingsFile && o.Layout.InitialSettings != ""
 		switch {
-		case hfi != nil && (!hfi.IsDir() && slices.Contains(o.Layout.SharedDirs, name) || hfi.IsDir() && name == o.Layout.SettingsFile):
+		case o.wrongType(name, fi) && fi.Mode()&os.ModeSymlink == 0 && !isJunction(path):
+			r.Action, r.Detail = Conflict, "local entry has the wrong file type; left untouched"
+		case o.wrongType(name, hfi):
 			r.Action, r.Detail = Conflict, "shared target has the wrong file type; left untouched"
 		case hfi != nil && !hfi.IsDir() && !hfi.Mode().IsRegular():
 			r.Action, r.Detail = Conflict, "shared target is a special file; left untouched"
+		case hfi == nil && name == o.Layout.SettingsFile && fsx.Lstat(target) != nil:
+			r.Action, r.Detail = Conflict, "shared settings target is unavailable; existing link kept"
 		case fi == nil:
-			if hfi == nil && !slices.Contains(o.Layout.SharedDirs, name) {
+			if hfi == nil && !provision {
 				r.Action, r.Detail = Skipped, "not created yet"
 			} else {
 				r.Action, r.Detail = Missing, "shared link is missing; run aims doctor --fix"
 			}
 		case pointsTo(path, target), hfi != nil && sameFile(fi, hfi):
-			if hfi == nil && slices.Contains(o.Layout.SharedDirs, name) {
-				r.Action, r.Detail = Missing, "shared directory is missing; run aims doctor --fix"
+			if hfi == nil && provision {
+				r.Action, r.Detail = Missing, "shared target is missing; run aims doctor --fix"
 			}
 		case fi.Mode()&os.ModeSymlink != 0 || isJunction(path):
 			// Do not reveal the arbitrary target: it may contain sensitive data.

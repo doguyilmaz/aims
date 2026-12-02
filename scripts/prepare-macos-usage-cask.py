@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare one local cask from the verified release ZIP; never publish it."""
+"""Prepare the Homebrew cask or CLI install record for a verified release ZIP."""
 import argparse
 import hashlib
 import json
@@ -9,7 +9,7 @@ import sys
 from urllib.parse import urlsplit
 
 
-def render(archive, version, build, prefix):
+def release_info(archive, version, build, prefix):
     if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
         raise ValueError("App version must be MAJOR.MINOR.PATCH")
     if not re.fullmatch(r"[1-9][0-9]*", build):
@@ -25,12 +25,16 @@ def render(archive, version, build, prefix):
     with archive.open("rb") as stream:
         while chunk := stream.read(1024 * 1024):
             hasher.update(chunk)
-    digest = hasher.hexdigest()
+    return {"version": version, "build": build, "sha256": hasher.hexdigest()}
+
+
+def render(archive, version, build, prefix):
+    digest = release_info(archive, version, build, prefix)["sha256"]
     # No Ruby interpolation: the URL pins the exact version/build archive.
     download = json.dumps(prefix.rstrip("/") + "/" + archive.name)
     return f'''# Prepared by aims' release tooling. Review before publishing to Casks/aims-usage.rb.
 cask "aims-usage" do
-  version "{version}"
+  version "{version},{build}"
   sha256 "{digest}"
 
   url {download}
@@ -44,7 +48,6 @@ cask "aims-usage" do
 
   auto_updates true
   depends_on macos: ">= :sonoma"
-  depends_on cask: "doguyilmaz/tap/aims"
 
   app "Aims Usage.app"
 
@@ -60,13 +63,20 @@ def main():
     parser.add_argument("--build", required=True)
     parser.add_argument("--url-prefix", required=True)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--manifest", action="store_true", help="emit the CLI install record for the official GitHub archive")
     args = parser.parse_args()
-    cask = render(args.archive, args.version, args.build, args.url_prefix)
+    if args.manifest:
+        expected = f"https://github.com/doguyilmaz/aims/releases/download/usage-v{args.version}-{args.build}"
+        if args.url_prefix.rstrip("/") != expected:
+            raise ValueError("The CLI install record requires the official versioned Aims release URL")
+        contents = json.dumps(release_info(args.archive, args.version, args.build, args.url_prefix), indent=2) + "\n"
+    else:
+        contents = render(args.archive, args.version, args.build, args.url_prefix)
     if args.output:
         with args.output.open("x", encoding="utf-8") as stream:
-            stream.write(cask)
+            stream.write(contents)
     else:
-        sys.stdout.write(cask)
+        sys.stdout.write(contents)
 
 
 if __name__ == "__main__":

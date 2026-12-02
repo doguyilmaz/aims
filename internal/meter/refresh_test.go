@@ -8,6 +8,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/tool"
 )
 
 type fixtureMeter struct {
@@ -28,6 +29,7 @@ func (f fixtureMeter) Read(context.Context, string) Reading {
 
 func TestFailedRefreshRetainsAgeOfPreviousReading(t *testing.T) {
 	t.Setenv(config.HomeVar, t.TempDir())
+	t.Setenv("AIMS_AGY_BIN", path()+"-missing")
 	oldAll := all
 	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Error: "offline"}}}
 	t.Cleanup(func() { all = oldAll })
@@ -65,6 +67,20 @@ func TestLegacyFailureDoesNotClaimAnObservationTime(t *testing.T) {
 	}
 }
 
+func TestIncompleteNativeQuotaDoesNotReportZeroUsage(t *testing.T) {
+	kiro := parseKiro([]byte(`{"usageBreakdownList":[{"usageLimitWithPrecision":50,"nextDateReset":1893456000},{"usageLimitWithPrecision":50,"currentUsageWithPrecision":0}]}`))
+	opencode := parseOpenCode([]byte(`{"data":{"go":{"weekly":{"resetsAt":1893456000000},"monthly":{"percent":0}},"budgets":[{"limit":50},{"limit":50,"spent":0}]}}`))
+	for _, windows := range [][]tool.Window{
+		{kiro.Rows[0].Windows[0], kiro.Rows[1].Windows[0]},
+		opencode.Rows[0].Windows,
+		{opencode.Rows[1].Windows[0], opencode.Rows[2].Windows[0]},
+	} {
+		if !windows[0].PercentUnknown || windows[1].PercentUnknown || windows[1].Percent != 0 {
+			t.Fatalf("missing usage and explicit zero were conflated: %+v", windows)
+		}
+	}
+}
+
 func TestOpenCodeKeepsGoMetricsWhenBudgetsAreAbsent(t *testing.T) {
 	r := parseOpenCode([]byte(`{"data":{"workspace":{"name":"Fixture"},"go":{"weekly":{"percent":23,"limited":false,"resetsAt":1793491200000}}}}`))
 	if r.Error != "" || len(r.Rows) != 1 || len(r.Rows[0].Windows) != 1 || r.Rows[0].Windows[0].Percent != 23 {
@@ -91,5 +107,64 @@ func TestOpenCodeKeepsZeroBudgetsGoAndPerModelLimits(t *testing.T) {
 	}
 	if r.Rows[2].Windows[0].Percent != 50 || !r.Rows[3].Windows[0].PercentUnknown {
 		t.Fatal("per-model spend was guessed from an aggregate")
+	}
+}
+
+func TestNullMeterCacheAndEmptyKiroReport(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	if err := os.WriteFile(path(), []byte("null"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := all
+	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Plan: "fixture plan"}}}
+	t.Cleanup(func() { all = old })
+	if _, err := Refresh(t.Context(), "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadReadings()["fixture"]; got.Plan != "fixture plan" {
+		t.Fatalf("lost reading: %+v", got)
+	}
+	for _, raw := range []string{"null", "{}", `{"usageBreakdownList":[]}`} {
+		if parseKiro([]byte(raw)).Error == "" {
+			t.Errorf("empty quota accepted: %s", raw)
+		}
+	}
+}
+
+func TestDelayedCommitRetainsNewerObservation(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	originalMeters, originalClock := all, config.Now
+	t.Cleanup(func() { all, config.Now = originalMeters, originalClock })
+	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Plan: "delayed"}}}
+	now := time.Now().UTC()
+	config.Now = func() time.Time { return now }
+	for _, tc := range []struct {
+		name  string
+		stamp time.Time
+		want  string
+	}{
+		{"newer completed read", now.Add(-time.Second), "already saved"},
+		{"clock corrected", now.Add(time.Hour), "delayed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := fsx.WriteJSON(path(), map[string]Reading{"fixture": {Plan: "already saved", AttemptedAt: tc.stamp}}, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// This reading completes first, then waits for the batch to acquire the file lock.
+			first := true
+			config.Now = func() time.Time {
+				if first {
+					first = false
+					return now.Add(-time.Minute)
+				}
+				return now
+			}
+			if _, err := Refresh(t.Context(), "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			if got := loadReadings()["fixture"].Plan; got != tc.want {
+				t.Errorf("got %q want %q", got, tc.want)
+			}
+		})
 	}
 }

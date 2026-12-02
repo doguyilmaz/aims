@@ -4,6 +4,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 : "${AIMS_USAGE_VERSION:?Set the MAJOR.MINOR.PATCH app version}"
 : "${AIMS_USAGE_BUILD_NUMBER:?Set a monotonically increasing integer build number}"
+: "${AIMS_CLI_VERSION:?Set the bundled CLI version}"
 : "${AIMS_USAGE_SIGNING_IDENTITY:?Set the Developer ID Application identity}"
 : "${AIMS_USAGE_FEED_URL:?Set the stable HTTPS appcast URL}"
 : "${AIMS_USAGE_PUBLIC_ED_KEY:?Set the Sparkle public key}"
@@ -45,5 +46,12 @@ python3 -B "$repo/scripts/verify-macos-appcast.py" "$output/usage-appcast.xml" "
 python3 -B "$repo/scripts/prepare-macos-usage-cask.py" "$archive" \
   --version "$AIMS_USAGE_VERSION" --build "$AIMS_USAGE_BUILD_NUMBER" \
   --url-prefix "$AIMS_USAGE_DOWNLOAD_URL_PREFIX" --output "$output/aims-usage.rb"
-(cd "$output" && shasum -a 256 ./*.zip usage-appcast.xml aims-usage.rb > checksums.txt)
+files=("$(basename "$archive")" usage-appcast.xml aims-usage.rb)
+if [[ "${AIMS_USAGE_DOWNLOAD_URL_PREFIX%/}" == "https://github.com/doguyilmaz/aims/releases/download/usage-v${AIMS_USAGE_VERSION}-${AIMS_USAGE_BUILD_NUMBER}" ]]; then
+  python3 -B "$repo/scripts/prepare-macos-usage-cask.py" "$archive" \
+    --version "$AIMS_USAGE_VERSION" --build "$AIMS_USAGE_BUILD_NUMBER" \
+    --url-prefix "$AIMS_USAGE_DOWNLOAD_URL_PREFIX" --manifest --output "$output/aims-usage.json"
+  files+=(aims-usage.json)
+fi
+(cd "$output" && shasum -a 256 "${files[@]}" > checksums.txt)
 echo "Prepared signed artifacts in $output; no release or update feed was published."

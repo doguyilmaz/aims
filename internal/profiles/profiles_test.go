@@ -507,3 +507,40 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// A profile registered before the native CLI installs its first plugin must
+// see that installation. Seeding a clean home must respect older profiles.
+func TestFirstIntegrationAfterProfileCreation(t *testing.T) {
+	cfg, a := setup(t)
+	hub := cfg.EnsureHub(a.ID())
+	path := func(name, entry string) string { return filepath.Join(cfg.Dir(a.ID(), name), entry) }
+	settings := "config.toml"
+	testutil.Write(t, path("b", settings), "# older profile's settings\n")
+	cfg.Tools[a.ID()].Profiles["c"].Share = config.ShareNone
+	Sync(cfg, a, "a", false)
+	if _, err := os.Lstat(filepath.Join(hub, settings)); !os.IsNotExist(err) {
+		t.Fatal("empty settings competed with an older profile")
+	}
+	if err := os.Remove(path("b", settings)); err != nil {
+		t.Fatal(err)
+	}
+	Sync(cfg, a, "a", false)
+	Sync(cfg, a, "c", false)
+	for _, entry := range []string{"plugins", settings} {
+		h, err := os.Stat(filepath.Join(hub, entry))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.Stat(path("a", entry))
+		if err != nil || !os.SameFile(h, got) {
+			t.Fatalf("%s not shared at first setup", entry)
+		}
+		if _, err := os.Stat(path("c", entry)); !os.IsNotExist(err) {
+			t.Fatalf("private profile acquired %s", entry)
+		}
+	}
+	testutil.Write(t, filepath.Join(hub, "plugins", "fixture", "plugin.json"), "fixture")
+	if testutil.Read(t, path("a", "plugins/fixture/plugin.json")) != "fixture" {
+		t.Fatal("later plugin install invisible")
+	}
+}

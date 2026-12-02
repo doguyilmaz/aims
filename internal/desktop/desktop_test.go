@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +93,22 @@ func TestInvalidBundleDoesNotCreateCommand(t *testing.T) {
 	}
 	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
 		t.Fatal("created output for invalid app")
+	}
+}
+
+func TestNestedPlistKeysDoNotChangeAppIdentity(t *testing.T) {
+	bundle := fakeBundle(t, t.TempDir())
+	path := filepath.Join(bundle, "Contents", "Info.plist")
+	plist, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Replace(string(plist), BundleID, "com.example.other", 1)
+	nested := "<key>metadata</key><dict><key>CFBundleIdentifier</key><string>" + BundleID + "</string></dict>"
+	if err := os.WriteFile(path, []byte(strings.Replace(other, "</dict></plist>", nested+"</dict></plist>", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBundle(bundle); err == nil {
+		t.Fatal("recognized a nested identifier as the app")
 	}
 }

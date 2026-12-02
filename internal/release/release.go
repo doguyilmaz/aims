@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/shell"
 )
 
 const (
@@ -37,48 +39,7 @@ func InstallLine(goos string) string {
 // Compare orders versions numerically per segment ("v" ignored); a release
 // sorts after its pre-releases.
 func Compare(a, b string) int {
-	an, ap := split(a)
-	bn, bp := split(b)
-	for i := 0; i < max(len(an), len(bn)); i++ {
-		x, y := at(an, i), at(bn, i)
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	switch {
-	case ap == bp:
-		return 0
-	case ap == "":
-		return 1
-	case bp == "":
-		return -1
-	}
-	return strings.Compare(ap, bp)
-}
-
-func split(v string) ([]int, string) {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	v, _, _ = strings.Cut(v, "+")
-	core, pre, _ := strings.Cut(v, "-")
-	var nums []int
-	for _, s := range strings.Split(core, ".") {
-		n, err := strconv.Atoi(s)
-		if err != nil {
-			n = 0
-		}
-		nums = append(nums, n)
-	}
-	return nums, pre
-}
-
-func at(s []int, i int) int {
-	if i < len(s) {
-		return s[i]
-	}
-	return 0
+	return semver.Compare("v"+strings.TrimPrefix(strings.TrimSpace(a), "v"), "v"+strings.TrimPrefix(strings.TrimSpace(b), "v"))
 }
 
 // Cask is aims' Homebrew cask, by its full name.
@@ -93,6 +54,7 @@ const (
 	GoInstall
 	Npm
 	Scoop
+	UsageApp
 	// Script: where the install script puts aims; upgraded by running the
 	// script again, which checks the download against the release's
 	// checksums.
@@ -106,6 +68,8 @@ const (
 func Detect(exe, goBin, scriptDir string) Method {
 	slash := filepath.ToSlash(exe)
 	switch {
+	case strings.HasSuffix(slash, "/Aims Usage.app/Contents/Resources/aims"):
+		return UsageApp
 	case scriptDir != "" && filepath.Dir(exe) == filepath.Clean(scriptDir):
 		return Script
 	case strings.Contains(slash, "/Caskroom/") || strings.Contains(slash, "/Cellar/") || strings.Contains(slash, "/linuxbrew/") || strings.HasSuffix(slash, "/aims.app/Contents/MacOS/aims"):
@@ -145,9 +109,14 @@ func UpgradeCommand(m Method, goos, dir string) [][]string {
 		return [][]string{{"brew", "update"}, {"brew", "upgrade", "--cask", Cask}}
 	case Script:
 		if goos == "windows" {
-			return [][]string{{"powershell", "-NoProfile", "-Command", "$env:AIMS_BIN_DIR='" + strings.ReplaceAll(dir, "'", "''") + "'; " + InstallLine(goos)}}
+			return [][]string{{"powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; $env:AIMS_BIN_DIR=" + shell.Quote(shell.PowerShell, dir) + "; " + InstallLine(goos)}}
 		}
-		return [][]string{{"sh", "-c", strings.Replace(InstallLine(goos), "| sh", "| AIMS_BIN_DIR='"+strings.ReplaceAll(dir, "'", `'\''`)+"' sh", 1)}}
+		// Download fully before invoking sh so a transfer error propagates.
+		return [][]string{{"sh", "-c", `set -e
+script=$(mktemp)
+trap 'rm -f "$script"' EXIT
+curl -fsSL "$1" -o "$script"
+AIMS_BIN_DIR="$2" sh "$script"`, "aims-upgrade", "https://raw.githubusercontent.com/" + repo + "/main/scripts/install.sh", dir}}
 	case GoInstall:
 		return [][]string{{"go", "install", ModulePath + "@latest"}}
 	case Npm:
@@ -180,6 +149,9 @@ func Default(cacheDir string) *Checker {
 func (c *Checker) Cached() string {
 	var cf cache
 	fsx.ReadJSONLenient(c.CachePath, &cf)
+	if !stableTag(cf.Latest) {
+		return ""
+	}
 	return cf.Latest
 }
 
@@ -187,7 +159,10 @@ func (c *Checker) Cached() string {
 func (c *Checker) Latest(ctx context.Context, force bool) (string, error) {
 	var cf cache
 	fsx.ReadJSONLenient(c.CachePath, &cf)
-	if !force && c.Now().Sub(cf.CheckedAt) < c.TTL {
+	if cf.Latest != "" && !stableTag(cf.Latest) {
+		cf = cache{}
+	}
+	if age := c.Now().Sub(cf.CheckedAt); !force && age >= 0 && age < c.TTL {
 		return cf.Latest, nil
 	}
 	// Stamp first: an offline laptop then fails once a day, not on every command.
@@ -198,12 +173,17 @@ func (c *Checker) Latest(ctx context.Context, force bool) (string, error) {
 		return cf.Latest, err
 	}
 	tag, ok := strings.CutPrefix(loc, tagPrefix)
-	if !ok || tag == "" || strings.ContainsAny(tag, "/?#") {
+	if !ok || !stableTag(tag) {
 		return cf.Latest, fmt.Errorf("unexpected release location %q", loc)
 	}
 	cf.Latest = tag
 	_ = fsx.WriteJSON(c.CachePath, cf, 0o644)
 	return tag, nil
+}
+
+func stableTag(tag string) bool {
+	core, _, _ := strings.Cut(tag, "+")
+	return semver.IsValid(tag) && semver.Prerelease(tag) == "" && strings.Count(core, ".") == 2
 }
 
 // fetchLocation reads the redirect target without following it: the answer is

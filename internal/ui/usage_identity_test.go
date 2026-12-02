@@ -1,9 +1,12 @@
 package ui
 
 import (
-	"github.com/doguyilmaz/aims/internal/tool"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/doguyilmaz/aims/internal/meter"
+	"github.com/doguyilmaz/aims/internal/tool"
 )
 
 func TestUsageKeepsDistinctBucketsWithTheSameDuration(t *testing.T) {
@@ -15,7 +18,9 @@ func TestUsageKeepsDistinctBucketsWithTheSameDuration(t *testing.T) {
 }
 
 func TestPastResetDoesNotImplyFreshQuota(t *testing.T) {
-	if got := resets(tool.Window{ResetsAt: time.Now().Add(-time.Minute)}); got != "reset passed; refresh" {
+	window := tool.Window{Label: "5h", Percent: 91, ResetsAt: time.Now().Add(-time.Minute)}
+	provider := meter.Status{Title: "Provider", Reading: meter.Reading{Rows: []meter.Row{{Name: "account", Windows: []tool.Window{window}}}}}
+	if got := RenderUsage(NewStyles(nil), nil, []meter.Status{provider}, 90, 0); strings.Contains(got, "91%") || !strings.Contains(got, "reset passed; refresh") {
 		t.Fatalf("past reset was silently treated as current: %q", got)
 	}
 }

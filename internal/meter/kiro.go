@@ -21,7 +21,7 @@ import (
 
 // kiro has no command that prints usage, so it calls GetUsageLimits, the API
 // behind kiro-cli's own /usage, with the token kiro-cli keeps. aims only
-// reads that token; kiro-cli renews it.
+// reads that token; sign-in and renewal are left to kiro-cli.
 type kiro struct{}
 
 func (kiro) ID() string    { return "kiro" }
@@ -38,27 +38,23 @@ func kiroDB() string {
 	return filepath.Join(fsx.Home(), ".local", "share", "kiro-cli", "data.sqlite3")
 }
 
-func (k kiro) Read(ctx context.Context, bin string) Reading {
-	r, expired := k.read(ctx)
-	if expired {
-		_, _ = run(ctx, bin, "whoami")
-		r, _ = k.read(ctx)
+func (kiro) Read(ctx context.Context, _ string) Reading {
+	if _, err := os.Stat(kiroDB()); os.IsNotExist(err) {
+		return Reading{Error: "kiro-cli is not logged in"}
 	}
-	return r
-}
-
-// read reports expired when kiro-cli's token ran out.
-func (kiro) read(ctx context.Context) (Reading, bool) {
 	q := func(sql string) (string, error) {
-		out, code, err := proc.Output("sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
+		out, code, err := proc.OutputContext(ctx, "sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
 		if err == nil && code != 0 {
 			err = fmt.Errorf("sqlite3 exited %d", code)
 		}
 		return strings.TrimSpace(out), err
 	}
 	tokRaw, err := q("select value from auth_kv where key='kirocli:odic:token'")
-	if err != nil || tokRaw == "" {
-		return Reading{Error: "kiro-cli is not logged in"}, false
+	if err != nil {
+		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
+	}
+	if tokRaw == "" {
+		return Reading{Error: "kiro-cli is not logged in"}
 	}
 	profRaw, _ := q("select value from state where key='api.codewhisperer.profile'")
 	var tok struct {
@@ -68,17 +64,17 @@ func (kiro) read(ctx context.Context) (Reading, bool) {
 	var prof struct {
 		ARN string `json:"arn"`
 	}
-	if json.Unmarshal([]byte(tokRaw), &tok) != nil || json.Unmarshal([]byte(profRaw), &prof) != nil || prof.ARN == "" {
-		return Reading{Error: "kiro-cli's saved login is not readable"}, false
+	if json.Unmarshal([]byte(tokRaw), &tok) != nil || json.Unmarshal([]byte(profRaw), &prof) != nil || tok.Access == "" || prof.ARN == "" {
+		return Reading{Error: "kiro-cli's saved login is not readable"}
 	}
-	if !tok.Expires.IsZero() && tok.Expires.Before(time.Now()) {
-		return Reading{Error: "kiro-cli's login ran out; open kiro-cli to renew it"}, true
+	if !tok.Expires.IsZero() && !tok.Expires.After(time.Now()) {
+		return Reading{Error: "kiro-cli's login ran out; open kiro-cli to renew it"}
 	}
 	raw, err := kiroUsage(ctx, kiroEndpoint(prof.ARN), tok.Access, prof.ARN)
 	if err != nil {
-		return Reading{Error: "kiro: " + err.Error()}, false
+		return Reading{Error: "kiro: " + err.Error()}
 	}
-	return parseKiro(raw), false
+	return parseKiro(raw)
 }
 
 var regionRe = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
@@ -101,7 +97,10 @@ func kiroUsage(ctx context.Context, url, token, arn string) ([]byte, error) {
 	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
 	req.Header.Set("X-Amz-Target", "AmazonCodeWhispererService.GetUsageLimits")
 	req.Header.Set("Authorization", "Bearer "+token)
-	res, err := http.DefaultClient.Do(req)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -120,23 +119,22 @@ func parseKiro(raw []byte) Reading {
 			Title string `json:"subscriptionTitle"`
 		} `json:"subscriptionInfo"`
 		Usage []struct {
-			Name   string  `json:"displayNamePlural"`
-			Used   float64 `json:"currentUsageWithPrecision"`
-			Over   float64 `json:"currentOveragesWithPrecision"`
-			Limit  float64 `json:"usageLimitWithPrecision"`
-			Resets float64 `json:"nextDateReset"`
+			Name   string   `json:"displayNamePlural"`
+			Used   *float64 `json:"currentUsageWithPrecision"`
+			Over   float64  `json:"currentOveragesWithPrecision"`
+			Limit  float64  `json:"usageLimitWithPrecision"`
+			Resets float64  `json:"nextDateReset"`
 		} `json:"usageBreakdownList"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Usage) == 0 {
-		return Reading{Error: "Kiro did not report its usage (" + firstLine(raw) + ")"}
+		return Reading{Error: "Kiro did not report its usage"}
 	}
 	r := Reading{Plan: doc.Sub.Title}
 	for _, u := range doc.Usage {
 		if u.Limit <= 0 {
 			continue
 		}
-		plan := u.Used - u.Over
-		w := tool.Window{Label: "month", Percent: pct(plan, u.Limit)}
+		w := tool.Window{Label: "month", PercentUnknown: true}
 		reset := u.Resets
 		if reset <= 0 {
 			reset = doc.Resets
@@ -148,11 +146,20 @@ func parseKiro(raw []byte) Reading {
 		if name == "" {
 			name = "credits"
 		}
-		detail := fmt.Sprintf("%g of %g %s", plan, u.Limit, name)
-		if u.Over > 0 {
-			detail += fmt.Sprintf(", %g over", u.Over)
+		detail := fmt.Sprintf("%g %s allowance", u.Limit, name)
+		if u.Used != nil && *u.Used >= u.Over && u.Over >= 0 {
+			plan := *u.Used - u.Over
+			w.PercentUnknown = false
+			w.Percent = pct(plan, u.Limit)
+			detail = fmt.Sprintf("%g of %g %s", plan, u.Limit, name)
+			if u.Over > 0 {
+				detail += fmt.Sprintf(", %g over", u.Over)
+			}
 		}
 		r.Rows = append(r.Rows, Row{Name: name, Windows: []tool.Window{w}, Detail: detail})
+	}
+	if len(r.Rows) == 0 {
+		return Reading{Error: "Kiro did not report a usable allowance"}
 	}
 	return r
 }

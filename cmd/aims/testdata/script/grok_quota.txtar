@@ -1,0 +1,14 @@
+[windows] skip 'the fake provider is a shell script'
+
+chmod 755 fake-grok
+env AIMS_GROK_BIN=$WORK/fake-grok
+exec aims usage grok --json --refresh
+stdout 'This Grok CLI does not report plan quota over ACP'
+stdout '"rows":\[\]'
+
+-- fake-grok --
+#!/bin/sh
+IFS= read -r request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
+IFS= read -r request
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}'

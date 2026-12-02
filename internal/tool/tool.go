@@ -110,7 +110,9 @@ type Watch struct {
 	Self string
 	// RunDir is the run's own directory, AIMS_RUN in the tool's environment.
 	RunDir string
-	Home   Home
+	// HookSettings is the durable path for settings containing only aims hooks.
+	HookSettings string
+	Home         Home
 	// Dir is the working directory; "" is aims' own.
 	Dir string
 	// Since is when this run started.
@@ -270,6 +272,8 @@ type Layout struct {
 	SkillsDir string
 	// SettingsFile is the shared settings entry used by integrations.
 	SettingsFile string
+	// InitialSettings is the minimal valid file used to link a shared home before its first native edit.
+	InitialSettings string
 	// Markers are entries only the tool's own folder has. An existing folder
 	// given as a profile's --dir must hold one, so a code repository (with its
 	// own CLAUDE.md or plugins/) is never mistaken for a config folder.
@@ -431,9 +435,9 @@ type MCPServer struct {
 }
 
 // MCPAuditor reports what an MCP entry registered by an older aims lacks;
-// nil when it is complete or not there.
+// nil when it is complete or absent, and an error when settings cannot be read.
 type MCPAuditor interface {
-	MCPMissing(h Home, s MCPServer) []string
+	MCPMissing(h Home, s MCPServer) ([]string, error)
 }
 
 // MCPConfigLocator identifies settings to preserve before a provider changes

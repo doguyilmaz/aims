@@ -43,9 +43,8 @@ func (identityProbe) Account(context.Context, tool.Home) tool.Account {
 }
 
 func TestClaudeLiveProbeBindsItsOfflineAccountIdentity(t *testing.T) {
-	cfg, _ := setup(t)
-	var err error
-	cfg, err = config.Update(func(c *config.Config) error {
+	setup(t)
+	cfg, err := config.Update(func(c *config.Config) error {
 		c.Tools["claude"].Profiles["a"] = &config.Profile{}
 		c.Tools["claude"].Order = []string{"a"}
 		return nil

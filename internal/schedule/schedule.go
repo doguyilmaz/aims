@@ -4,7 +4,6 @@
 package schedule
 
 import (
-	"strings"
 	"time"
 )
 
@@ -43,15 +42,5 @@ func Installed(name string) (string, bool) { return installed(Job{Name: name}) }
 // upgrade may move aims into its app. A job the person turned off stays off.
 // It reports whether it did.
 func Heal(j Job) (bool, error) { return heal(j) }
-
-// quote makes s one word of a systemd ExecStart line, where % starts a
-// specifier.
-func quote(s string) string {
-	s = strings.ReplaceAll(s, "%", "%%")
-	if s != "" && !strings.ContainsAny(s, " \t'\"\\$`") {
-		return s
-	}
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", "$$").Replace(s) + `"`
-}
 
 const defaultTimeout = 30 * time.Second

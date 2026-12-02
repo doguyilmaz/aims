@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
@@ -52,8 +52,10 @@ type reply struct {
 
 // rpc runs one app-server session: initialize, then each call in order.
 func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, error) {
-	cmd := exec.CommandContext(ctx, h.Bin, "app-server")
-	cmd.Env = h.Env
+	cmd, err := proc.CommandContext(ctx, h.Bin, []string{"app-server"}, h.Env)
+	if err != nil {
+		return nil, err
+	}
 	cmd.WaitDelay = time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -73,6 +75,14 @@ func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, err
 		_ = cmd.Wait()
 	}()
 
+	// A descendant may still hold the peer end after the native CLI exits.
+	// Close our pipes on cancellation so the scanner and writer can return.
+	stopClose := context.AfterFunc(ctx, func() {
+		_ = stdout.Close()
+		_ = stdin.Close()
+	})
+	defer stopClose()
+
 	send := func(v map[string]any) error {
 		v["jsonrpc"] = "2.0"
 		b, err := json.Marshal(v)
@@ -86,7 +96,7 @@ func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, err
 		return nil, err
 	}
 
-	byID := map[int]string{}
+	next := 0
 	out := map[string]*reply{}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64<<10), 8<<20)
@@ -102,24 +112,27 @@ func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, err
 		if json.Unmarshal([]byte(line), &msg) != nil || msg.ID == nil {
 			continue // notifications
 		}
-		if *msg.ID == 0 {
+		if *msg.ID != next || msg.Result == nil && msg.Error == nil {
+			continue
+		}
+		if next == 0 {
+			if msg.Error != nil {
+				return out, fmt.Errorf("codex app-server initialization failed: %s", msg.Error.Message)
+			}
 			if err := send(map[string]any{"method": "initialized"}); err != nil {
 				return out, err
 			}
-			for i, c := range calls {
-				byID[i+1] = c.method
-				if err := send(map[string]any{"id": i + 1, "method": c.method, "params": c.params}); err != nil {
-					return out, err
-				}
-			}
-			continue
-		}
-		if m, ok := byID[*msg.ID]; ok {
+		} else {
 			r := msg.reply
-			out[m] = &r
-			if len(out) == len(calls) {
-				return out, nil
-			}
+			out[calls[next-1].method] = &r
+		}
+		if next == len(calls) {
+			return out, nil
+		}
+		c := calls[next]
+		next++
+		if err := send(map[string]any{"id": next, "method": c.method, "params": c.params}); err != nil {
+			return out, err
 		}
 	}
 	if ctx.Err() != nil {
@@ -147,13 +160,16 @@ func interpret(acct, limits *reply) tool.Probe {
 			Email    string `json:"email"`
 			PlanType string `json:"planType"`
 		} `json:"account"`
-		RequiresOpenaiAuth bool `json:"requiresOpenaiAuth"`
+		RequiresOpenaiAuth *bool `json:"requiresOpenaiAuth"`
 	}
 	if err := json.Unmarshal(acct.Result, &a); err != nil {
 		return tool.Probe{Status: tool.ProbeError, Detail: "unexpected account answer"}
 	}
 	if a.Account == nil {
-		if a.RequiresOpenaiAuth {
+		if a.RequiresOpenaiAuth == nil {
+			return tool.Probe{Status: tool.ProbeError, Detail: "unexpected account answer"}
+		}
+		if *a.RequiresOpenaiAuth {
 			return tool.Probe{Status: tool.ProbeLogin, Detail: "not logged in"}
 		}
 		return tool.Probe{Status: tool.ProbeOK}
@@ -177,7 +193,7 @@ func interpret(acct, limits *reply) tool.Probe {
 	}
 	var l struct {
 		OrdinaryUsageAllowed *bool `json:"ordinaryUsageAllowed"`
-		RateLimits           struct {
+		RateLimits           *struct {
 			Primary              *window `json:"primary"`
 			Secondary            *window `json:"secondary"`
 			RateLimitReachedType *string `json:"rateLimitReachedType"`
@@ -187,8 +203,18 @@ func interpret(acct, limits *reply) tool.Probe {
 		p.UsageError = "unavailable"
 		return p
 	}
-	p.UsageReported = true
 	additionalUsage(limits.Result, &p)
+	if l.RateLimits == nil && l.OrdinaryUsageAllowed == nil && len(p.Groups) == 0 && p.Resets == nil {
+		p.UsageError = "unavailable"
+		return p
+	}
+	p.UsageReported = true
+	if l.OrdinaryUsageAllowed != nil && !*l.OrdinaryUsageAllowed {
+		p.Status, p.Detail = tool.ProbeLimit, "usage not allowed"
+	}
+	if l.RateLimits == nil {
+		return p
+	}
 	for _, w := range []struct {
 		w        *window
 		fallback string
@@ -199,13 +225,9 @@ func interpret(acct, limits *reply) tool.Probe {
 		win := w.w.usageWindow(w.fallback)
 		p.Windows = append(p.Windows, win)
 	}
-	if l.RateLimits.RateLimitReachedType != nil || (l.OrdinaryUsageAllowed != nil && !*l.OrdinaryUsageAllowed) {
+	if l.RateLimits.RateLimitReachedType != nil {
 		p.Status = tool.ProbeLimit
-		if l.RateLimits.RateLimitReachedType != nil {
-			p.Detail = strings.ReplaceAll(*l.RateLimits.RateLimitReachedType, "_", " ")
-		} else {
-			p.Detail = "usage not allowed"
-		}
+		p.Detail = strings.ReplaceAll(*l.RateLimits.RateLimitReachedType, "_", " ")
 	}
 	return p
 }

@@ -31,6 +31,10 @@ func TestMain(m *testing.M) {
 }
 
 func TestScripts(t *testing.T) {
+	testBinary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	testscript.Run(t, testscript.Params{
 		Dir:                 "testdata/script",
 		RequireExplicitExec: true,
@@ -42,6 +46,7 @@ func TestScripts(t *testing.T) {
 			e.Setenv("USER", "tester")
 			e.Setenv("SHELL", "/bin/zsh")
 			e.Setenv("AIMS_NO_UPDATE_CHECK", "1")
+			e.Setenv("TEST_PROVIDER_BINARY", testBinary)
 			e.Setenv("FAKE_SIDE_EFFECTS", filepath.Join(e.WorkDir, "side-effects"))
 			for k, v := range testutil.Unmetered {
 				e.Setenv(k, v)

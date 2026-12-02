@@ -38,6 +38,9 @@ func KeepAliveJob() schedule.Job {
 			self, _ = filepath.EvalSymlinks(self)
 		}
 	}
+	if native, err := os.Executable(); err == nil && npmLauncher(fsx.Real(self), fsx.Real(native)) {
+		self = fsx.Real(native)
+	}
 	if !filepath.IsAbs(self) {
 		self, _ = filepath.Abs(self)
 	}
@@ -48,10 +51,7 @@ func KeepAliveJob() schedule.Job {
 		self, app = real, AppID
 	}
 	env := map[string]string{}
-	keys := []string{"PATH", config.HomeVar}
-	for _, a := range tools.All() {
-		keys = append(keys, a.Layout().BinEnv)
-	}
+	keys := append([]string{"PATH", config.HomeVar}, providerBinKeys()...)
 	for _, k := range keys {
 		if v := os.Getenv(k); v != "" {
 			env[k] = v
@@ -70,7 +70,14 @@ func keepAliveFailure() string { return filepath.Join(config.Home(), "keepalive-
 
 // InstallKeepAlive turns the keepalive on.
 func InstallKeepAlive() (string, error) {
-	path, err := schedule.Install(KeepAliveJob())
+	job := KeepAliveJob()
+	var path string
+	var err error
+	if runtime.GOOS == "windows" {
+		path, err = installScheduledKeepAlive(job)
+	} else {
+		path, err = schedule.Install(job)
+	}
 	if err == nil {
 		err = fsx.WriteFile(keepAliveWanted(), nil, 0o600)
 	}
@@ -81,6 +88,9 @@ func InstallKeepAlive() (string, error) {
 func UninstallKeepAlive() (path string, found bool, err error) {
 	if err := os.Remove(keepAliveWanted()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", false, err
+	}
+	if runtime.GOOS == "windows" {
+		return uninstallScheduledKeepAlive()
 	}
 	return schedule.Uninstall(KeepAliveName)
 }

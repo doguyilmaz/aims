@@ -16,8 +16,8 @@ func TestBinaryBundleMetadata(t *testing.T) {
 	if err := exec.Command("/usr/bin/plutil", "-convert", "binary1", path).Run(); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := readBundle(bundle); err != nil || version != "0.3.0" {
-		t.Fatalf("binary metadata not recognized: %s %v", version, err)
+	if version, err := readBundle(bundle); err != nil || version.Marketing != "0.3.0" {
+		t.Fatalf("binary metadata not recognized: %+v %v", version, err)
 	}
 }
 
@@ -65,27 +65,18 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 	}
 }
 
-func TestBrewInstallKeepsExistingCLIInstaller(t *testing.T) {
-	dir := t.TempDir()
-	log := filepath.Join(dir, "args")
-	if err := os.WriteFile(filepath.Join(dir, "aims"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
+func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
+	err := Install(t.Context(), filepath.Join(t.TempDir(), "missing.app"), false, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "aims app install") {
+		t.Fatalf("missing bundle: %v", err)
 	}
-	// The fixture only records arguments; no package manager is run.
-	if err := os.WriteFile(filepath.Join(dir, "brew"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$AIMS_TEST_BREW_ARGS\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	t.Setenv("AIMS_TEST_BREW_ARGS", log)
-	if err := Install(context.Background(), "", nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	args, _ := os.ReadFile(log)
-	if string(args) != "install\n--cask\n--skip-cask-deps\n"+Cask+"\n" {
-		t.Fatalf("unexpected brew args: %s", args)
-	}
-	data, _ := os.ReadFile(filepath.Join(dir, "aims"))
-	if !strings.Contains(string(data), "exit 0") {
-		t.Fatal("existing CLI changed")
+}
+
+func TestExplicitBuildWithoutToolchain(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	err := Install(t.Context(), "", true, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "Swift 6.2.0") {
+		t.Fatalf("missing toolchain: %v", err)
 	}
 }

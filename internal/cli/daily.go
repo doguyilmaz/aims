@@ -149,11 +149,11 @@ func newUsageCmd() *cobra.Command {
 	var live, refresh, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "usage [provider]",
-		Short: "Show every limit and when it resets, also for Antigravity, Grok, Kiro and OpenCode",
+		Short: "Show provider limits and their reported reset times",
 		Example: `aims usage
 aims usage --refresh --json
 aims usage codex
-aims usage agy --refresh`,
+aims usage agy`,
 		Args: cobra.MaximumNArgs(1),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 			if len(args) > 0 {
@@ -231,7 +231,11 @@ aims usage agy --refresh`,
 			}
 			var ms []meter.Status
 			if filter == "" || !core {
-				ms = meter.Load()
+				if filter == "agy" {
+					ms = meter.Cached()
+				} else {
+					ms = meter.Load()
+				}
 				if filter != "" {
 					ms = slices.DeleteFunc(ms, func(m meter.Status) bool { return m.ID != filter })
 				}

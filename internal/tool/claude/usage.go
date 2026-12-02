@@ -42,7 +42,7 @@ func usageClient() *http.Client {
 	return &http.Client{
 		Timeout: 8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("Claude usage redirects are refused")
+			return errors.New("refused a redirect from the Claude usage endpoint")
 		},
 	}
 }

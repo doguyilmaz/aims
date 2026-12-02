@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"time"
 
+	"github.com/doguyilmaz/aims"
 	"golang.org/x/sys/unix"
 )
 
@@ -21,32 +24,82 @@ func binaryPlistXML(data []byte) ([]byte, error) {
 	return cmd.Output()
 }
 
-// Install uses Homebrew for public releases, or copies an explicitly selected,
-// signature-verified local bundle into the user's Applications directory.
-func Install(ctx context.Context, from string, in io.Reader, out, stderr io.Writer) error {
-	if from == "" {
-		brew, err := exec.LookPath("brew")
-		if err != nil {
-			return fmt.Errorf("install Homebrew first, or build the source preview and run: aims app install --from 'dist/Aims Usage.app'")
-		}
-		args := []string{"install", "--cask"}
-		// This entry point already has a CLI. Retain its original installer.
-		if Inspect().CLIPath != "" {
-			args = append(args, "--skip-cask-deps")
-		}
-		args = append(args, Cask)
-		cmd := exec.CommandContext(ctx, brew, args...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("app installation did not complete: %w; until the public cask is available, build the source preview and use aims app install --from 'dist/Aims Usage.app'", err)
-		}
-		return nil
-	}
+// Install uses the reviewed release in the tap, or the bundled source during preview.
+func Install(ctx context.Context, from string, build bool, out, stderr io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	return installBundle(ctx, from, filepath.Join(home, "Applications", "Aims Usage.app"))
+	destination := filepath.Join(home, "Applications", "Aims Usage.app")
+	if from != "" {
+		if _, err := os.Stat(from); os.IsNotExist(err) {
+			return fmt.Errorf("local bundle %q was not found. Run aims app install, or pass the full path to an existing Aims Usage.app", from)
+		}
+		return installBundle(ctx, from, destination)
+	}
+	if !build {
+		release, err := readUsageRelease(ctx, usageManifestURL)
+		if err != nil {
+			return fmt.Errorf("checking the Aims Usage release (use aims app install --build for the source preview): %w", err)
+		}
+		if release != nil {
+			fmt.Fprintf(stderr, "Downloading Aims Usage %s (build %s)…\n", release.Version, release.Build)
+			return release.install(ctx, release.archiveURL(), destination)
+		}
+		fmt.Fprintln(stderr, "The first packaged Aims Usage release is pending.")
+	}
+	swift, err := exec.LookPath("swift")
+	if err != nil {
+		return fmt.Errorf("the source preview requires Swift 6.2.0 or newer; install the toolchain or supply an existing bundle with --from")
+	}
+	if swift == "/usr/bin/swift" && os.Getenv("DEVELOPER_DIR") == "" {
+		if err := exec.CommandContext(ctx, "/usr/bin/xcode-select", "-p").Run(); err != nil {
+			return fmt.Errorf("the source preview requires Apple developer tools with Swift 6.2.0 or newer; install them or supply an existing bundle with --from")
+		}
+	}
+	dir, err := os.MkdirTemp("", "aims-app-source-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err := os.CopyFS(dir, aims.MacAppSource); err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	// Never inherit packaging overrides, signing identities or an updater feed
+	// from the caller. This build uses the running CLI and an ad hoc signature.
+	var env []string
+	for _, item := range os.Environ() {
+		if !strings.HasPrefix(item, "AIMS_USAGE_") && !strings.HasPrefix(item, "AIMS_CLI_VERSION=") {
+			env = append(env, item)
+		}
+	}
+	revision := "development"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		dirty := false
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				revision = setting.Value
+			} else if setting.Key == "vcs.modified" && setting.Value == "true" {
+				dirty = true
+			}
+		}
+		if dirty {
+			revision += "-dirty"
+		}
+	}
+	cmd := exec.CommandContext(ctx, "/bin/bash", "scripts/build-macos-app.sh")
+	cmd.Dir = dir
+	cmd.Env = append(env, "AIMS_USAGE_CLI_BINARY="+self, "AIMS_USAGE_SOURCE_REVISION="+revision)
+	cmd.Stdout, cmd.Stderr = out, stderr
+	fmt.Fprintln(stderr, "Building Aims Usage from the source bundled with this CLI (Swift 6.2.0 or newer required)…")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("building Aims Usage: %w", err)
+	}
+	return installBundle(ctx, filepath.Join(dir, "dist", "Aims Usage.app"), destination)
 }
 
 func installBundle(ctx context.Context, from, destination string) error {
@@ -101,7 +154,7 @@ func verifyBundle(ctx context.Context, bundle string) error {
 func Open(ctx context.Context) error {
 	s := Inspect()
 	if !s.Installed {
-		return fmt.Errorf("Aims Usage is not installed; run aims app install")
+		return fmt.Errorf("install Aims Usage with aims app install")
 	}
 	return exec.CommandContext(ctx, "/usr/bin/open", s.Path).Run()
 }

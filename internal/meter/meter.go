@@ -1,5 +1,5 @@
 // Package meter reads the plan limits of AI tools aims does not run sessions
-// on yet (Antigravity, Grok, Kiro, OpenCode), through each tool's own CLI
+// on yet (Grok, Kiro, OpenCode), through each tool's own CLI
 // wherever it offers one.
 package meter
 
@@ -16,6 +16,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
@@ -56,12 +57,11 @@ type Status struct {
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
 
-var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
+var all = []Meter{kiro{}, grok{}, opencode{}}
 
 // binOf finds the tool's CLI; AIMS_<ID>_BIN names another one.
-func binOf(m Meter) string {
-	name := m.Bin()
-	if v := os.Getenv("AIMS_" + strings.ToUpper(m.ID()) + "_BIN"); v != "" {
+func binOf(id, name string) string {
+	if v := os.Getenv("AIMS_" + strings.ToUpper(id) + "_BIN"); v != "" {
 		name = v
 	}
 	bin, _ := exec.LookPath(name)
@@ -69,6 +69,14 @@ func binOf(m Meter) string {
 }
 
 func path() string { return filepath.Join(config.Home(), "meters.json") }
+
+func loadReadings() map[string]Reading {
+	var cache map[string]Reading
+	if !fsx.ReadJSONLenient(path(), &cache) || cache == nil {
+		return map[string]Reading{}
+	}
+	return cache
+}
 
 // Load returns the last reading of every installed tool.
 func Load() []Status {
@@ -78,13 +86,17 @@ func Load() []Status {
 // Cached keeps previous readings visible when a native CLI is temporarily
 // absent from PATH. It does not contact any provider.
 func Cached() []Status {
-	var cache map[string]Reading
-	fsx.ReadJSONLenient(path(), &cache)
+	cache := loadReadings()
 	var out []Status
 	for _, m := range all {
-		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m) != "", Reading: observedReading(cache[m.ID()])})
+		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m.ID(), m.Bin()) != "", Reading: observedReading(cache[m.ID()])})
 	}
-	return out
+	// Antigravity only supports ACP for third-party clients, and ACP has no
+	// quota call. Running the print command can start interactive Google OAuth.
+	return append(out, Status{
+		ID: "agy", Title: "Antigravity", Installed: binOf("agy", "agy") != "",
+		Reading: Reading{Error: "Check quota with /usage inside Antigravity."},
+	})
 }
 
 // Refresh asks every installed tool at once and saves what they report. A
@@ -97,7 +109,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
 			continue
 		}
-		bin := binOf(m)
+		bin := binOf(m.ID(), m.Bin())
 		if bin == "" {
 			continue
 		}
@@ -117,11 +129,13 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		return nil, nil
 	}
 	err := fsx.WithLock(path(), func() error {
-		cache := map[string]Reading{}
-		fsx.ReadJSONLenient(path(), &cache)
+		cache := loadReadings()
 		for id, r := range got {
+			old := observedReading(cache[id])
+			if old.AttemptedAt.After(r.AttemptedAt) && !old.AttemptedAt.After(config.Now()) {
+				continue
+			}
 			if r.Error != "" && len(r.Rows) == 0 {
-				old := observedReading(cache[id])
 				r.Plan, r.Rows = old.Plan, old.Rows
 				r.At = old.At // retain the age of the numbers, not the failed attempt
 			}
@@ -176,7 +190,10 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, err := proc.CommandContext(ctx, bin, args, nil)
+	if err != nil {
+		return nil, err
+	}
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
@@ -187,13 +204,4 @@ func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-func firstLine(b []byte) string {
-	for i, c := range b {
-		if c == '\n' || i == 120 {
-			return string(b[:i])
-		}
-	}
-	return string(b)
 }

@@ -92,7 +92,6 @@ type dashboard struct {
 	checking  map[string]bool
 	flash     string
 	flashBad  bool
-	err       error
 	launch    *Launch
 	self      string
 	// confirm is the account `f` would mark, waiting for y.

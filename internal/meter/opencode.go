@@ -37,11 +37,11 @@ func parseOpenCode(raw []byte) Reading {
 				Monthly *openCodeMeter `json:"monthly"`
 			} `json:"go"`
 			Budgets []struct {
-				ID       string  `json:"id"`
-				Limit    float64 `json:"limit"`
-				Spent    float64 `json:"spent"`
-				Per      string  `json:"per"`
-				ResetsAt int64   `json:"resetsAt"`
+				ID       string   `json:"id"`
+				Limit    *float64 `json:"limit"`
+				Spent    *float64 `json:"spent"`
+				Per      string   `json:"per"`
+				ResetsAt int64    `json:"resetsAt"`
 				Models   []struct {
 					ID       string   `json:"modelID"`
 					Provider string   `json:"providerID"`
@@ -52,7 +52,7 @@ func parseOpenCode(raw []byte) Reading {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || (doc.Data.Budgets == nil && doc.Data.Go == nil) {
-		return Reading{Error: "OpenCode did not report its budgets (" + firstLine(raw) + ")"}
+		return Reading{Error: "OpenCode did not report its budgets"}
 	}
 	var r Reading
 	if g := doc.Data.Go; g != nil {
@@ -64,7 +64,10 @@ func parseOpenCode(raw []byte) Reading {
 			if p.m == nil {
 				continue
 			}
-			w := tool.Window{ID: p.label, Label: p.label, Percent: p.m.Percent, Limited: p.m.Limited}
+			w := tool.Window{ID: p.label, Label: p.label, PercentUnknown: p.m.Percent == nil, Limited: p.m.Limited}
+			if p.m.Percent != nil {
+				w.Percent = *p.m.Percent
+			}
 			if p.m.ResetsAt > 0 {
 				w.ResetsAt = time.UnixMilli(p.m.ResetsAt).UTC()
 			}
@@ -73,15 +76,13 @@ func parseOpenCode(raw []byte) Reading {
 		r.Rows = append(r.Rows, row)
 	}
 	for i, b := range doc.Data.Budgets {
-		if b.Limit < 0 {
-			continue
+		if b.Limit == nil || *b.Limit < 0 {
+			return Reading{Error: "OpenCode did not report a valid budget limit"}
 		}
-		w := tool.Window{Label: label(b.Per)}
-		if b.Limit == 0 {
-			w.PercentUnknown = true
-			w.Limited = true
-		} else {
-			w.Percent = pct(b.Spent, b.Limit)
+		limit := *b.Limit
+		w := tool.Window{Label: label(b.Per), PercentUnknown: b.Spent == nil || limit == 0, Limited: limit == 0}
+		if !w.PercentUnknown {
+			w.Percent = pct(*b.Spent, limit)
 		}
 		if w.Label == "set" || w.Label == "" {
 			w.Label = "budget"
@@ -96,19 +97,23 @@ func parseOpenCode(raw []byte) Reading {
 		if b.Per == "model" && len(b.Models) > 0 {
 			for _, m := range b.Models {
 				mw := w
-				mw.PercentUnknown = m.Spent == nil || b.Limit == 0
-				detail := fmt.Sprintf("$%g budget per model", b.Limit)
+				mw.Percent = 0
+				mw.PercentUnknown = m.Spent == nil || limit == 0
+				detail := fmt.Sprintf("$%g budget per model", limit)
 				if m.Spent != nil {
-					detail = fmt.Sprintf("$%.2f of $%g per model", *m.Spent, b.Limit)
-					if b.Limit > 0 {
-						mw.Percent = pct(*m.Spent, b.Limit)
+					detail = fmt.Sprintf("$%.2f of $%g per model", *m.Spent, limit)
+					if limit > 0 {
+						mw.Percent = pct(*m.Spent, limit)
 					}
 				}
 				r.Rows = append(r.Rows, Row{ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail})
 			}
 		} else {
-			detail := fmt.Sprintf("$%.2f of $%g", b.Spent, b.Limit)
-			if b.Limit == 0 {
+			detail := fmt.Sprintf("$%g budget", limit)
+			if b.Spent != nil {
+				detail = fmt.Sprintf("$%.2f of $%g", *b.Spent, limit)
+			}
+			if limit == 0 {
 				detail += " · $0 budget blocks spend"
 			}
 			r.Rows = append(r.Rows, Row{ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail})
@@ -121,7 +126,7 @@ func parseOpenCode(raw []byte) Reading {
 }
 
 type openCodeMeter struct {
-	Percent  float64 `json:"percent"`
-	Limited  bool    `json:"limited"`
-	ResetsAt int64   `json:"resetsAt"`
+	Percent  *float64 `json:"percent"`
+	Limited  bool     `json:"limited"`
+	ResetsAt int64    `json:"resetsAt"`
 }

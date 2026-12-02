@@ -60,9 +60,9 @@ What is going on, in a few lines. Alias: `aims ls`.
 
 ### `aims usage [provider]`
 
-Every usage window of every account with its bar and when it resets, and under them the limits of installed tools aims does not run sessions on: Antigravity (`agy`), Grok, Kiro and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other.
+See usage windows and reported reset times for Claude, Codex, Grok, Kiro and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other.
 
-aims asks each other tool's own CLI (`agy -p /usage`, Grok's ACP agent, OpenCode's server), and for Kiro the API behind `kiro-cli`'s `/usage`, using the login kiro-cli keeps. A partial Grok reading can be enriched by a bounded, read-only Grok web usage check with the same existing login; credentials are never refreshed or modified by this fallback. aims never logs in to these tools itself. Filter by `claude`, `codex`, `kiro`, `grok`, `agy` or `opencode`. The numbers are cached until `aims keepalive`, `--refresh` or `--live` updates them.
+aims queries Grok's ACP agent, OpenCode's server and the service behind Kiro's `/usage` using Kiro's existing login. Filter by `claude`, `codex`, `kiro`, `grok` or `opencode`. Open Antigravity and run `/usage` to see that account's quota. `aims usage agy` shows this guidance.
 
 Scheduled resets, banked reset inventory and user reminders are separate. Banked reset counts come from Codex's account API when available; detail lists can be absent or capped. aims never redeems or buys a reset. A reset time in the past means the reading needs refreshing, not that usage is now zero. Failed refreshes retain the previous numbers **and their original observation time**.
 
@@ -78,7 +78,7 @@ For the optional native menu bar, Edge Dock and pinned overview, see [Aims Usage
 
 ### `aims app` (macOS only)
 
-Install/open the optional menu bar and Edge Dock. `aims app install` uses the separate public Homebrew app cask and retains a CLI already on PATH. Until that cask is published, build from source and use `aims app install --from 'dist/Aims Usage.app'`; the verified local bundle goes into `~/Applications`, and existing app paths are preserved. `aims app open` launches the detected bundle. `aims app status --json` is read-only; `aims app link-cli` exposes a bundled CLI in `~/.local/bin` only when no CLI is on PATH and never overwrites a file/link. Add the directory to PATH if needed. No shell file is changed.
+Run `aims app` to open the optional menu bar and Edge Dock. On first use in a terminal, it offers to install and open Aims Usage. `aims app install` installs it in `~/Applications`. The installer uses the reviewed archive from the tap when published. During source preview it builds from bundled source with Swift 6.2.0 or newer. Select the source explicitly with `--build` or install an existing bundle with `--from '/path/to/Aims Usage.app'`. `aims app status --json` reports the detected paths. `aims app link-cli` can expose the bundled CLI in `~/.local/bin` when no CLI is on PATH. Add that directory to PATH if needed.
 
 The TUI's **m** shortcut and `init --app` / `setup --app` lead to this installation. App controls and optional informational doctor checks are absent on Linux and Windows. `doctor --fix` never installs it.
 
@@ -204,14 +204,15 @@ Start a native CLI with the preferred or explicit account. stdin, stdout, stderr
 
 Start an installed upstream `claude-agent-acp` or `codex-acp` with the selected aims account environment. The adapter keeps its bundled native runtime and explicit executable overrides. On Windows, standard npm command shims run through their recorded Node entrypoint or native executable, with arguments passed directly. Custom batch scripts require an explicit native/runtime command (for example `aims exec -- node <adapter-entrypoint>`). No protocol translation, adapter downloads or preview upgrades happen in aims. See [ACP clients](../other-apps#acp-clients).
 
-### `aims bridge t3`
+### `aims bridge t3 [tool@profile]`
 
-Previews additive T3 Code existing-CLI connections for aims profiles. Existing providers, defaults and unknown settings are retained; managed T3 logins remain separate. Use T3's import flow to add available CLI conversations to its own thread list.
+Shows the native binary, home and instance for each aims profile. A selector such as `claude@work` limits the preview or export to one account. Existing providers, defaults and unknown settings are retained; managed T3 logins remain separate. Use T3's import flow to add available CLI conversations to its own thread list.
 
 | Flag | |
 | --- | --- |
 | `--settings` | Read another T3 server settings file instead of `$T3CODE_HOME/userdata/settings.json` or `~/.t3/userdata/settings.json` |
-| `--json` | Print new connections and diagnostics; omit existing settings and credentials |
+| `--check` | Inspect local plugin sharing, Claude user MCP registration differences and Codex MCP startup requirements. |
+| `--json` | Print the profile mapping, new connections and diagnostics. |
 | `--output` | Write merged settings to a **new**, private export file. Refuses existing paths, symlinks and live settings. |
 
 Close T3 before installing a reviewed export, generate it from the latest settings and retain a backup. The exporter does not modify running apps, copy credentials or change sharing modes. See [T3 Code setup](../other-apps#t3-code) for activation, keychain identity and import limits.

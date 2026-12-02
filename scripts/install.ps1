@@ -40,7 +40,40 @@ try {
 
     Expand-Archive -Path (Join-Path $tmp $archive) -DestinationPath $tmp -Force
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-    Copy-Item (Join-Path $tmp 'aims.exe') (Join-Path $binDir 'aims.exe') -Force
+    $target = Join-Path $binDir 'aims.exe'
+    $staged = Join-Path $binDir ('.aims-' + [Guid]::NewGuid() + '.exe')
+    $backup = "$staged.old"
+    try {
+        [IO.File]::Copy((Join-Path $tmp 'aims.exe'), $staged)
+        $installedVersion = & $staged --version
+        if ($LASTEXITCODE -ne 0) { throw 'downloaded aims could not run on this system' }
+        if ([IO.File]::Exists($target)) {
+            try {
+                [IO.File]::Replace($staged, $target, $backup)
+            } catch [IO.IOException], [UnauthorizedAccessException] {
+                # A running Windows image can allow rename while blocking replacement.
+                # Keep it available until the new binary has passed its own startup check.
+                if (![IO.File]::Exists($staged) -or [IO.File]::Exists($backup)) { throw }
+                [IO.File]::Move($target, $backup)
+                try {
+                    [IO.File]::Move($staged, $target)
+                } catch {
+                    if (![IO.File]::Exists($target)) { [IO.File]::Move($backup, $target) }
+                    throw
+                }
+            }
+        } else {
+            [IO.File]::Move($staged, $target)
+        }
+    } finally {
+        if (![IO.File]::Exists($target) -and [IO.File]::Exists($backup)) { [IO.File]::Move($backup, $target) }
+        [IO.File]::Delete($staged)
+        if ([IO.File]::Exists($target) -and [IO.File]::Exists($backup)) {
+            try { [IO.File]::Delete($backup) } catch [IO.IOException], [UnauthorizedAccessException] {
+                Write-Warning "The previous running CLI is retained at $backup until it can be removed."
+            }
+        }
+    }
 } finally {
     Remove-Item -Recurse -Force $tmp
 }
@@ -50,6 +83,6 @@ if (($userPath -split ';') -notcontains $binDir) {
     [Environment]::SetEnvironmentVariable('Path', "$binDir;$userPath", 'User')
     Write-Host "Added $binDir to your PATH (open a new terminal)."
 }
-Write-Host "Installed $(& (Join-Path $binDir 'aims.exe') --version)"
+Write-Host "Installed $installedVersion"
 $aimsHome = if ($env:AIMS_HOME) { $env:AIMS_HOME } else { Join-Path $HOME '.aims' }
 if (-not (Test-Path (Join-Path $aimsHome 'config.json'))) { Write-Host 'Next: aims init' }

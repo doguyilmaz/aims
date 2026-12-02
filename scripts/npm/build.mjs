@@ -9,8 +9,9 @@
 // @doguyilmaz/aims is one package: a small launcher and the binary for every
 // supported platform, in bin/<platform>-<arch>/. One name on npm, no install
 // scripts, and it works offline and with --ignore-scripts.
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,7 @@ const args = process.argv.slice(2);
 const tag = args[0];
 const from = args.includes('--from') ? args[args.indexOf('--from') + 1] : null;
 const flag = args.includes('--publish') ? '--publish' : null;
-if (!/^v\d+\.\d+\.\d+(-[\w.]+)?$/.test(tag ?? '') || (args.includes('--from') && !from)) {
+if (!/^v\d+\.\d+\.\d+(-[\w.]+)?$/.test(tag ?? '') || (args.includes('--from') && !from) || (flag && !from)) {
   console.error('usage: node scripts/npm/build.mjs vX.Y.Z [--from <dir>] [--publish]');
   process.exit(2);
 }
@@ -34,18 +35,32 @@ const nodeCPU = { amd64: 'x64', arm64: 'arm64' };
 
 // One { goos, goarch, path } per binary, from the release archives or GoReleaser's output.
 function fromArchives(dir) {
+  const sums = new Map();
+  for (const line of readFileSync(join(dir, 'checksums.txt'), 'utf8').split(/\r?\n/)) {
+    const match = /^([a-fA-F0-9]{64}) [ *](.+)$/.exec(line);
+    if (!match) continue;
+    if (sums.has(match[2])) throw new Error(`duplicate checksum for ${match[2]}`);
+    sums.set(match[2], match[1].toLowerCase());
+  }
   const work = mkdtempSync(join(tmpdir(), 'aims-npm-'));
+  process.on('exit', () => rmSync(work, { recursive: true, force: true }));
   const found = [];
-  for (const file of readdirSync(dir)) {
-    const m = /^aims_[\w.-]+_(darwin|linux|windows)_(amd64|arm64)\.(tar\.gz|zip)$/.exec(file);
-    if (!m) continue;
-    const [, goos, goarch, ext] = m;
-    const into = join(work, `${goos}-${goarch}`);
-    mkdirSync(into, { recursive: true });
-    const exe = goos === 'windows' ? 'aims.exe' : 'aims';
-    if (ext === 'zip') execFileSync('unzip', ['-q', '-o', join(dir, file), exe, '-d', into]);
-    else execFileSync('tar', ['-xzf', join(dir, file), '-C', into, exe]);
-    found.push({ goos, goarch, path: join(into, exe) });
+  for (const goos of Object.keys(nodeOS)) {
+    for (const goarch of goos === 'windows' ? ['amd64'] : Object.keys(nodeCPU)) {
+      const windows = goos === 'windows';
+      const file = `aims_${version}_${goos}_${goarch}.${windows ? 'zip' : 'tar.gz'}`;
+      const archive = join(dir, file);
+      if (!sums.has(file)) throw new Error(`missing checksum for ${file}`);
+      if (createHash('sha256').update(readFileSync(archive)).digest('hex') !== sums.get(file)) {
+        throw new Error(`checksum mismatch for ${file}`);
+      }
+      const into = join(work, `${goos}-${goarch}`);
+      mkdirSync(into);
+      const exe = windows ? 'aims.exe' : 'aims';
+      if (windows) execFileSync('unzip', ['-q', archive, exe, '-d', into]);
+      else execFileSync('tar', ['-xzf', archive, '-C', into, exe]);
+      found.push({ goos, goarch, path: join(into, exe) });
+    }
   }
   return found;
 }
@@ -57,7 +72,7 @@ const binaries = from
       .map((a) => ({ goos: a.goos, goarch: a.goarch, path: join(root, a.path) }));
 if (binaries.length === 0) throw new Error(from ? `no aims archives in ${from}` : 'no binaries in dist/artifacts.json; run goreleaser first');
 
-rmSync(join(root, 'dist', 'npm'), { recursive: true, force: true });
+rmSync(out, { recursive: true, force: true });
 const oses = new Set();
 const cpus = new Set();
 for (const b of binaries) {
@@ -78,7 +93,7 @@ chmodSync(join(out, 'bin', 'aims.js'), 0o755);
 // npm shows the README outside the repository: point relative images at the tag.
 writeFileSync(
   join(out, 'README.md'),
-  readFileSync(join(root, 'README.md'), 'utf8').replaceAll('src="assets/', `src="https://raw.githubusercontent.com/doguyilmaz/aims/${tag}/assets/`),
+  readFileSync(join(root, 'README.md'), 'utf8').replace(/src="(assets|docs\/static)\//g, `src="https://raw.githubusercontent.com/doguyilmaz/aims/${tag}/$1/`),
 );
 copyFileSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
 writeFileSync(

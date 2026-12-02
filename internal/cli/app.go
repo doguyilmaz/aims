@@ -13,14 +13,22 @@ import (
 func newAppCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "app", Short: "Install or open the macOS menu bar and Edge Dock",
-		Long: "Aims Usage includes the menu bar, optional Edge Dock and pinned overview.\nIt bundles aims; an existing standalone CLI keeps its own installer.\nThe public cask is separate from aims. Source previews can use install --from.",
+		Long: "Aims Usage includes the menu bar, optional Edge Dock and pinned overview.\nIt bundles aims; an existing standalone CLI keeps its own installer.\nRun aims app to install and open the app. Use aims app status for installation details.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runAppMenu(cmd) },
 	}
 	var from string
-	install := &cobra.Command{Use: "install", Short: "Install with Homebrew or an explicitly selected local app", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return installApp(cmd, from) }}
+	var build bool
+	install := &cobra.Command{Use: "install", Short: "Install Aims Usage for the current user", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("from") && strings.TrimSpace(from) == "" {
+				return fmt.Errorf("--from requires the path to an existing Aims Usage.app")
+			}
+			return installApp(cmd, fsx.ExpandHome(from), build)
+		}}
 	install.Flags().StringVar(&from, "from", "", "copy a signature-verified local Aims Usage.app to ~/Applications; never replace an existing app")
+	install.Flags().BoolVar(&build, "build", false, "build the source bundled with aims using Swift 6.2.0 or newer")
+	install.MarkFlagsMutuallyExclusive("from", "build")
 	var asJSON bool
 	status := &cobra.Command{Use: "status", Short: "Show app and terminal command installation", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return printAppStatus(cmd, desktop.Inspect(), asJSON) }}
@@ -48,56 +56,30 @@ func newAppCmd() *cobra.Command {
 
 func runAppMenu(cmd *cobra.Command) error {
 	s := desktop.Inspect()
+	if s.Installed {
+		return desktop.Open(cmd.Context())
+	}
 	if !ui.Interactive() {
 		return printAppStatus(cmd, s, false)
 	}
-	choice := "install"
-	opts := []ui.Option{{Label: "Install Aims Usage", Value: "install", Hint: "public Homebrew cask; retains your existing CLI"}, {Label: "Install a local app…", Value: "local", Hint: "source preview or a downloaded bundle"}}
-	if s.Installed {
-		choice = "open"
-		opts = []ui.Option{{Label: "Open Aims Usage", Value: "open"}, {Label: "Show installation", Value: "status"}}
-	}
-	opts = append(opts, ui.Option{Label: "Back", Value: "back"})
-	if err := ui.NewRail().Select("macOS menu bar and Edge Dock", "Optional; accounts and history stay where they are.", opts, &choice); err != nil {
-		return err
-	}
-	switch choice {
-	case "local":
-		path := "dist/Aims Usage.app"
-		if err := ui.NewRail().Input("Aims Usage.app path", "The signature is verified; existing apps are kept.", path, &path, func(value string) error {
-			if strings.TrimSpace(value) == "" {
-				return fmt.Errorf("choose an Aims Usage.app path")
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		return installApp(cmd, fsx.ExpandHome(path))
-	case "install":
-		return installApp(cmd, "")
-	case "open":
-		return desktop.Open(cmd.Context())
-	case "status":
-		return printAppStatus(cmd, s, false)
-	}
-	return nil
+	return promptAppInstall(cmd, true)
 }
 
-func installApp(cmd *cobra.Command, from string) error {
+func installApp(cmd *cobra.Command, from string, build bool) error {
 	if status := desktop.Inspect(); from == "" && status.Installed {
 		return printAppStatus(cmd, status, false)
 	}
-	if err := desktop.Install(cmd.Context(), from, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+	if err := desktop.Install(cmd.Context(), from, build, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 		return err
 	}
-	if from != "" && desktop.Inspect().CLIPath == "" {
+	if desktop.Inspect().CLIPath == "" {
 		path, err := desktop.LinkCLI("")
 		if err != nil {
-			return fmt.Errorf("app installed; terminal command was kept: %w", err)
+			return fmt.Errorf("app installed; could not link its terminal command: %w", err)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "Terminal command: "+fsx.Tildify(path)+" (add ~/.local/bin to your shell PATH if needed)")
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), "Aims Usage installed. Open with: aims app open")
+	fmt.Fprintln(cmd.OutOrStdout(), "Aims Usage installed in ~/Applications.")
 	return nil
 }
 
@@ -120,12 +102,18 @@ func offerDesktopApp(cmd *cobra.Command) error {
 	if !desktop.Supported() || desktop.Inspect().Installed {
 		return nil
 	}
-	install := false
-	if err := ui.NewRail().Confirm("Add the macOS menu bar and Edge Dock?", "Optional Homebrew app. You can also install later with aims app install.", &install); err != nil {
+	return promptAppInstall(cmd, false)
+}
+
+func promptAppInstall(cmd *cobra.Command, install bool) error {
+	if err := ui.NewRail().Confirm("Install and open Aims Usage?", "Installs the published app when available. The source preview requires Swift 6.2.0 or newer.", &install); err != nil {
 		return err
 	}
 	if install {
-		return runAppMenu(cmd)
+		if err := installApp(cmd, "", false); err != nil {
+			return err
+		}
+		return desktop.Open(cmd.Context())
 	}
 	return nil
 }

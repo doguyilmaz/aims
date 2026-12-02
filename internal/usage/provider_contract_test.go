@@ -59,7 +59,10 @@ func TestSnapshotKeepsAllProvidersAccountsAndResetKindsTogether(t *testing.T) {
 	if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), meters, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddCustom("agy", "carbon", "Carbon reminder", reset.Add(time.Hour)); err != nil {
+	if err := updateCustom(func(f *customFile) error {
+		f.Resets = append(f.Resets, CustomReset{ID: "legacy", Provider: "agy", Row: "carbon", Label: "Carbon reminder", At: reset.Add(time.Hour)})
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := Load("")
@@ -73,7 +76,7 @@ func TestSnapshotKeepsAllProvidersAccountsAndResetKindsTogether(t *testing.T) {
 		if provider.ID == "claude" || provider.ID == "codex" {
 			wantRows = 2
 		} else if provider.ID == "agy" {
-			wantRows = 4
+			wantRows = 0
 		}
 		if len(provider.Rows) != wantRows {
 			t.Fatalf("%s lost cached accounts or model groups: %+v", provider.ID, provider.Rows)
@@ -99,14 +102,10 @@ func TestSnapshotKeepsAllProvidersAccountsAndResetKindsTogether(t *testing.T) {
 	if len(codex.Rows[0].Resets.Credits) != 1 || !codex.Rows[0].Resets.Credits[0].ExpiresAt.Equal(reset) {
 		t.Fatal("capped banked reset details or their expiry were lost")
 	}
-	groupIDs := make([]string, 0, len(agy.Rows))
-	for _, row := range agy.Rows {
-		groupIDs = append(groupIDs, row.ID)
-		if row.Resets != nil {
-			t.Fatal("a custom reminder became an Antigravity banked reset")
-		}
+	if agy.Error != "Check quota with /usage inside Antigravity." || !agy.AttemptedAt.IsZero() {
+		t.Fatalf("old Antigravity quota was reported as live: %+v", agy)
 	}
-	if !slices.Equal(groupIDs, groups) || len(snapshot.CustomResets) != 1 || snapshot.CustomResets[0].Provider != "agy" || snapshot.CustomResets[0].Row != "carbon" {
-		t.Fatalf("model groups or group-specific reminder lost: %+v", snapshot)
+	if len(snapshot.CustomResets) != 1 || snapshot.CustomResets[0].Provider != "agy" || snapshot.CustomResets[0].Row != "carbon" {
+		t.Fatalf("existing Antigravity reminder lost: %+v", snapshot.CustomResets)
 	}
 }

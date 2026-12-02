@@ -4,6 +4,7 @@ import SwiftUI
 struct UsageSettings: View {
     @Bindable var model: UsageModel
     @State private var section: UsageSettingsSection? = .general
+    @State private var executablePath = ""
     @State private var configHome = ""
     @State private var additionalPaths = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,6 +72,7 @@ struct UsageSettings: View {
         .environment(\.usageSlimScrollbars, model.slimScrollbars)
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
+            executablePath = model.executablePath
             configHome = model.configHome
             additionalPaths = model.additionalPaths
         }
@@ -120,10 +122,10 @@ struct UsageSettings: View {
         Form {
             TerminalCommandSettings()
             Section("aims executable") {
-                TextField("Bundled aims (default)", text: $model.executablePath).textFieldStyle(.roundedBorder)
+                TextField("Bundled aims (default)", text: $executablePath).textFieldStyle(.roundedBorder)
                 HStack {
                     Button("Choose…") { chooseExecutable() }
-                    Button("Use bundled") { model.executablePath = "" }
+                    Button("Use bundled") { executablePath = "" }
                 }
                 Text(
                     "Requires aims usage --json support. Provider logins remain in their existing homes; this app stores preferences and selected paths only."
@@ -151,15 +153,18 @@ struct UsageSettings: View {
                     Spacer()
                     Button("Apply paths") {
                         Task {
-                            if await model.applyPaths(configHome: configHome, additionalPaths: additionalPaths) {
+                            if await model.applyPaths(
+                                configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
+                            {
                                 configHome = model.configHome
                                 additionalPaths = model.additionalPaths
                             }
                         }
                     }
                     .disabled(
-                        model.isRefreshing
-                            || (configHome == model.configHome && additionalPaths == model.additionalPaths))
+                        model.isRefreshing || model.fixtureURL != nil
+                            || (configHome == model.configHome && additionalPaths == model.additionalPaths
+                                && executablePath == model.executablePath))
                 }
                 if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange) }
             }
@@ -194,7 +199,7 @@ struct UsageSettings: View {
         picker.canChooseDirectories = false
         picker.allowsMultipleSelection = false
         picker.prompt = "Choose aims"
-        if picker.runModal() == .OK, let url = picker.url { model.executablePath = url.path }
+        if picker.runModal() == .OK, let url = picker.url { executablePath = url.path }
     }
 
     private func chooseDataFolder() {

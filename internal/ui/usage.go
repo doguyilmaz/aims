@@ -84,9 +84,9 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 			head += "  " + s.Dim.Render(ShortPlan(m.Plan))
 		}
 		switch {
-		case m.At.IsZero():
+		case m.At.IsZero() && m.Error == "":
 			head += "  " + s.Dim.Render("not checked yet (aims usage --live)")
-		case time.Since(m.At) > staleAfter:
+		case !m.At.IsZero() && time.Since(m.At) > staleAfter:
 			head += "  " + s.Dim.Render("checked "+profiles.Duration(time.Since(m.At))+" ago")
 		}
 		if m.Error != "" {
@@ -99,6 +99,7 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 		secs = append(secs, sec)
 	}
 
+	now := time.Now()
 	var nameW, planW, labelW, resetW int
 	for _, sec := range secs {
 		for _, r := range sec.rows {
@@ -106,22 +107,23 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 			planW = max(planW, lipgloss.Width(r.plan))
 			for _, w := range r.cells() {
 				labelW = max(labelW, lipgloss.Width(w.Label))
-				resetW = max(resetW, lipgloss.Width(resets(w)))
+				resetW = max(resetW, lipgloss.Width(resets(w, now)))
 			}
 		}
 	}
 	cell := func(w tool.Window, known bool) string {
+		known = known && !w.PercentUnknown && (w.ResetsAt.IsZero() || w.ResetsAt.After(now))
 		pct := "   –"
-		if known && !w.PercentUnknown {
+		if known {
 			pct = fmt.Sprintf("%3.0f%%", w.Percent)
 		}
 		barPercent := w.Percent
-		if !known || w.PercentUnknown {
+		if !known {
 			barPercent = 0
 		}
 		out := s.Dim.Render(Pad(w.Label, labelW)) + " " + Bar(s, barPercent, threshold, barCells) + " " + pct
 		if resetW > 0 {
-			out += "  " + s.Dim.Render(Pad(resets(w), resetW))
+			out += "  " + s.Dim.Render(Pad(resets(w, now), resetW))
 		}
 		return out
 	}
@@ -213,12 +215,12 @@ func span(label string) int {
 	return 4
 }
 
-func resets(w tool.Window) string {
+func resets(w tool.Window, now time.Time) string {
 	if w.ResetsAt.IsZero() {
 		return ""
 	}
-	if !w.ResetsAt.After(time.Now()) {
+	if !w.ResetsAt.After(now) {
 		return "reset passed; refresh"
 	}
-	return "resets " + profiles.Duration(time.Until(w.ResetsAt))
+	return "resets " + profiles.Duration(w.ResetsAt.Sub(now))
 }

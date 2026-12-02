@@ -105,8 +105,9 @@ type Attached struct {
 	stdin int
 }
 
-// StartAttached starts bin with the terminal attached.
-func StartAttached(bin string, args, env []string, dir string) (*Attached, error) {
+// CommandContext resolves the native command in the child's PATH, including
+// supported Windows npm shims, before applying a working directory.
+func CommandContext(ctx context.Context, bin string, args, env []string) (*exec.Cmd, error) {
 	resolved, err := LookPathEnv(bin, env)
 	if err != nil {
 		return nil, err
@@ -115,8 +116,18 @@ func StartAttached(bin string, args, env []string, dir string) (*Attached, error
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(bin, args...)
-	cmd.Env, cmd.Dir = env, dir
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = env
+	return cmd, nil
+}
+
+// StartAttached starts bin with the terminal attached.
+func StartAttached(bin string, args, env []string, dir string) (*Attached, error) {
+	cmd, err := CommandContext(context.Background(), bin, args, env)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Dir = dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	a := &Attached{cmd: cmd, done: make(chan struct{}), stdin: int(os.Stdin.Fd())}
 	if term.IsTerminal(a.stdin) {
@@ -247,8 +258,11 @@ func RunCaptured(bin string, args []string, o CaptureOptions) (*Captured, error)
 	var streamMu sync.Mutex
 	o.Stdout = serialWriter{&streamMu, o.Stdout}
 	o.Stderr = serialWriter{&streamMu, o.Stderr}
-	cmd := exec.Command(bin, args...)
-	cmd.Env, cmd.Dir = o.Env, o.Dir
+	cmd, err := CommandContext(context.Background(), bin, args, o.Env)
+	if err != nil {
+		return &Captured{Code: 127, flush: func() {}}, err
+	}
+	cmd.Dir = o.Dir
 	if len(o.Stdin) > 0 {
 		cmd.Stdin = bytes.NewReader(o.Stdin)
 	} // otherwise the null device: tools that read stdin see EOF at once
@@ -462,21 +476,15 @@ func OutputContext(ctx context.Context, bin string, args, env []string, timeout 
 func OutputContextInDir(ctx context.Context, bin string, args, env []string, dir string, timeout time.Duration) (string, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if dir != "" {
-		// Resolve a relative override before the worker changes directory.
-		resolved, err := LookPathEnv(bin, env)
-		if err != nil {
-			return "", -1, err
-		}
-		bin = resolved
+	cmd, err := CommandContext(ctx, bin, args, env)
+	if err != nil {
+		return "", -1, err
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = env
 	cmd.Dir = dir
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
 		return out.String(), -1, ctx.Err()
 	}
@@ -498,8 +506,10 @@ func CombinedOutput(bin string, args, env []string, timeout time.Duration) (stri
 func CombinedOutputContext(ctx context.Context, bin string, args, env []string, timeout time.Duration) (string, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = env
+	cmd, err := CommandContext(ctx, bin, args, env)
+	if err != nil {
+		return "", -1, err
+	}
 	cmd.WaitDelay = time.Second
 	b, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {

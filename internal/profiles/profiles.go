@@ -214,6 +214,33 @@ func HubHome(cfg *config.Config, a tool.Adapter) tool.Home {
 	return tool.Home{Dir: hub, EnvValue: t.HubEnv, Env: envList(m), Bin: Bin(a)}
 }
 
+// An independent settings file from an older profile must be adopted or
+// reconciled before a new empty file becomes the shared source of truth.
+func sharingLayout(cfg *config.Config, a tool.Adapter) tool.Layout {
+	l := a.Layout()
+	if l.InitialSettings == "" {
+		return l
+	}
+	target := filepath.Join(cfg.EnsureHub(a.ID()), l.SettingsFile)
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		return l
+	}
+	for name, p := range cfg.Tools[a.ID()].Profiles {
+		if p.Existing || Private(p, l)(l.SettingsFile) {
+			continue
+		}
+		path := filepath.Join(cfg.Dir(a.ID(), name), l.SettingsFile)
+		if raw, err := os.Readlink(path); err == nil && raw == target {
+			continue
+		}
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			l.InitialSettings = ""
+			break
+		}
+	}
+	return l
+}
+
 // Sync links a profile's shared entries to the hub, and detaches what it
 // should no longer share (a sharing mode or exclude changed later).
 func Sync(cfg *config.Config, a tool.Adapter, name string, fix bool) []links.Report {
@@ -237,7 +264,7 @@ func Sync(cfg *config.Config, a tool.Adapter, name string, fix bool) []links.Rep
 		return []links.Report{{Name: dir, Action: links.Conflict, Quiet: true, Detail: "another aims process is repairing the shared folders; skipped"}}
 	}
 	defer unlock()
-	layout := a.Layout()
+	layout := sharingLayout(cfg, a)
 	private := Private(p, layout)
 	out := links.Detach(hub, dir, private, layout)
 	if p.ShareMode() == config.ShareNone {
@@ -253,7 +280,7 @@ func CheckSharing(cfg *config.Config, a tool.Adapter, name string) []links.Repor
 		return nil
 	}
 	return links.Check(links.Options{Hub: cfg.EnsureHub(a.ID()), Dir: cfg.Dir(a.ID(), name),
-		Layout: a.Layout(), Private: Private(p, a.Layout()), StateShared: StateShared(cfg, a, name)})
+		Layout: sharingLayout(cfg, a), Private: Private(p, a.Layout()), StateShared: StateShared(cfg, a, name)})
 }
 
 // RepairSharing creates missing links and applies explicit sharing-policy
@@ -275,7 +302,7 @@ func RepairSharing(cfg *config.Config, a tool.Adapter, name string) []links.Repo
 		return []links.Report{{Name: name, Action: links.Conflict, Detail: "cannot acquire the shared-folder repair lock"}}
 	}
 	defer unlock()
-	l := a.Layout()
+	l := sharingLayout(cfg, a)
 	o := links.Options{Hub: cfg.EnsureHub(a.ID()), Dir: cfg.Dir(a.ID(), name), Layout: l, Private: Private(p, l), Label: name, MissingOnly: true, Fix: true, StateShared: StateShared(cfg, a, name)}
 	out := links.Detach(o.Hub, o.Dir, o.Private, l)
 	needed := map[string]bool{}
