@@ -10,7 +10,7 @@ This is the technical reference. For setup and everyday controls, use the [macOS
 
 | Provider | Data source | Scheduled reset | Banked / other resets |
 | --- | --- | --- | --- |
-| Claude, each configured account | Existing profile OAuth usage API on Refresh; native status-line cache also retained | Reported window timestamps | Not exposed by this reader; shown as unavailable |
+| Claude, each configured account | Existing profile OAuth usage API on Refresh; native status-line cache also retained | Reported window timestamps, including model-scoped weekly limits such as Fable | Usable banked resets and their expiries, requested as the installed Claude Code; model limits are display-only and never drive failover |
 | Codex, each configured account | Native app-server `account/rateLimits/read` | Main and additional model/feature windows | `rateLimitResetCredits` count; available details/expiries retained when supplied |
 | Kiro | Native cached login and `GetUsageLimits` | Per-resource or root `nextDateReset`, seconds or milliseconds | No invented banked reset inventory; add-on credits are not resets |
 | Grok | Native ACP `_x.ai/billing` | Reported `currentPeriod.end` | Reset inventory unavailable |
