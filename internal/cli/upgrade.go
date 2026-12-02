@@ -14,6 +14,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/release"
+	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/ui"
 )
 
@@ -28,6 +29,13 @@ func newUpgradeCmd(version string) *cobra.Command {
 			"the install script gets the command that installs the new release.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			exe, _ := os.Executable()
+			exe, _ = filepath.EvalSymlinks(exe)
+			method := release.Detect(exe, goBin(), fsx.Real(release.ScriptDir(runtime.GOOS, fsx.Home())))
+			if method == release.UsageApp {
+				ui.Info("this CLI is bundled with Aims Usage. Open aims app and choose Check for Updates in a release build. For a source preview, rebuild the app.")
+				return nil
+			}
 			latest, err := release.Default(release.CacheDir()).Latest(cmd.Context(), true)
 			switch {
 			case err != nil:
@@ -38,36 +46,21 @@ func newUpgradeCmd(version string) *cobra.Command {
 			default:
 				ui.Info("aims %s is available (you have %s)", latest, version)
 			}
-			exe, _ := os.Executable()
-			exe, _ = filepath.EvalSymlinks(exe)
-			method := release.Detect(exe, goBin(), fsx.Real(release.ScriptDir(runtime.GOOS, fsx.Home())))
 			steps := release.UpgradeCommand(method, runtime.GOOS, filepath.Dir(exe))
 			if len(steps) == 0 {
 				ui.Info("this copy was installed by hand; get the new one with:")
 				fmt.Println("  " + ui.Kbd(ui.Out, release.InstallLine(runtime.GOOS)))
 				return nil
 			}
-			var lines []string
-			for _, s := range steps {
-				lines = append(lines, strings.Join(s, " "))
-			}
 			if check {
-				fmt.Println("  " + ui.Kbd(ui.Out, strings.Join(lines, " && ")))
-				return nil
-			}
-			if method == release.Script && runtime.GOOS == "windows" {
-				// Windows does not let a running program be overwritten, but
-				// it can be renamed out of the script's way.
-				old := exe + ".old"
-				_ = os.Remove(old)
-				if err := os.Rename(exe, old); err != nil {
-					return err
-				}
-				defer func() {
-					if fsx.Stat(exe) == nil {
-						_ = os.Rename(old, exe)
+				for _, step := range steps {
+					parts := []string{step[0]}
+					for _, arg := range step[1:] {
+						parts = append(parts, shell.Quote(shell.Detect(), arg))
 					}
-				}()
+					fmt.Println("  " + ui.Kbd(ui.Out, strings.Join(parts, " ")))
+				}
+				return nil
 			}
 			for i, s := range steps {
 				ui.Info("%s", strings.Join(s, " "))

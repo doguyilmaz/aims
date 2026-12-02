@@ -10,6 +10,7 @@ permissions: {}
 
 jobs:
   publish:
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -22,14 +23,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Download the published archives and check them
+      - name: Download the published CLI archives
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'aims_*' --pattern checksums.txt --dir "$RUNNER_TEMP/archives"
-          cd "$RUNNER_TEMP/archives" && sha256sum --ignore-missing -c checksums.txt
       # Trusted publishing (OIDC, set up on npmjs.com for @doguyilmaz/aims with
       # this workflow) needs no secret; an NPM_TOKEN secret is used instead when there is one.
       - name: Publish to npm

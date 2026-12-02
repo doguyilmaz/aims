@@ -40,7 +40,7 @@ if [ -z "$version" ]; then
 	if has curl; then
 		url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$base_url/latest")
 	else
-		url=$(wget -S --spider "$base_url/latest" 2>&1 | sed -n 's/^ *Location: *//p' | tail -n 1)
+		url=$(wget -S --spider "$base_url/latest" 2>&1 | awk '$1 == "Location:" {loc=$2} END {print loc}')
 	fi
 	version="${url##*/}"
 fi
@@ -52,7 +52,13 @@ esac
 archive="aims_${version#v}_${os}_${arch}.tar.gz"
 base="$base_url/download/$version"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT INT TERM
+staged=
+cleanup() {
+	rm -rf "$tmp"
+	if [ -n "$staged" ]; then rm -f "$staged"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 say "Downloading aims $version for $os/$arch"
 download "$base/$archive" "$tmp/$archive" || die "download failed: $base/$archive"
@@ -72,11 +78,15 @@ fi
 tar -xzf "$tmp/$archive" -C "$tmp" aims
 mkdir -p "$bin_dir"
 # Replace through a temporary name so a running aims is never half-written.
-cp "$tmp/aims" "$bin_dir/.aims.new"
-chmod 755 "$bin_dir/.aims.new"
-mv -f "$bin_dir/.aims.new" "$bin_dir/aims"
+[ ! -d "$bin_dir/aims" ] || die "$bin_dir/aims is a directory"
+staged=$(mktemp "$bin_dir/.aims.XXXXXXXX")
+cp "$tmp/aims" "$staged"
+chmod 755 "$staged"
+installed_version=$("$staged" --version) || die "downloaded aims could not run on this system"
+mv -f "$staged" "$bin_dir/aims"
+staged=
 
-say "Installed $("$bin_dir/aims" --version) to $bin_dir/aims"
+say "Installed $installed_version to $bin_dir/aims"
 case ":$PATH:" in
 *":$bin_dir:"*) ;;
 *)

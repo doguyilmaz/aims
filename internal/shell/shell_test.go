@@ -130,7 +130,7 @@ func TestInitQuotesPath(t *testing.T) {
 }
 
 func TestPowerShellTypographicQuotes(t *testing.T) {
-	if got := quote(PowerShell, "a\u2019b'c"); got != "'a\u2019\u2019b''c'" {
+	if got := Quote(PowerShell, "a\u2019b'c"); got != "'a\u2019\u2019b''c'" {
 		t.Fatalf("quote = %s", got)
 	}
 }

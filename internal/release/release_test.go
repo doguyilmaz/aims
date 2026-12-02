@@ -3,7 +3,10 @@ package release
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,7 @@ func TestCompare(t *testing.T) {
 		{"v1.2", "v1.2.1", -1},
 		{"v2.0.0-rc.1", "v2.0.0", -1},
 		{"v2.0.0-rc.2", "v2.0.0-rc.1", 1},
+		{"v2.0.0-rc.10", "v2.0.0-rc.2", 1},
 		{"v1.0.0+build", "v1.0.0", 0},
 	}
 	for _, c := range cases {
@@ -36,6 +40,7 @@ func TestDetect(t *testing.T) {
 		"/usr/lib/node_modules/@doguyilmaz/aims/bin/linux-x64/aims": Npm,
 		"/home/me/go/bin/aims":                                      GoInstall,
 		"/home/me/.local/bin/aims":                                  Script,
+		"/Applications/Aims Usage.app/Contents/Resources/aims":      UsageApp,
 		"/usr/local/bin/aims":                                       Manual,
 		"/opt/homebrew-like/aims":                                   Manual,
 		`C:/Users/me/scoop/apps/aims/current/aims.exe`:              Scoop,
@@ -52,10 +57,10 @@ func TestDetect(t *testing.T) {
 		t.Errorf("the cask is named in full: %q", got)
 	}
 	got := UpgradeCommand(Script, "linux", "/home/it's/bin")[0]
-	if got[0] != "sh" || !strings.HasSuffix(got[2], `| AIMS_BIN_DIR='/home/it'\''s/bin' sh`) {
+	if got[0] != "sh" || got[len(got)-1] != "/home/it's/bin" {
 		t.Errorf("script: %q", got)
 	}
-	if got := UpgradeCommand(Script, "windows", `C:\a`)[0]; got[0] != "powershell" || !strings.HasPrefix(got[3], `$env:AIMS_BIN_DIR='C:\a'; irm `) {
+	if got := UpgradeCommand(Script, "windows", `C:\a`)[0]; got[0] != "powershell" || !strings.Contains(got[3], `$env:AIMS_BIN_DIR='C:\a'; irm `) {
 		t.Errorf("script on windows: %q", got)
 	}
 }
@@ -96,5 +101,37 @@ func TestCheckerCachesADay(t *testing.T) {
 	}
 	if c.Cached() != "v1.4.0" {
 		t.Fatal("cache overwritten by a bad answer")
+	}
+}
+
+func TestStableReleaseNamespace(t *testing.T) {
+	for _, tag := range []string{"v1", "v1.2", "usage-v1.2.3-4", "v1.2.3-rc.1", "v01.2.3"} {
+		if stableTag(tag) {
+			t.Errorf("invalid stable CLI tag %q", tag)
+		}
+	}
+	if !stableTag("v1.2.3+build.2") {
+		t.Fatal("lost stable SemVer with build metadata")
+	}
+}
+
+func TestUpgradeDoesNotRunPartialDownloads(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX installer")
+	}
+	dir := t.TempDir()
+	curl := filepath.Join(dir, "curl")
+	// Simulate a failed transfer that left a complete shell statement on disk.
+	if err := os.WriteFile(curl, []byte("#!/bin/sh\nprintf 'touch \"$MARKER\"' > \"$4\"\nexit 22\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	marker := filepath.Join(dir, "ran")
+	t.Setenv("MARKER", marker)
+	s := UpgradeCommand(Script, "linux", dir)[0]
+	err := exec.Command(s[0], s[1:]...).Run()
+	_, statErr := os.Stat(marker)
+	if err == nil || !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("partial installer ran or transfer failure was hidden: %v", err)
 	}
 }
