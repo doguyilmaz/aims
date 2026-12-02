@@ -2,17 +2,23 @@
 
 chmod 755 fake-agy
 chmod 755 old-agy
+chmod 755 signed-out-agy
 env AIMS_AGY_BIN=$WORK/fake-agy
 exec aims usage agy --json --refresh
 stdout '"name":"Gemini Models"'
 stdout '"pct":36.8'
-! stdout 'print'
+! exists $WORK/agy-prompted
+exec aims keepalive
 ! exists $WORK/agy-prompted
 
 env AIMS_AGY_BIN=$WORK/old-agy
 exec aims usage agy --json --refresh
 stdout 'agy update'
 ! exists $WORK/agy-prompted
+
+env AIMS_AGY_BIN=$WORK/signed-out-agy
+exec aims usage agy --json --refresh
+stdout 'Antigravity is signed out'
 
 -- fake-agy --
 #!/bin/sh
@@ -26,4 +32,10 @@ esac
 case "$1" in
 --version) echo 1.4.11 ;;
 *) touch "$WORK/agy-prompted" ;;
+esac
+-- signed-out-agy --
+#!/bin/sh
+case "$1" in
+--version) echo 1.5.22 ;;
+*) echo 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.' >&2; exit 1 ;;
 esac

@@ -22,6 +22,11 @@ func (agy) Bin() string   { return "agy" }
 
 const agyReadTimeout = 20 * time.Second
 
+const (
+	AgySignedOut = "Antigravity is signed out. Run agy to sign in."
+	AgyTooOld    = "Update Antigravity (agy update) to 1.5.22 or newer to show its limits."
+)
+
 func (agy) Read(ctx context.Context, bin string) Reading {
 	ctx, cancel := context.WithTimeout(ctx, agyReadTimeout)
 	defer cancel()
@@ -30,11 +35,14 @@ func (agy) Read(ctx context.Context, bin string) Reading {
 		return Reading{Error: "agy: " + err.Error()}
 	}
 	if !agyHasUsage(string(v)) {
-		return Reading{Error: "Update Antigravity (agy update) to 1.5.22 or newer to show its limits."}
+		return Reading{Error: AgyTooOld}
 	}
 	out, err := run(ctx, bin, "usage", "--json")
 	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			if strings.Contains(strings.ToLower(firstLine(exit.Stderr)), "sign in") {
+				return Reading{Error: AgySignedOut}
+			}
 			if msg := strings.TrimPrefix(firstLine(exit.Stderr), "Error: "); msg != "" {
 				return Reading{Error: "agy: " + msg}
 			}

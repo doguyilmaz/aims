@@ -18,7 +18,7 @@ This is the technical reference. For setup and everyday controls, use the [macOS
 | OpenCode | Native `/api/experimental/usage/limits` | Each Go meter and budget timestamp | Budget amounts and per-model limits remain distinct; no inferred banked resets |
 | Custom | User-defined reminder | Explicit date with timezone | A reminder only; never changes the provider or recorded usage |
 
-`agy usage` reads the quota without starting a conversation. When Antigravity is signed out it reports that instead of opening a sign-in page; sign in by running `agy`. Older versions lack the command, and aims asks you to update instead of running them.
+`agy usage` reads the quota without starting a conversation. When Antigravity is signed out or offline it reports an error instead of opening a sign-in page; sign in by running `agy`. Older versions lack the command, and aims asks you to update instead of running them.
 
 Grok's ACP billing response can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. On Grok versions that do not expose this method, use the [Grok Usage dashboard](https://grok.com/dashboard/usage). If Kiro's access has expired, open the native CLI to renew it before refreshing.
 
