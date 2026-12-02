@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/doguyilmaz/aims"
 	"github.com/doguyilmaz/aims/internal/config"
@@ -19,7 +21,24 @@ import (
 func OnPath() bool {
 	onPath, err := exec.LookPath("aims")
 	self, err2 := os.Executable()
-	return err == nil && err2 == nil && fsx.Real(onPath) == fsx.Real(self)
+	if err != nil || err2 != nil {
+		return false
+	}
+	onPath, self = fsx.Real(onPath), fsx.Real(self)
+	return onPath == self || npmLauncher(onPath, self)
+}
+
+// npm puts its JS launcher on PATH and starts the packaged native executable.
+func npmLauncher(onPath, self string) bool {
+	binDir := filepath.Dir(filepath.Dir(self))
+	if !strings.HasSuffix(filepath.ToSlash(binDir), "/node_modules/@doguyilmaz/aims/bin") {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		prefix := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(binDir))))
+		return strings.EqualFold(onPath, filepath.Join(prefix, "aims.cmd"))
+	}
+	return onPath == filepath.Join(binDir, "aims.js")
 }
 
 // Refresh brings the integrations already installed for a tool up to this

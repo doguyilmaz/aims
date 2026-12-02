@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -38,7 +39,7 @@ func (a pausedRefresh) RegisterMCP(_ context.Context, h tool.Home, _ tool.MCPSer
 func (a pausedRefresh) MCPConfigPath(h tool.Home) string { return filepath.Join(h.Dir, "config.toml") }
 func TestAutomaticRefreshSerializesWithProfilePurge(t *testing.T) {
 	testutil.Sandbox(t)
-	cfg, _ := purgeFixture(t)
+	purgeFixture(t)
 	cfg, err := config.Update(func(c *config.Config) error { c.Tools["codex"].Order = []string{"work"}; return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -80,5 +81,19 @@ func TestAutomaticRefreshSerializesWithProfilePurge(t *testing.T) {
 	}
 	if _, err := os.Stat(a.home); !os.IsNotExist(err) {
 		t.Fatalf("refresh recreated purged home: %v", err)
+	}
+}
+
+func TestNpmLauncherMatchesOnlyItsOwnInstall(t *testing.T) {
+	prefix := t.TempDir()
+	bin := filepath.Join(prefix, "node_modules", "@doguyilmaz", "aims", "bin")
+	launcher := filepath.Join(bin, "aims.js")
+	native := filepath.Join(bin, "darwin-arm64", "aims")
+	if runtime.GOOS == "windows" {
+		launcher = filepath.Join(prefix, "aims.cmd")
+		native = filepath.Join(bin, "win32-x64", "aims.exe")
+	}
+	if !npmLauncher(launcher, native) || npmLauncher(filepath.Join(t.TempDir(), filepath.Base(launcher)), native) || npmLauncher(launcher, filepath.Join(prefix, "bin", "aims")) {
+		t.Fatal("npm ownership mismatch")
 	}
 }

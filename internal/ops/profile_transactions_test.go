@@ -184,7 +184,7 @@ func TestPurgeKeepsHistoryWhenCheckpointFailsAfterLogoutAndCanResume(t *testing.
 
 func TestCompletedLogoutPurgeResumesWithoutProviderAndNeverRepairsItsHome(t *testing.T) {
 	testutil.Sandbox(t)
-	cfg, _ := purgeFixture(t)
+	purgeFixture(t)
 	cfg, err := config.Update(func(c *config.Config) error {
 		c.Tools["codex"].Profiles["work"].Purge = &config.PurgeState{LoggedOut: true}
 		return nil

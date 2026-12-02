@@ -30,7 +30,7 @@ func install(j Job) (string, error) {
 	}
 	var env strings.Builder
 	for _, k := range slices.Sorted(maps.Keys(j.Env)) {
-		fmt.Fprintf(&env, "Environment=%s\n", strconv.Quote(k+"="+j.Env[k]))
+		fmt.Fprintf(&env, "Environment=%s\n", strconv.Quote(strings.ReplaceAll(k+"="+j.Env[k], "%", "%%")))
 	}
 	service := fmt.Sprintf("[Unit]\nDescription=aims %s\n\n[Service]\nType=oneshot\n%sExecStart=%s\n", j.Name, env.String(), strings.Join(quoted, " "))
 	timer := fmt.Sprintf("[Unit]\nDescription=aims %s\n\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=%ds\n\n[Install]\nWantedBy=timers.target\n", j.Name, int(j.Every.Seconds()))
@@ -91,3 +91,13 @@ func systemctl(args ...string) error {
 }
 
 func heal(Job) (bool, error) { return false, nil }
+
+// quote makes s one word of a systemd ExecStart line, where % starts a
+// specifier.
+func quote(s string) string {
+	s = strings.ReplaceAll(s, "%", "%%")
+	if s != "" && !strings.ContainsAny(s, " \t'\"\\$`") {
+		return s
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", "$$").Replace(s) + `"`
+}

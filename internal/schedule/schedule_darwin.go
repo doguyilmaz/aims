@@ -66,7 +66,9 @@ func plist(j Job) string {
 `, j.label(), args.String(), env.String(), int(j.Every.Seconds()), xmlText(cmp.Or(j.Log, "/dev/null")), app)
 }
 
-func install(j Job) (string, error) {
+func install(j Job) (string, error) { return registerJob(j, true) }
+
+func registerJob(j Job, enable bool) (string, error) {
 	path := plistPath(j)
 	_, _, _ = uninstall(j)
 	if err := fsx.WriteFile(path, []byte(plist(j)), 0o644); err != nil {
@@ -76,7 +78,9 @@ func install(j Job) (string, error) {
 		return path, nil
 	}
 	// Turning it on by hand turns it on, also after Login Items turned it off.
-	_ = launchctl("enable", domain()+"/"+j.label())
+	if enable {
+		_ = launchctl("enable", domain()+"/"+j.label())
+	}
 	// launchd finishes removing the old job in the background: a bootstrap
 	// right after it can fail for a moment.
 	var err error
@@ -117,26 +121,43 @@ var envBlock = regexp.MustCompile(`(?s)\t<key>EnvironmentVariables</key>\n\t<dic
 
 func heal(j Job) (bool, error) {
 	b, err := os.ReadFile(plistPath(j))
-	if err == nil && envBlock.ReplaceAllString(string(b), "") == envBlock.ReplaceAllString(plist(j), "") || disabled(j) {
-		return false, nil
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
 	}
-	_, err = install(j)
+	matching := err == nil && envBlock.ReplaceAllString(string(b), "") == envBlock.ReplaceAllString(plist(j), "")
+	if matching {
+		if _, loaded := installed(j); loaded {
+			return false, nil
+		}
+	}
+	off, err := disabled(j)
+	if err != nil || off {
+		return false, err
+	}
+	if matching {
+		err = launchctl("bootstrap", domain(), plistPath(j))
+	} else {
+		_, err = registerJob(j, false)
+	}
 	return err == nil, err
 }
 
 // disabled reports whether the person turned the job off in Login Items,
 // which launchd records as disabled ("true" on older macOS). It outlives the
 // plist.
-func disabled(j Job) bool {
+func disabled(j Job) (bool, error) {
 	if testing.Testing() {
-		return false
+		return false, nil
 	}
-	out, _, err := proc.Output("launchctl", []string{"print-disabled", domain()}, nil, defaultTimeout)
+	out, code, err := proc.Output("launchctl", []string{"print-disabled", domain()}, nil, defaultTimeout)
 	if err != nil {
-		return false
+		return false, err
+	}
+	if code != 0 {
+		return false, fmt.Errorf("could not read launchd Login Items status (exit %d)", code)
 	}
 	re := regexp.MustCompile(`(?m)^\s*"` + regexp.QuoteMeta(j.label()) + `"\s*=>\s*(disabled|true)\s*$`)
-	return re.MatchString(out)
+	return re.MatchString(out), nil
 }
 
 func xmlText(s string) string {
