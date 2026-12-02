@@ -150,7 +150,8 @@ The merged export retains any inline secrets already present in the original T3 
 The exporter:
 
 - Creates separate existing-CLI connections with names such as `aims · Codex / personal`.
-- Reuses an existing direct connection when its configured login matches exactly; a managed connection or matching history path is insufficient.
+- Reuses an existing direct connection when its configured login matches and its explicit routing overrides agree with the profile. If a manual instance points its database, memory or Aims profile pin elsewhere, the preview flags it and looks for a compatible connection. It proposes a separate instance if needed.
+- When a profile expects a shared database or memory directory and its T3 instance inherits the corresponding variable, `--check` shows the expected path so you can verify the T3 server's environment.
 - Preserves all existing provider instances, model selections and unknown settings. An existing aims instance can retain its label, MCP environment and launch arguments. Conflicting login or aims routing on its reserved ID stops the export.
 - Sets database and memory routing consistently with aims. Profiles with their own history stay private; independent databases are retained.
 - For an adopted default Claude login, leave **Home path** blank, remove any `CLAUDE_CONFIG_DIR` environment row and start the T3 server with that variable unset. An empty row can hide installed plugins. Setting it to `~/.claude` selects a different macOS keychain entry and account file. The preview flags the empty row in an older connection.

@@ -55,6 +55,21 @@ func (p *T3Plan) CheckIntegrations(cfg *config.Config) {
 	for _, c := range p.Connections {
 		a := tools.Get(c.Tool)
 		label := string(c.Tool) + "/" + c.Profile + ": "
+		var instance storedT3Instance
+		if raw, exists := p.existing[c.InstanceID]; exists {
+			_ = json.Unmarshal(raw, &instance)
+			layout := a.Layout()
+			want := routing(cfg, a, c.Profile)
+			for _, key := range []string{layout.StateEnv, layout.MemoryEnv} {
+				if _, found := instance.variable(key); !found && want[key] != "" {
+					p.Warnings = append(p.Warnings, label+fmt.Sprintf("T3 instance %q inherits %s; verify the server supplies %q or set it on this instance", c.InstanceID, key, want[key]))
+				}
+			}
+		} else {
+			for _, v := range p.Instances[c.InstanceID].Environment {
+				instance.Environment = append(instance.Environment, storedT3Variable{Name: v.Name, Value: &v.Value})
+			}
+		}
 		for _, r := range profiles.CheckSharing(cfg, a, c.Profile) {
 			if r.Name != "plugins" && r.Name != a.Layout().SettingsFile {
 				continue
@@ -72,14 +87,6 @@ func (p *T3Plan) CheckIntegrations(cfg *config.Config) {
 		var warnings []string
 		switch c.Tool {
 		case "codex":
-			var instance storedT3Instance
-			if raw, exists := p.existing[c.InstanceID]; exists {
-				_ = json.Unmarshal(raw, &instance)
-			} else {
-				for _, v := range p.Instances[c.InstanceID].Environment {
-					instance.Environment = append(instance.Environment, storedT3Variable{Name: v.Name, Value: &v.Value})
-				}
-			}
 			warnings = codexIntegrationWarnings(path, instance)
 		case "claude":
 			pr := cfg.Tools[c.Tool].Profiles[c.Profile]

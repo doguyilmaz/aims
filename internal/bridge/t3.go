@@ -98,15 +98,21 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 			// in profile names without accidentally merging two accounts.
 			id := instance.Driver + "_aims_" + hex.EncodeToString([]byte(name))
 			if raw, reserved := p.existing[id]; reserved {
-				if !sameT3Login(raw, cfg, a, name, true) || !sameT3Routing(raw, instance, a.Layout().HomeEnv) {
+				if !sameT3Login(raw, cfg, a, name, true) || !compatibleT3Routing(raw, instance, a.Layout().HomeEnv, true) {
 					return nil, fmt.Errorf("T3 instance %q already exists with different settings for its login or routing; review the existing connection before exporting", id)
 				}
 			} else {
 				for _, k := range keys {
-					if sameT3Login(p.existing[k], cfg, a, name, false) {
-						id = k
-						break
+					raw := p.existing[k]
+					if !sameT3Login(raw, cfg, a, name, false) {
+						continue
 					}
+					if !compatibleT3Routing(raw, instance, a.Layout().HomeEnv, false) {
+						p.Warnings = append(p.Warnings, fmt.Sprintf("%s/%s: T3 instance %q has a conflicting routing override; kept it separate", a.ID(), name, k))
+						continue
+					}
+					id = k
+					break
 				}
 			}
 			if _, exists := p.existing[id]; exists {
@@ -309,9 +315,9 @@ func sameT3Login(raw json.RawMessage, cfg *config.Config, a tool.Adapter, name s
 	return got == cfg.HomeEnv(a.ID(), name)
 }
 
-// A reserved ID can retain a user's label, launch options and MCP environment.
-// Its aims routing variables still have to identify the intended connection.
-func sameT3Routing(raw json.RawMessage, want T3Instance, homeKey string) bool {
+// Generated instances must retain all routing variables. Manual instances may
+// inherit them, but any explicit override must agree with the selected profile.
+func compatibleT3Routing(raw json.RawMessage, want T3Instance, homeKey string, requireAll bool) bool {
 	var i storedT3Instance
 	if json.Unmarshal(raw, &i) != nil {
 		return false
@@ -321,6 +327,9 @@ func sameT3Routing(raw json.RawMessage, want T3Instance, homeKey string) bool {
 			continue
 		} // sameT3Login checked T3's effective home.
 		v, found := i.variable(w.Name)
+		if !found && !requireAll {
+			continue
+		}
 		value, known := v.literal()
 		if !found || !known || value != w.Value {
 			return false

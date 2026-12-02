@@ -142,6 +142,62 @@ func TestT3ReusesOnlyExactDirectLogin(t *testing.T) {
 	}
 }
 
+func TestT3ManualConnectionsRespectExplicitRouting(t *testing.T) {
+	cfg := setup(t)
+	for _, tc := range []struct {
+		tool        tool.ID
+		driver, key string
+	}{
+		{"codex", "codex", "CODEX_SQLITE_HOME"},
+		{"claude", "claudeAgent", "CLAUDE_CODE_REMOTE_MEMORY_DIR"},
+	} {
+		t.Run(string(tc.tool), func(t *testing.T) {
+			cfg.Tools[tc.tool].Profiles["other"].Share = config.ShareNone
+			file := filepath.Join(t.TempDir(), "t3.json")
+			only := Selection{tc.tool, "other"}
+			home := cfg.Dir(tc.tool, "other")
+			settings := map[string]any{"driver": tc.driver, "config": map[string]string{"homePath": home}}
+			for _, test := range []struct {
+				name  string
+				row   map[string]any
+				reuse bool
+			}{
+				{"manual default", nil, true},
+				{"explicit default", map[string]any{"name": tc.key, "value": ""}, true},
+				{"other profile storage", map[string]any{"name": tc.key, "value": cfg.EnsureHub(tc.tool)}, false},
+				{"opaque storage", map[string]any{"name": tc.key, "valueRedacted": true}, false},
+				{"other profile pin", map[string]any{"name": config.PinVar(tc.tool), "value": "default"}, false},
+				{"custom MCP variable", map[string]any{"name": "PLUGIN_TOKEN", "valueRedacted": true}, true},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					rows := []map[string]any{}
+					if test.row != nil {
+						rows = append(rows, test.row)
+					}
+					settings["environment"] = rows
+					b, err := json.Marshal(map[string]any{"providerInstances": map[string]any{"manual": settings}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					testutil.Write(t, file, string(b))
+					p, err := PlanT3(cfg, file, &only)
+					if err != nil {
+						t.Fatal(err)
+					}
+					reused := slices.Contains(p.Reuse, "manual")
+					warned := strings.Contains(strings.Join(p.Warnings, " "), "conflicting routing override")
+					if reused != test.reuse || warned == test.reuse || len(p.Add)+len(p.Reuse) != 1 {
+						t.Fatalf("reuse = %v, warnings = %v, additions = %v", reused, p.Warnings, p.Add)
+					}
+					if testutil.Read(t, file) != string(b) {
+						t.Fatal("manual settings changed")
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestT3DefaultClaudeDistinguishesInheritedAndLegacyEmptyHomes(t *testing.T) {
 	cfg := setup(t)
 	only := &Selection{"claude", "default"}
@@ -326,7 +382,7 @@ source="`+filepath.ToSlash(filepath.Join(cfg.EnsureHub("codex"), ".tmp", "bundle
 	before := snapshot(t, config.Home())
 	p.CheckIntegrations(cfg)
 	visible := strings.Join(p.Warnings, " ")
-	for _, s := range []string{"relative executable path", "MISSING_HEADER", "empty value", "openai-bundled"} {
+	for _, s := range []string{"relative executable path", "MISSING_HEADER", "empty value", "openai-bundled", "inherits CODEX_SQLITE_HOME"} {
 		if !strings.Contains(visible, s) {
 			t.Errorf("missing %q in %s", s, visible)
 		}
