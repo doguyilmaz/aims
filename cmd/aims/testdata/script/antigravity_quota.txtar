@@ -1,16 +1,29 @@
-[windows] skip 'the sentinel provider is a shell script'
+[windows] skip 'the fake provider is a shell script'
 
 chmod 755 fake-agy
+chmod 755 old-agy
 env AIMS_AGY_BIN=$WORK/fake-agy
-exec aims usage --json --refresh
-stdout 'Check quota with /usage inside Antigravity'
-exec aims usage agy --refresh
-stdout 'Check quota with /usage inside Antigravity'
-exec aims usage agy --live
-stdout 'Check quota with /usage inside Antigravity'
-exec aims keepalive
-! exists $WORK/agy-started
+exec aims usage agy --json --refresh
+stdout '"name":"Gemini Models"'
+stdout '"pct":36.8'
+! stdout 'print'
+! exists $WORK/agy-prompted
+
+env AIMS_AGY_BIN=$WORK/old-agy
+exec aims usage agy --json --refresh
+stdout 'agy update'
+! exists $WORK/agy-prompted
 
 -- fake-agy --
 #!/bin/sh
-touch "$WORK/agy-started"
+case "$1" in
+--version) echo 1.5.22 ;;
+usage) printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.632,"reset_time":"2099-01-01T00:00:00Z"}]}]}}}' ;;
+*) touch "$WORK/agy-prompted" ;;
+esac
+-- old-agy --
+#!/bin/sh
+case "$1" in
+--version) echo 1.4.11 ;;
+*) touch "$WORK/agy-prompted" ;;
+esac

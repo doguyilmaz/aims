@@ -76,7 +76,7 @@ func TestSnapshotKeepsAllProvidersAccountsAndResetKindsTogether(t *testing.T) {
 		if provider.ID == "claude" || provider.ID == "codex" {
 			wantRows = 2
 		} else if provider.ID == "agy" {
-			wantRows = 0
+			wantRows = len(groups)
 		}
 		if len(provider.Rows) != wantRows {
 			t.Fatalf("%s lost cached accounts or model groups: %+v", provider.ID, provider.Rows)
@@ -102,8 +102,8 @@ func TestSnapshotKeepsAllProvidersAccountsAndResetKindsTogether(t *testing.T) {
 	if len(codex.Rows[0].Resets.Credits) != 1 || !codex.Rows[0].Resets.Credits[0].ExpiresAt.Equal(reset) {
 		t.Fatal("capped banked reset details or their expiry were lost")
 	}
-	if agy.Error != "Check quota with /usage inside Antigravity." || !agy.AttemptedAt.IsZero() {
-		t.Fatalf("old Antigravity quota was reported as live: %+v", agy)
+	if agy.Error != "" || agy.Rows[3].ID != "carbon" {
+		t.Fatalf("Antigravity model groups were merged or reordered: %+v", agy)
 	}
 	if len(snapshot.CustomResets) != 1 || snapshot.CustomResets[0].Provider != "agy" || snapshot.CustomResets[0].Row != "carbon" {
 		t.Fatalf("existing Antigravity reminder lost: %+v", snapshot.CustomResets)

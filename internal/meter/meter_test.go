@@ -5,6 +5,37 @@ import (
 	"time"
 )
 
+func TestParseAgy(t *testing.T) {
+	r := parseAgy([]byte(`{"conversation_id":"","status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[
+		{"name":"Gemini Models","buckets":[
+			{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.8848795294761658,"reset_time":"2026-12-09T14:32:22Z"},
+			{"id":"gemini-5h","window":"5h","remaining_fraction":0.6317856907844543,"reset_time":"2026-12-03T02:38:41Z"}]},
+		{"name":"Claude and GPT models","buckets":[
+			{"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+			{"id":"3p-5h","window":"5h","disabled":true,"remaining_fraction":1}]}]}}}`))
+	if r.Error != "" || len(r.Rows) != 2 || r.Rows[0].ID != "Gemini Models" {
+		t.Fatalf("%+v", r)
+	}
+	g := r.Rows[0].Windows
+	if g[0].Label != "7d" || g[0].Percent != 11.5 || g[1].Label != "5h" || g[1].Percent != 36.8 || !g[1].ResetsAt.Equal(time.Date(2026, 12, 3, 2, 38, 41, 0, time.UTC)) {
+		t.Errorf("gemini %+v", g)
+	}
+	if w := r.Rows[1].Windows; len(w) != 1 || w[0].Percent != 0 || !w[0].ResetsAt.IsZero() {
+		t.Errorf("an epoch reset hid an unused group, or a disabled window was kept: %+v", w)
+	}
+	if r := parseAgy([]byte("Error: Please sign in to view account usage.\n")); r.Error == "" {
+		t.Error("no error for unexpected output")
+	}
+}
+
+func TestAgyUsageNeedsTheSubcommand(t *testing.T) {
+	for v, want := range map[string]bool{"1.5.22\n": true, "1.6.0": true, "2.0.1-beta": true, "1.5.21": false, "1.4.11": false, "dev": false, "": false} {
+		if agyHasUsage(v) != want {
+			t.Errorf("%q: want %v", v, want)
+		}
+	}
+}
+
 func TestParseOpenCode(t *testing.T) {
 	r := parseOpenCode([]byte(`{"data":{"workspace":{"name":"Acme"},"budgets":[{"limit":50,"spent":33.4996,"per":"set","resetsAt":1793491200000}]}}`))
 	if len(r.Rows) != 1 {

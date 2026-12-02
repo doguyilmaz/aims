@@ -1,5 +1,5 @@
 // Package meter reads the plan limits of AI tools aims does not run sessions
-// on yet (Grok, Kiro, OpenCode), through each tool's own CLI
+// on yet (Antigravity, Grok, Kiro, OpenCode), through each tool's own CLI
 // wherever it offers one.
 package meter
 
@@ -57,7 +57,7 @@ type Status struct {
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
 
-var all = []Meter{kiro{}, grok{}, opencode{}}
+var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
 
 // binOf finds the tool's CLI; AIMS_<ID>_BIN names another one.
 func binOf(id, name string) string {
@@ -91,12 +91,7 @@ func Cached() []Status {
 	for _, m := range all {
 		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m.ID(), m.Bin()) != "", Reading: observedReading(cache[m.ID()])})
 	}
-	// Antigravity only supports ACP for third-party clients, and ACP has no
-	// quota call. Running the print command can start interactive Google OAuth.
-	return append(out, Status{
-		ID: "agy", Title: "Antigravity", Installed: binOf("agy", "agy") != "",
-		Reading: Reading{Error: "Check quota with /usage inside Antigravity."},
-	})
+	return out
 }
 
 // Refresh asks every installed tool at once and saves what they report. A
