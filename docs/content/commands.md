@@ -58,6 +58,10 @@ What is going on, in a few lines. Alias: `aims ls`.
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
 | `--json` | Everything, as JSON: emails, every usage window, marks and who set them |
 
+### `aims history [search]`
+
+Inside Codex, type `!aims history` to list recent saved conversations in the current folder. Copy a displayed `/resume <id>` into the same chat to open it. When profiles share history this includes their local conversations, even if Codex’s built-in `/resume` picker filters by account. Codex applies its normal permissions when opening a conversation. Use `!aims history meeting` to search by title.
+
 ### `aims usage [provider]`
 
 See usage windows and reported reset times for Claude, Codex, Grok, Kiro and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other.
