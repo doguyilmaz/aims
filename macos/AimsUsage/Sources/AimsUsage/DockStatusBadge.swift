@@ -1,28 +1,61 @@
 import SwiftUI
 import UsageCore
 
+/// Opaque badge fills, each with the ink that keeps its glyph or text at
+/// 5.4:1 contrast or better in both themes. A hairline sets the badge off
+/// from the ring and the panel behind it.
+enum BadgeTone {
+    case critical
+    case warning
+    case caution
+    case info
+    case neutral
+
+    var fill: Color {
+        switch self {
+        case .critical: Color(red: 0.843, green: 0, blue: 0.082)
+        case .warning: Color(red: 1, green: 0.584, blue: 0)
+        case .caution: Color(red: 1, green: 0.8, blue: 0)
+        case .info: Color(red: 0, green: 0.384, blue: 0.8)
+        case .neutral: Color(red: 0.388, green: 0.388, blue: 0.4)
+        }
+    }
+
+    var ink: Color { self == .warning || self == .caution ? .black : .white }
+}
+
+private struct BadgeOutline<S: InsettableShape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        content.overlay(shape.strokeBorder(Color.primary.opacity(0.35), lineWidth: 0.5))
+    }
+}
+
 /// The corner badges on an Edge Dock ring: what a reading needs at the
-/// bottom, and the focused account at the top.
+/// bottom, the focused account at the top right and a close reset at the
+/// top left.
 enum DockBadge: Equatable {
     case issue(UsageIssue)
     case cached
 
     var symbol: String {
         switch self {
-        case .issue(.signIn): "key.fill"
-        case .issue(.update): "arrow.down.circle.fill"
-        case .issue(.unsupported): "minus.circle.fill"
-        case .issue(.failed): "exclamationmark.triangle.fill"
-        case .cached: "clock.fill"
+        case .issue(.signIn): "person.fill"
+        case .issue(.update): "arrow.down"
+        case .issue(.unsupported): "minus"
+        case .issue(.failed): "exclamationmark"
+        case .cached: "clock"
         }
     }
 
-    var color: Color {
+    var tone: BadgeTone {
         switch self {
-        case .issue(.signIn): .red
-        case .issue(.update): .blue
-        case .issue(.unsupported): .secondary
-        case .issue(.failed), .cached: .orange
+        case .issue(.signIn): .critical
+        case .issue(.update): .info
+        case .issue(.unsupported): .neutral
+        case .issue(.failed): .warning
+        case .cached: .caution
         }
     }
 }
@@ -33,9 +66,11 @@ struct DockStatusBadge: View {
 
     var body: some View {
         Image(systemName: badge.symbol)
-            .font(.system(size: mini ? 8 : 10, weight: .semibold))
-            .foregroundStyle(badge.color).padding(1)
-            .background(.background, in: Circle())
+            .font(.system(size: mini ? 7 : 8.5, weight: .bold))
+            .foregroundStyle(badge.tone.ink)
+            .frame(width: mini ? 12 : 15, height: mini ? 12 : 15)
+            .background(badge.tone.fill, in: Circle())
+            .modifier(BadgeOutline(shape: Circle()))
     }
 }
 
@@ -45,9 +80,9 @@ struct DockResetBadge: View {
     let now: Date
     let mini: Bool
 
-    private var color: Color {
+    var tone: BadgeTone {
         let left = deadline.date.timeIntervalSince(now)
-        return left <= 86_400 ? .red : left <= 3 * 86_400 ? .orange : .yellow
+        return left <= 86_400 ? .critical : left <= 3 * 86_400 ? .warning : .caution
     }
 
     /// Hours left within the last day, otherwise whole days, both rounded up.
@@ -58,13 +93,13 @@ struct DockResetBadge: View {
 
     var body: some View {
         HStack(spacing: 1) {
-            if !mini { Image(systemName: "arrow.counterclockwise").font(.system(size: 7, weight: .heavy)) }
-            Text(text).font(.system(size: mini ? 8 : 9, weight: .bold)).monospacedDigit()
+            if !mini { Image(systemName: "arrow.counterclockwise").font(.system(size: 8, weight: .heavy)) }
+            Text(text).font(.system(size: mini ? 9 : 10, weight: .bold)).monospacedDigit()
         }
-        .foregroundStyle(color == .yellow ? Color.black : .white).lineLimit(1).fixedSize()
-        .padding(.horizontal, mini ? 3 : 4).frame(height: mini ? 12 : 14)
-        .background(color, in: Capsule())
-        .overlay(Capsule().strokeBorder(.background, lineWidth: 1))
+        .foregroundStyle(tone.ink).lineLimit(1).fixedSize()
+        .padding(.horizontal, mini ? 3 : 4).frame(height: mini ? 13 : 15)
+        .background(tone.fill, in: Capsule())
+        .modifier(BadgeOutline(shape: Capsule()))
     }
 }
 
@@ -75,11 +110,11 @@ struct DockAccountChip: View {
 
     var body: some View {
         Text(monogram)
-            .font(.system(size: mini ? 7 : 9, weight: .bold)).monospaced()
+            .font(.system(size: mini ? 8 : 10, weight: .bold))
             .foregroundStyle(.primary).lineLimit(1).fixedSize()
-            .frame(width: mini ? 11 : 14, height: mini ? 11 : 14)
+            .frame(width: mini ? 13 : 16, height: mini ? 13 : 16)
             .background(.background, in: Circle())
-            .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1 : 1.5))
+            .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
 }
 
@@ -111,13 +146,13 @@ struct EdgeDockRing: View {
             .overlay(alignment: .topLeading) {
                 if let deadline = summary.deadline {
                     DockResetBadge(deadline: deadline, now: now, mini: size == .mini)
-                        .offset(x: size == .mini ? -5 : -8)
+                        .offset(x: size == .mini ? -7 : -8)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if let monogram = account.monogram(in: provider) {
                     DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                        .offset(x: 4)
+                        .offset(x: size == .mini ? 6 : 4)
                 }
             }
             Text(size == .mini && summary.blocked ? "!" : summary.value)
