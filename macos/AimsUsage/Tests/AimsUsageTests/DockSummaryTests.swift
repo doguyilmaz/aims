@@ -193,6 +193,7 @@ import Testing
         ).text
     }
     #expect(text(5 * 3_600 + 60) == "6h")
+    #expect(text(86_400 - 60) == "1d")
     #expect(text(86_400) == "1d")
     #expect(text(2.5 * 86_400) == "3d")
 }

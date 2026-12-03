@@ -50,10 +50,10 @@ struct DockResetBadge: View {
         return left <= 86_400 ? .red : left <= 3 * 86_400 ? .orange : .yellow
     }
 
-    /// Whole days left, rounded up; hours on the last day.
+    /// Hours left within the last day, otherwise whole days, both rounded up.
     var text: String {
-        let left = max(0, deadline.date.timeIntervalSince(now))
-        return left < 86_400 ? "\(Int((left / 3_600).rounded(.up)))h" : "\(Int((left / 86_400).rounded(.up)))d"
+        let hours = Int((max(0, deadline.date.timeIntervalSince(now)) / 3_600).rounded(.up))
+        return hours < 24 ? "\(hours)h" : "\(Int((Double(hours) / 24).rounded(.up)))d"
     }
 
     var body: some View {
