@@ -2,9 +2,26 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-python3 -B "$repo/scripts/configure-macos-updates.py" --validate
+# AIMS_USAGE_RELEASE=1 builds the archive tapster signs: it needs the Sparkle
+# public key, a plain MAJOR.MINOR.PATCH version and both architectures.
+release=${AIMS_USAGE_RELEASE:-0}
+public_key=${AIMS_USAGE_PUBLIC_ED_KEY:-}
+feed_url=https://github.com/doguyilmaz/aims/releases/latest/download/appcast.xml
+if [[ -n "$public_key" && ! "$public_key" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+  echo "AIMS_USAGE_PUBLIC_ED_KEY must be a base64 Ed25519 public key (43 characters and =)" >&2
+  exit 2
+fi
+if [[ "$release" == 1 ]]; then
+  if [[ -z "$public_key" ]]; then
+    echo "A release build needs AIMS_USAGE_PUBLIC_ED_KEY" >&2
+    exit 2
+  fi
+  if [[ "${AIMS_USAGE_UNIVERSAL:-0}" != 1 || "${AIMS_USAGE_PREVIEW:-0}" == 1 ]]; then
+    echo "A release build is universal (AIMS_USAGE_UNIVERSAL=1) and not a preview" >&2
+    exit 2
+  fi
+fi
 cli_version=${AIMS_CLI_VERSION:-}
-build_number=${AIMS_USAGE_BUILD_NUMBER:-2}
 source_revision=${AIMS_USAGE_SOURCE_REVISION:-$("$repo/scripts/source-revision.sh" "$repo")}
 if [[ ! "$source_revision" =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "AIMS_USAGE_SOURCE_REVISION must contain only letters, digits, dots, hyphens or underscores" >&2
@@ -52,8 +69,8 @@ if [[ "$bare_cli" == *-* ]]; then
     fi
   done
 fi
-if [[ ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
-  echo "AIMS_USAGE_BUILD_NUMBER must be a positive integer" >&2
+if [[ "$release" == 1 && ! "$cli_version" =~ ^${core}$ ]]; then
+  echo "A release build needs a MAJOR.MINOR.PATCH CLI version, not $cli_version" >&2
   exit 2
 fi
 build=$(mktemp -d "${TMPDIR:-/tmp}/aims-usage-build.XXXXXX")
@@ -108,6 +125,19 @@ else
     fi
   )
 fi
+# The update feed and its key are tapster's: a development or preview build
+# without the key never checks for updates.
+sparkle_keys=
+if [[ -n "$public_key" && "$preview" == false ]]; then
+  sparkle_keys="
+  <key>SUFeedURL</key><string>$feed_url</string>
+  <key>SUPublicEDKey</key><string>$public_key</string>
+  <key>SURequireSignedFeed</key><true/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUAutomaticallyUpdate</key><false/>
+  <key>SUEnableSystemProfiling</key><false/>"
+fi
 cat > "$build/Aims Usage.app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -119,20 +149,29 @@ cat > "$build/Aims Usage.app/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$build_number</string>
+  <key>CFBundleVersion</key><string>$version</string>
   <key>AimsSourceRevision</key><string>$source_revision</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Dogu Yilmaz. MIT license.</string>
   <key>LSMinimumSystemVersion</key><string>14.0.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>AimsUsagePreview</key><$preview/>
+  <key>AimsUsagePreview</key><$preview/>$sparkle_keys
 </dict></plist>
 EOF
+plutil -lint -s "$build/Aims Usage.app/Contents/Info.plist"
 if [[ "$preview" == true ]]; then
   cp "$repo/macos/AimsUsage/Fixtures/usage.json" "$build/Aims Usage.app/Contents/Resources/usage-preview.json"
 fi
-python3 "$repo/scripts/configure-macos-updates.py" "$build/Aims Usage.app/Contents/Info.plist"
-/bin/bash "$repo/scripts/sign-macos-app.sh" "$build/Aims Usage.app"
+# Ad hoc signatures only, inside out, keeping the framework's versioned
+# symlinks; the tapster hub signs releases with its Developer ID.
+framework="$build/Aims Usage.app/Contents/Frameworks/Sparkle.framework"
+for component in XPCServices/Downloader.xpc XPCServices/Installer.xpc Autoupdate Updater.app; do
+  codesign --force --sign - "$framework/Versions/B/$component"
+done
+codesign --force --sign - "$framework"
+codesign --force --sign - "$build/Aims Usage.app/Contents/Resources/aims"
+codesign --force --sign - "$build/Aims Usage.app"
+codesign --verify --deep --strict "$build/Aims Usage.app"
 mkdir -p "$repo/dist"
 # Refuse to replace an unrelated directory or a symbolic link.
 if [[ -e "$app" || -L "$app" ]]; then
