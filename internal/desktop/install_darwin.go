@@ -24,8 +24,9 @@ func binaryPlistXML(data []byte) ([]byte, error) {
 	return cmd.Output()
 }
 
-// Install downloads the packaged app unless the caller requests a local bundle or source build.
-func Install(ctx context.Context, from string, build bool, out, stderr io.Writer) error {
+// Install downloads the app published with this CLI's release unless the
+// caller requests a local bundle or source build.
+func Install(ctx context.Context, cliVersion, from string, build bool, out, stderr io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -38,12 +39,12 @@ func Install(ctx context.Context, from string, build bool, out, stderr io.Writer
 		return installBundle(ctx, from, destination)
 	}
 	if !build {
-		release, err := readUsageRelease(ctx, usageManifestURL)
+		release, err := releaseFor(ctx, releasesURL, cliVersion)
 		if err != nil {
-			return fmt.Errorf("checking the Aims Usage release: %w", err)
+			return err
 		}
-		fmt.Fprintf(stderr, "Downloading Aims Usage %s (build %s)…\n", release.Version, release.Build)
-		return release.install(ctx, release.archiveURL(), destination)
+		fmt.Fprintf(stderr, "Downloading Aims Usage %s…\n", release.Version)
+		return release.install(ctx, destination)
 	}
 	swift, err := exec.LookPath("swift")
 	if err != nil {

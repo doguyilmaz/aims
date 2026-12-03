@@ -66,7 +66,7 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 }
 
 func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
-	err := Install(t.Context(), filepath.Join(t.TempDir(), "missing.app"), false, io.Discard, io.Discard)
+	err := Install(t.Context(), "0.3.0", filepath.Join(t.TempDir(), "missing.app"), false, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "aims app install") {
 		t.Fatalf("missing bundle: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
 func TestExplicitBuildWithoutToolchain(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	err := Install(t.Context(), "", true, io.Discard, io.Discard)
+	err := Install(t.Context(), "0.3.0", "", true, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "Swift 6.2.0") {
 		t.Fatalf("missing toolchain: %v", err)
 	}

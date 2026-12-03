@@ -69,7 +69,7 @@ func installApp(cmd *cobra.Command, from string, build bool) error {
 	if status := desktop.Inspect(); from == "" && status.Installed {
 		return printAppStatus(cmd, status, false)
 	}
-	if err := desktop.Install(cmd.Context(), from, build, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+	if err := desktop.Install(cmd.Context(), appVersion, from, build, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 		return err
 	}
 	if desktop.Inspect().CLIPath == "" {
