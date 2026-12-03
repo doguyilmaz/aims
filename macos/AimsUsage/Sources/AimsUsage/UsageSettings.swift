@@ -17,18 +17,8 @@ struct UsageSettings: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $section) {
-                NavigationLink(value: UsageSettingsSection.general) {
-                    SettingsNavigationLabel(section: .general)
-                }
-                Section("Edge Dock") {
-                    ForEach([UsageSettingsSection.dock, .readings]) { section in
-                        NavigationLink(value: section) { SettingsNavigationLabel(section: section) }
-                    }
-                }
-                Section("Application") {
-                    ForEach([UsageSettingsSection.cli, .updates]) { section in
-                        NavigationLink(value: section) { SettingsNavigationLabel(section: section) }
-                    }
+                ForEach(UsageSettingsSection.allCases) { section in
+                    NavigationLink(value: section) { SettingsNavigationLabel(section: section) }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
                 .safeAreaInset(edge: .bottom, alignment: .leading) {
@@ -37,6 +27,15 @@ struct UsageSettings: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Aims Usage").font(.caption.weight(.medium))
                             Text(version + " · " + sourceRevision).font(.caption2).foregroundStyle(.secondary)
+                                .help(Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "")
+                            HStack(spacing: 10) {
+                                if let website = URL(string: "https://aims.doguyilmaz.com") {
+                                    Link("Website", destination: website)
+                                }
+                                if let source = URL(string: "https://github.com/doguyilmaz/aims") {
+                                    Link("Source", destination: source)
+                                }
+                            }.font(.caption2)
                         }
                     }.padding(16)
                 }.navigationSplitViewColumnWidth(196)
@@ -86,10 +85,8 @@ struct UsageSettings: View {
     @ViewBuilder private var selectedPage: some View {
         switch selectedSection {
         case .general: generalSettings
+        case .providers: ProviderSettings(model: model)
         case .dock: EdgeDockSettings(model: model)
-        case .readings: DockReadingSettings(model: model)
-        case .cli: cliSettings
-        case .updates: updateSettings
         }
     }
 
@@ -115,82 +112,68 @@ struct UsageSettings: View {
                     "Automatic refresh reads provider quotas without a model prompt. Claude Code owns renewal of its login. No credits are bought or resets redeemed."
                 )
             }
+            Section("Updates") { AppUpdateSettings(updater: model.updater) }
+            TerminalCommandSettings()
+            Section {
+                DisclosureGroup("CLI and data paths") { pathSettings }
+            } header: {
+                Text("Advanced")
+            }
         }.formStyle(.grouped)
     }
 
-    private var cliSettings: some View {
-        Form {
-            TerminalCommandSettings()
-            Section("aims executable") {
-                TextField("Bundled aims (default)", text: $executablePath).textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("Choose…") { chooseExecutable() }
-                    Button("Use bundled") { executablePath = "" }
-                }
-                Text(
-                    "Requires aims usage --json support. Provider logins remain in their existing homes; this app stores preferences and selected paths only."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+    @ViewBuilder private var pathSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("aims executable").font(.headline)
+            TextField("Bundled aims (default)", text: $executablePath).textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Choose…") { chooseExecutable() }
+                Button("Use bundled") { executablePath = "" }
             }
-            Section("aims data folder") {
-                TextField("Default: ~/.aims", text: $configHome).textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("Choose folder…") { chooseDataFolder() }
-                    Button("Use default") { configHome = "" }
-                }
-                Text(
-                    "For a custom AIMS_HOME, select the same existing folder you use in Terminal. Finder does not load shell exports. No files are moved."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+            Text(
+                "Requires aims usage --json support. Provider logins remain in their existing homes; this app stores preferences and selected paths only."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+        }.padding(.top, 6)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("aims data folder").font(.headline)
+            TextField("Default: ~/.aims", text: $configHome).textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Choose folder…") { chooseDataFolder() }
+                Button("Use default") { configHome = "" }
             }
-            Section("Additional CLI folders") {
-                TextEditor(text: $additionalPaths).font(.system(.caption, design: .monospaced)).frame(height: 68)
-                Text(
-                    "One absolute folder per line; ~/ is supported. These precede the standard Go, Cargo, npm, Homebrew and provider paths. No shell is started."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Spacer()
-                    Button("Apply paths") {
-                        Task {
-                            if await model.applyPaths(
-                                configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
-                            {
-                                configHome = model.configHome
-                                additionalPaths = model.additionalPaths
-                            }
+            Text(
+                "For a custom AIMS_HOME, select the same existing folder you use in Terminal. Finder does not load shell exports. No files are moved."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Additional CLI folders").font(.headline)
+            TextEditor(text: $additionalPaths).font(.system(.caption, design: .monospaced)).frame(height: 68)
+            Text(
+                "One absolute folder per line; ~/ is supported. These precede the standard Go, Cargo, npm, Homebrew and provider paths. No shell is started."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Apply paths") {
+                    Task {
+                        if await model.applyPaths(
+                            configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
+                        {
+                            configHome = model.configHome
+                            additionalPaths = model.additionalPaths
                         }
                     }
-                    .disabled(
-                        model.isRefreshing || model.fixtureURL != nil
-                            || (configHome == model.configHome && additionalPaths == model.additionalPaths
-                                && executablePath == model.executablePath))
                 }
-                if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange) }
-            }
-        }.formStyle(.grouped)
-    }
-
-    private var updateSettings: some View {
-        Form {
-            Section("App updates") { AppUpdateSettings(updater: model.updater) }
-            Section("About") {
-                LabeledContent("Aims Usage", value: version)
-                LabeledContent(
-                    "Build",
-                    value: Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "development"
+                .disabled(
+                    model.isRefreshing || model.fixtureURL != nil
+                        || (configHome == model.configHome && additionalPaths == model.additionalPaths
+                            && executablePath == model.executablePath)
                 )
-                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                HStack(spacing: 16) {
-                    if let website = URL(string: "https://aims.doguyilmaz.com") {
-                        Link("Website", destination: website)
-                    }
-                    if let source = URL(string: "https://github.com/doguyilmaz/aims") {
-                        Link("Source & license", destination: source)
-                    }
-                }
             }
-        }.formStyle(.grouped)
+            if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange) }
+        }
     }
 
     private func chooseExecutable() {
