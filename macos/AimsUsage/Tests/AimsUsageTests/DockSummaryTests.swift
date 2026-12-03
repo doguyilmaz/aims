@@ -197,3 +197,14 @@ import Testing
     #expect(text(86_400) == "1d")
     #expect(text(2.5 * 86_400) == "3d")
 }
+
+@Test @MainActor func accountNamesStartWithACapitalAndKeepModelGroupNames() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[{"id":"claude","name":"Claude","installed":true,"rows":[
+              {"id":"work","name":"work"},{"id":"work/fable","name":"work · Fable"},{"id":"team","name":"team"},{"id":"g","name":"Claude and GPT models"}]}]}
+            """#.utf8))
+    #expect(
+        snapshot.providers[0].rows.map(ProviderStyle.accountName) == ["Work", "Work · Fable", "Team", "Claude / GPT"])
+}

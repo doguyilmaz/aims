@@ -25,16 +25,21 @@ enum ProviderStyle {
     static func title(_ provider: UsageProvider) -> String {
         provider.id == "claude" ? "Claude" : provider.name
     }
-    static func accountName(_ row: UsageRow) -> String {
-        switch row.name {
-        case "personal": "Personal"
-        case "work": "Work"
-        case "credits": "Credits"
-        case "Gemini Models": "Gemini"
-        case "Claude and GPT models": "Claude / GPT"
-        case "Gemini 4 Argon": "Argon 4"
-        case "Gemini 4 Carbon": "Carbon 4"
-        default: row.name
+    static func accountName(_ row: UsageRow) -> String { displayName(row.name) }
+
+    /// Profile names are lowercase in aims; a model group row joins one to a
+    /// provider's name with " · ", so each part is named on its own.
+    private static func displayName(_ name: String) -> String {
+        if let separator = name.range(of: " · ") {
+            return displayName(String(name[..<separator.lowerBound])) + " · "
+                + displayName(String(name[separator.upperBound...]))
+        }
+        switch name {
+        case "Gemini Models": return "Gemini"
+        case "Claude and GPT models": return "Claude / GPT"
+        case "Gemini 4 Argon": return "Argon 4"
+        case "Gemini 4 Carbon": return "Carbon 4"
+        default: return name.prefix(1).uppercased() + name.dropFirst()
         }
     }
 
