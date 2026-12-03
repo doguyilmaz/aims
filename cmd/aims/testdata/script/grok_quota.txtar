@@ -3,12 +3,31 @@
 chmod 755 fake-grok
 env AIMS_GROK_BIN=$WORK/fake-grok
 exec aims usage grok --json --refresh
-stdout 'This Grok CLI does not report plan quota over ACP'
-stdout '"rows":\[\]'
+stdout '"plan":"Free"'
+stdout '"pct":12.5'
+stdout '"resetsAt":"2026-12-25T12:50:03Z"'
+! stdout '"error"'
+
+chmod 755 signed-out-grok
+env AIMS_GROK_BIN=$WORK/signed-out-grok
+exec aims usage grok --json --refresh
+stdout 'Grok is signed out. Run grok login to sign in.'
+
+chmod 755 shell-route-grok
+env AIMS_GROK_BIN=$WORK/shell-route-grok
+exec aims usage grok --json --refresh
+stdout 'This Grok CLI cannot report plan usage here.'
 
 -- fake-grok --
 #!/bin/sh
-IFS= read -r request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
-IFS= read -r request
-printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}'
+[ "$1 $2" = "usage --json" ] || exit 2
+echo "grok: still waiting for Grok's background service to start (5s)" >&2
+printf '%s\n' '{"status":"ok","plan":"Free","period":null,"usedPercent":12.5,"resetsAt":"2026-12-25T12:50:03Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}'
+-- signed-out-grok --
+#!/bin/sh
+echo 'Error: Not signed in. To authenticate without a browser, run:' >&2
+exit 1
+-- shell-route-grok --
+#!/bin/sh
+echo "Error: \`grok usage\` can't show your plan's usage here yet. Run /usage inside grok instead." >&2
+exit 1

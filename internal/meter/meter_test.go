@@ -51,15 +51,20 @@ func TestParseOpenCode(t *testing.T) {
 }
 
 func TestParseGrok(t *testing.T) {
-	r := parseGrok([]byte(`{"config":{"creditUsagePercent":26.0,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-10-26T20:07:27.562728+00:00","end":"2026-11-02T20:07:27.562728+00:00"}},"subscription_tier":"X Premium"}`))
-	if r.Plan != "X Premium" || len(r.Rows) != 1 {
+	r := parseGrok([]byte(`{"status":"ok","plan":"Free","period":null,"usedPercent":12.5,"resetsAt":"2026-12-25T12:50:03Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}`))
+	if r.Error != "" || r.Plan != "Free" || len(r.Rows) != 1 {
 		t.Fatalf("%+v", r)
 	}
-	if w := r.Rows[0].Windows[0]; w.Label != "7d" || w.Percent != 26 || w.ResetsAt.Month() != time.November {
+	if w := r.Rows[0].Windows[0]; w.Label != "plan" || w.Percent != 12.5 || w.PercentUnknown || !w.ResetsAt.Equal(time.Date(2026, 12, 25, 12, 50, 3, 0, time.UTC)) {
 		t.Errorf("%+v", w)
 	}
-	if r := parseGrok([]byte(`{"config":{}}`)); r.Error == "" {
-		t.Error("no error without a percentage")
+	if w := parseGrok([]byte(`{"status":"ok","period":"weekly","usedPercent":3,"resetsAt":"2026-12-25T12:50:03Z"}`)).Rows[0].Windows[0]; w.Label != "7d" {
+		t.Errorf("period not labelled: %+v", w)
+	}
+	for _, bad := range []string{`{"status":"ok"}`, `{"status":"error","usedPercent":3}`, `not json`} {
+		if r := parseGrok([]byte(bad)); r.Error == "" {
+			t.Errorf("%s accepted", bad)
+		}
 	}
 }
 
