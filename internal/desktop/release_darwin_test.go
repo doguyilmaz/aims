@@ -153,7 +153,7 @@ func TestReleaseRejectsMismatchedMetadataAndAdHocSignatures(t *testing.T) {
 			}
 		}))
 		dest := filepath.Join(t.TempDir(), "Aims Usage.app")
-		err := usageRelease{server.URL, tc.version}.install(t.Context(), dest)
+		err := usageRelease{server.URL, tc.version}.install(t.Context(), dest, io.Discard)
 		server.Close()
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("version %s: %v", tc.version, err)

@@ -43,8 +43,7 @@ func Install(ctx context.Context, cliVersion, from string, build bool, out, stde
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "Downloading Aims Usage %s…\n", release.Version)
-		return release.install(ctx, destination)
+		return release.install(ctx, destination, stderr)
 	}
 	swift, err := exec.LookPath("swift")
 	if err != nil {

@@ -157,11 +157,12 @@ func (r usageRelease) download(ctx context.Context, url, path, digest string) er
 	return nil
 }
 
-func (r usageRelease) install(ctx context.Context, destination string) error {
+func (r usageRelease) install(ctx context.Context, destination string, progress io.Writer) error {
 	digest, err := r.checksum(ctx)
 	if err != nil {
 		return err
 	}
+	fmt.Fprintf(progress, "Downloading Aims Usage %s…\n", r.Version)
 	dir, err := os.MkdirTemp("", "aims-app-release-")
 	if err != nil {
 		return err
