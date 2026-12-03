@@ -1,8 +1,8 @@
 import Foundation
 import Testing
-import UsageCore
 
 @testable import AimsUsage
+@testable import UsageCore
 
 @Test @MainActor func dockUsesOnlyCurrentReadingsWithoutChangingStoredWindows() throws {
     let snapshot = try UsageSnapshot.decode(
@@ -181,4 +181,18 @@ import UsageCore
             == "Banked reset (work) expires in 2 days")
     #expect(
         DockSummary(provider: claude, now: now, account: .account("personal"), deadlines: deadlines).deadline == nil)
+}
+
+@Test func resetBadgeCountsWholeDaysUpAndHoursOnTheLastDay() throws {
+    let now = Date(timeIntervalSince1970: 0)
+    func text(_ seconds: Double) -> String {
+        DockResetBadge(
+            deadline: ResetDeadline(
+                id: "x", providerID: "claude", rowID: "work", title: "Reset", date: now.addingTimeInterval(seconds),
+                banked: true), now: now, mini: false
+        ).text
+    }
+    #expect(text(5 * 3_600 + 60) == "6h")
+    #expect(text(86_400) == "1d")
+    #expect(text(2.5 * 86_400) == "3d")
 }

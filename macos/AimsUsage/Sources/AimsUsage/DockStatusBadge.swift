@@ -50,11 +50,21 @@ struct DockResetBadge: View {
         return left <= 86_400 ? .red : left <= 3 * 86_400 ? .orange : .yellow
     }
 
+    /// Whole days left, rounded up; hours on the last day.
+    var text: String {
+        let left = max(0, deadline.date.timeIntervalSince(now))
+        return left < 86_400 ? "\(Int((left / 3_600).rounded(.up)))h" : "\(Int((left / 86_400).rounded(.up)))d"
+    }
+
     var body: some View {
-        Image(systemName: "arrow.counterclockwise.circle.fill")
-            .font(.system(size: mini ? 8 : 10, weight: .semibold))
-            .foregroundStyle(.white, color).padding(1)
-            .background(.background, in: Circle())
+        HStack(spacing: 1) {
+            if !mini { Image(systemName: "arrow.counterclockwise").font(.system(size: 7, weight: .heavy)) }
+            Text(text).font(.system(size: mini ? 8 : 9, weight: .bold)).monospacedDigit()
+        }
+        .foregroundStyle(color == .yellow ? Color.black : .white).lineLimit(1).fixedSize()
+        .padding(.horizontal, mini ? 3 : 4).frame(height: mini ? 12 : 14)
+        .background(color, in: Capsule())
+        .overlay(Capsule().strokeBorder(.background, lineWidth: 1))
     }
 }
 
@@ -100,7 +110,8 @@ struct EdgeDockRing: View {
             }
             .overlay(alignment: .topLeading) {
                 if let deadline = summary.deadline {
-                    DockResetBadge(deadline: deadline, now: now, mini: size == .mini).offset(x: -3)
+                    DockResetBadge(deadline: deadline, now: now, mini: size == .mini)
+                        .offset(x: size == .mini ? -5 : -8)
                 }
             }
             .overlay(alignment: .topTrailing) {
