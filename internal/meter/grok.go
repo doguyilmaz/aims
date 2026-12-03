@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/proc"
@@ -17,7 +18,10 @@ import (
 // stdio`), which signs in with the CLI's cached login.
 type grok struct{}
 
-const GrokUsageUnavailable = "This Grok CLI does not report plan quota over ACP. Check usage in Grok."
+const (
+	GrokUsageUnavailable = "This Grok CLI does not report plan quota over ACP. Check usage in Grok."
+	GrokSignedOut        = "Grok is signed out. Run grok login to sign in."
+)
 
 var errACPMethodNotFound = errors.New("ACP method not found")
 
@@ -26,6 +30,9 @@ func (grok) Title() string { return "Grok" }
 func (grok) Bin() string   { return "grok" }
 
 func (grok) Read(ctx context.Context, bin string) Reading {
+	if who, err := run(ctx, bin, "whoami"); err == nil && strings.Contains(strings.ToLower(firstLine(who)), "not logged in") {
+		return Reading{Error: GrokSignedOut}
+	}
 	raw, err := acpCall(ctx, bin, []string{"agent", "stdio"}, "_x.ai/billing")
 	if err != nil {
 		if errors.Is(err, errACPMethodNotFound) {

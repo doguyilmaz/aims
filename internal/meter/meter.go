@@ -151,6 +151,12 @@ func observedReading(r Reading) Reading {
 	return r
 }
 
+// UserFacing reports whether a meter error is a message written for the
+// user; other errors may carry raw CLI or network output.
+func UserFacing(msg string) bool {
+	return slices.Contains([]string{GrokUsageUnavailable, GrokSignedOut, AgySignedOut, AgyTooOld, KiroSignedOut, KiroLoginExpired}, msg)
+}
+
 // pct is the percent of limit used, to one decimal, as tool.Window holds it.
 func pct(used, limit float64) float64 {
 	return float64(int(used/limit*1000+0.5)) / 10

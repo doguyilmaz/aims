@@ -24,6 +24,11 @@ import (
 // reads that token; sign-in and renewal are left to kiro-cli.
 type kiro struct{}
 
+const (
+	KiroSignedOut    = "Kiro is signed out. Run kiro-cli login to sign in."
+	KiroLoginExpired = "kiro-cli's login ran out; open kiro-cli to renew it"
+)
+
 func (kiro) ID() string    { return "kiro" }
 func (kiro) Title() string { return "Kiro" }
 func (kiro) Bin() string   { return "kiro-cli" }
@@ -40,7 +45,7 @@ func kiroDB() string {
 
 func (kiro) Read(ctx context.Context, _ string) Reading {
 	if _, err := os.Stat(kiroDB()); os.IsNotExist(err) {
-		return Reading{Error: "kiro-cli is not logged in"}
+		return Reading{Error: KiroSignedOut}
 	}
 	q := func(sql string) (string, error) {
 		out, code, err := proc.OutputContext(ctx, "sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
@@ -54,7 +59,7 @@ func (kiro) Read(ctx context.Context, _ string) Reading {
 		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
 	}
 	if tokRaw == "" {
-		return Reading{Error: "kiro-cli is not logged in"}
+		return Reading{Error: KiroSignedOut}
 	}
 	profRaw, _ := q("select value from state where key='api.codewhisperer.profile'")
 	var tok struct {
@@ -68,7 +73,7 @@ func (kiro) Read(ctx context.Context, _ string) Reading {
 		return Reading{Error: "kiro-cli's saved login is not readable"}
 	}
 	if !tok.Expires.IsZero() && !tok.Expires.After(time.Now()) {
-		return Reading{Error: "kiro-cli's login ran out; open kiro-cli to renew it"}
+		return Reading{Error: KiroLoginExpired}
 	}
 	raw, err := kiroUsage(ctx, kiroEndpoint(prof.ARN), tok.Access, prof.ARN)
 	if err != nil {
