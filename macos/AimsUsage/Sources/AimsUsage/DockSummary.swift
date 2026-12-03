@@ -14,6 +14,7 @@ struct DockSummary {
     private let valueMode: DockValueMode
     private let account: DockAccountFocus
     private let accountTitle: String
+    private let failure: String?
 
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
@@ -23,8 +24,9 @@ struct DockSummary {
         self.valueMode = valueMode
         self.account = account
         accountTitle = account.title(in: provider)
-        if let error = globalError ?? provider.error {
-            reading = .unavailable(error)
+        failure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
+        if let globalError {
+            reading = .unavailable(globalError)
             return
         }
         if case .account(let id) = account, !provider.rows.contains(where: { $0.id == id }) {
@@ -38,7 +40,7 @@ struct DockSummary {
             (row.windows ?? []).filter { focus.includes($0) && !$0.needsRefresh(at: now) }
                 .map { (row: row, window: $0) }
         }
-        let current = readings.filter { !$0.row.isStale(at: now) }.map(\.window)
+        let current = failure != nil ? [] : readings.filter { !$0.row.isStale(at: now) }.map(\.window)
         let currentPercent = current.compactMap(\.validPercent).max()
         if current.contains(where: { $0.limited == true }) {
             reading = .blocked(currentPercent)
@@ -49,6 +51,8 @@ struct DockSummary {
             return (percent, item.row.observedAt)
         }).max(by: { $0.percent < $1.percent }) {
             reading = .cached(cached.percent, cached.observedAt)
+        } else if let failure {
+            reading = .unavailable(failure)
         } else {
             let quota = focus == .automatic ? "Usage percentage" : focus.title + " usage"
             reading = .unavailable(
@@ -73,7 +77,7 @@ struct DockSummary {
     var explanation: String {
         switch reading {
         case .cached(_, let date):
-            "\(selectionDescription) · Last known usage · \(date.map { "reported \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "observation time unavailable")"
+            "\(failure.map { $0 + " · " } ?? "")\(selectionDescription) · Last known usage · \(date.map { "reported \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "observation time unavailable")"
         case .unavailable(let reason): reason
         case .current, .blocked: "\(selectionDescription) · Current reading"
         }

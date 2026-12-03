@@ -37,7 +37,24 @@ import UsageCore
     let blocked = DockSummary(provider: snapshot.providers[1], now: snapshot.generatedAt)
     #expect(blocked.percent == nil)
     #expect(blocked.value == "Blocked")
-    #expect(DockSummary(provider: snapshot.providers[2], now: snapshot.generatedAt).percent == nil)
+    let failed = DockSummary(provider: snapshot.providers[2], now: snapshot.generatedAt)
+    #expect(failed.percent == 77)
+    #expect(failed.isCached)
+    #expect(failed.currentPercent == nil)
+    #expect(failed.explanation.hasPrefix("refresh failed · "))
+}
+
+@Test @MainActor func failedRefreshWithoutAnActiveWindowExplainsTheFailure() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
+              {"id":"grok","name":"Grok","installed":true,"error":"Grok is signed out. Run grok login to sign in.","rows":[{"id":"credits","name":"credits","observedAt":"2026-11-10T00:00:00Z","windows":[{"label":"7d","pct":100,"resetsAt":"2026-11-11T00:00:00Z"}]}]}
+            ]}
+            """#.utf8))
+    let summary = DockSummary(provider: snapshot.providers[0], now: snapshot.generatedAt)
+    #expect(summary.value == "—")
+    #expect(summary.explanation == "Grok is signed out. Run grok login to sign in.")
 }
 
 @Test @MainActor func staleClaudeKeepsLastKnownUsageInsteadOfBecomingMissing() throws {
@@ -77,4 +94,19 @@ import UsageCore
         #expect(summary.value == "—")
         #expect(!summary.isCached)
     }
+}
+
+@Test @MainActor func cardShowsTheProviderErrorOnlyWhenNoWindowIsCurrent() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
+              {"id":"grok","name":"Grok","installed":true,"error":"Grok is signed out. Run grok login to sign in.","rows":[{"id":"credits","name":"credits","windows":[{"label":"7d","pct":100,"resetsAt":"2026-11-11T00:00:00Z"}]}]},
+              {"id":"kiro","name":"Kiro","installed":true,"error":"refresh failed","rows":[{"id":"credits","name":"credits","windows":[{"label":"month","pct":0,"resetsAt":"2026-12-01T00:00:00Z"}]}]},
+              {"id":"agy","name":"Antigravity","installed":true,"error":"Antigravity is signed out. Run agy to sign in.","rows":[]},
+              {"id":"opencode","name":"OpenCode","installed":true,"rows":[]}
+            ]}
+            """#.utf8))
+    let notices = snapshot.providers.map { CompactProviderCard.notice($0, now: snapshot.generatedAt) }
+    #expect(notices == ["Grok is signed out. Run grok login to sign in.", nil, "Antigravity is signed out. Run agy to sign in.", "No reading yet"])
 }

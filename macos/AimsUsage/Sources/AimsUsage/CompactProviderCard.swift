@@ -24,13 +24,9 @@ struct CompactProviderCard: View {
                         }
                     }.frame(height: 22)
                 }
-                if provider.rows.isEmpty {
-                    Text(
-                        provider.id == "claude" || provider.id == "codex"
-                            ? "No accounts · select your data folder in Settings"
-                            : provider.installed ? "No reading yet" : "CLI unavailable"
-                    )
-                    .font(.system(size: isMini ? 11 : 12)).foregroundStyle(.secondary)
+                if let notice = Self.notice(provider, now: context.date) {
+                    Text(notice).font(.system(size: isMini ? 11 : 12)).foregroundStyle(.secondary)
+                        .lineLimit(2).help(notice)
                 }
                 ForEach(provider.rows) { row in
                     HStack(spacing: isMini ? 8 : 12) {
@@ -84,5 +80,13 @@ struct CompactProviderCard: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    static func notice(_ provider: UsageProvider, now: Date) -> String? {
+        let hasReading = provider.rows.contains { $0.windows?.contains { $0.periodPercent(at: now) != nil } ?? false }
+        if let error = provider.error, !error.isEmpty, !hasReading { return error }
+        guard provider.rows.isEmpty else { return nil }
+        if provider.id == "claude" || provider.id == "codex" { return "No accounts · select your data folder in Settings" }
+        return provider.installed ? "No reading yet" : "CLI unavailable"
     }
 }
