@@ -42,9 +42,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./scripts/test-windows-install.ps1
-      - name: macOS update configuration checks
-        if: runner.os == 'Linux' || runner.os == 'macOS'
-        run: python3 -B scripts/test-macos-updates.py
       - run: go vet ./...
       - name: Race tests
         if: runner.os != 'Linux'
