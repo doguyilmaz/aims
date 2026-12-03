@@ -76,6 +76,7 @@ struct ProviderPeekView: View {
                 .padding(.horizontal, size.peekInset).frame(height: size.peekFooterHeight)
         }
         .frame(width: width)
+        .tint(ProviderStyle.tint(providerID))
         .environment(\.controlSize, isMini ? .mini : .regular)
         .usagePanelSurface(in: RoundedRectangle(cornerRadius: size.peekCornerRadius))
         .background(UsageScrollStyle())
