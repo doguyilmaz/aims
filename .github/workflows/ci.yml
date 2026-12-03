@@ -57,7 +57,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir -p "$RUNNER_TEMP/aims-project" "$RUNNER_TEMP/aims-test-home"
-          go build -o "$RUNNER_TEMP/aims" ./cmd/aims
+          go build -ldflags "-X main.version=v1.2.3+ci" -o "$RUNNER_TEMP/aims" ./cmd/aims
           (
             cd "$RUNNER_TEMP/aims-project"
             HOME="$RUNNER_TEMP/aims-test-home" "$RUNNER_TEMP/aims" app install --build
@@ -67,6 +67,7 @@ jobs:
           codesign --verify --deep --strict 'dist/Aims Usage.app'
           plutil -lint 'dist/Aims Usage.app/Contents/Info.plist'
           app_version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' 'dist/Aims Usage.app/Contents/Info.plist')
+          test "$app_version" = "1.2.3"
           archive="dist/Aims-Usage-${app_version}.zip"
           ditto -c -k --keepParent 'dist/Aims Usage.app' "$archive"
           echo "version=$app_version" >> "$GITHUB_OUTPUT"

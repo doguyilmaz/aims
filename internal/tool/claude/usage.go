@@ -7,14 +7,45 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
 var _ tool.UsageReader = (*Adapter)(nil)
 
-const usageEndpoint = "https://api.anthropic.com/api/oauth/usage"
+// cedar_ember asks for the banked reset inventory; skip_spend drops the
+// extra-usage billing block aims does not show.
+const usageEndpoint = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1"
+
+// The reset inventory is only reported to Claude Code's own surface, so the
+// request names the installed Claude Code version as Claude Code does.
+var (
+	agentMu    sync.Mutex
+	userAgents = map[string]string{}
+)
+
+func claudeUserAgent(ctx context.Context, bin string) string {
+	if bin == "" {
+		return ""
+	}
+	agentMu.Lock()
+	defer agentMu.Unlock()
+	if ua, ok := userAgents[bin]; ok {
+		return ua
+	}
+	out, code, err := proc.OutputContext(ctx, bin, []string{"--version"}, nil, 5*time.Second)
+	version, _, _ := strings.Cut(strings.TrimSpace(out), " ")
+	ua := ""
+	if err == nil && code == 0 && version != "" && !strings.ContainsFunc(version, func(r rune) bool { return (r < '0' || r > '9') && r != '.' }) {
+		ua = "claude-cli/" + version + " (external, cli)"
+	}
+	userAgents[bin] = ua
+	return ua
+}
 
 // Usage asks only for subscription quotas. Native Claude Code remains the sole
 // owner of token renewal: no refresh-token request, credential write or model
@@ -35,7 +66,7 @@ func (*Adapter) Usage(ctx context.Context, h tool.Home) tool.Probe {
 	if credential.ExpiresAt > 0 && !time.UnixMilli(credential.ExpiresAt).After(time.Now()) {
 		return usageFailure("Claude usage access has expired; use this account in Claude Code, then retry Refresh. Aims did not renew the login.")
 	}
-	return fetchUsage(ctx, usageClient(), credential.AccessToken)
+	return fetchUsage(ctx, usageClient(), credential.AccessToken, claudeUserAgent(ctx, h.Bin))
 }
 
 func usageClient() *http.Client {
@@ -51,7 +82,7 @@ func usageFailure(message string) tool.Probe {
 	return tool.Probe{Status: tool.ProbeError, Detail: message, UsageError: message}
 }
 
-func fetchUsage(ctx context.Context, client *http.Client, token string) tool.Probe {
+func fetchUsage(ctx context.Context, client *http.Client, token, userAgent string) tool.Probe {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, usageEndpoint, nil)
 	if err != nil {
 		return usageFailure("Claude usage request could not be prepared.")
@@ -59,6 +90,9 @@ func fetchUsage(ctx context.Context, client *http.Client, token string) tool.Pro
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	req.Header.Set("Accept", "application/json")
+	if userAgent != "" {
+		req.Header.Set("User-Agent", userAgent)
+	}
 	response, err := client.Do(req)
 	if err != nil {
 		return usageFailure("Claude usage could not be refreshed; the previous measurement is retained. Retry Refresh later.")
@@ -82,7 +116,66 @@ func fetchUsage(ctx context.Context, client *http.Client, token string) tool.Pro
 	if !ok {
 		return usageFailure("Claude did not report recognized quota data; the previous measurement is retained.")
 	}
-	return tool.Probe{Status: tool.ProbeOK, Windows: windows, UsageReported: true}
+	groups, resets := parseExtras(body, time.Now())
+	return tool.Probe{Status: tool.ProbeOK, Windows: windows, Groups: groups, Resets: resets, UsageReported: true}
+}
+
+// parseExtras reads model-scoped weekly limits, shown beside the account but
+// never used for failover, and the banked reset inventory.
+func parseExtras(body []byte, now time.Time) ([]tool.QuotaGroup, *tool.ResetBalance) {
+	var doc struct {
+		Limits []struct {
+			Kind     string   `json:"kind"`
+			Percent  *float64 `json:"percent_precise"`
+			ResetsAt any      `json:"resets_at"`
+			Scope    *struct {
+				Model *struct {
+					Name string `json:"display_name"`
+				} `json:"model"`
+			} `json:"scope"`
+		} `json:"limits"`
+		Resets *struct {
+			Eligible bool `json:"eligible"`
+			Grants   []struct {
+				ID        string    `json:"id"`
+				Label     string    `json:"label"`
+				Type      string    `json:"type"`
+				Left      int64     `json:"resets_left"`
+				Starts    time.Time `json:"starts_at"`
+				Ends      time.Time `json:"ends_at"`
+				Paused    bool      `json:"paused"`
+				Usable    bool      `json:"usable_now"`
+				GivesBack bool      `json:"gives_back_weekly"`
+			} `json:"grants"`
+		} `json:"cedar_ember"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return nil, nil
+	}
+	var groups []tool.QuotaGroup
+	for _, l := range doc.Limits {
+		if l.Kind != "weekly_scoped" || l.Scope == nil || l.Scope.Model == nil || l.Scope.Model.Name == "" || l.Percent == nil || *l.Percent < 0 {
+			continue
+		}
+		name := l.Scope.Model.Name
+		groups = append(groups, tool.QuotaGroup{ID: strings.ToLower(name), Name: name, Windows: []tool.Window{{Label: "7d", Percent: *l.Percent, ResetsAt: tool.ParseTime(l.ResetsAt)}}})
+	}
+	if doc.Resets == nil || !doc.Resets.Eligible {
+		return groups, nil
+	}
+	resets := &tool.ResetBalance{Credits: []tool.ResetCredit{}}
+	for _, g := range doc.Resets.Grants {
+		if g.Paused || !g.Usable || g.Left <= 0 || (!g.Ends.IsZero() && !g.Ends.After(now)) {
+			continue
+		}
+		kind := g.Type
+		if g.GivesBack {
+			kind = "fable"
+		}
+		resets.Available += g.Left
+		resets.Credits = append(resets.Credits, tool.ResetCredit{ID: g.ID, Kind: kind, Status: "available", Title: g.Label, GrantedAt: g.Starts, ExpiresAt: g.Ends})
+	}
+	return groups, resets
 }
 
 func parseUsage(body []byte) ([]tool.Window, bool) {

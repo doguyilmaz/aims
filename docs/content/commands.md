@@ -62,7 +62,7 @@ What is going on, in a few lines. Alias: `aims ls`.
 
 See usage windows and reported reset times for Claude, Codex, Grok, Kiro and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other.
 
-aims queries Grok's ACP agent, OpenCode's server and the service behind Kiro's `/usage` using Kiro's existing login. Filter by `claude`, `codex`, `kiro`, `grok` or `opencode`. Open Antigravity and run `/usage` to see that account's quota. `aims usage agy` shows this guidance.
+aims queries Grok's ACP agent, OpenCode's server, Antigravity's `agy usage` (1.5.22 or newer) and the service behind Kiro's `/usage` using Kiro's existing login. Filter by `claude`, `codex`, `kiro`, `grok`, `agy` or `opencode`.
 
 Scheduled resets, banked reset inventory and user reminders are separate. Banked reset counts come from Codex's account API when available; detail lists can be absent or capped. aims never redeems or buys a reset. A reset time in the past means the reading needs refreshing, not that usage is now zero. Failed refreshes retain the previous numbers **and their original observation time**.
 
@@ -78,7 +78,7 @@ For the optional native menu bar, Edge Dock and pinned overview, see [Aims Usage
 
 ### `aims app` (macOS only)
 
-Run `aims app` to open the optional menu bar and Edge Dock. On first use in a terminal, it offers to install and open Aims Usage. `aims app install` installs it in `~/Applications`. The installer uses the reviewed archive from the tap when published. During source preview it builds from bundled source with Swift 6.2.0 or newer. Select the source explicitly with `--build` or install an existing bundle with `--from '/path/to/Aims Usage.app'`. `aims app status --json` reports the detected paths. `aims app link-cli` can expose the bundled CLI in `~/.local/bin` when no CLI is on PATH. Add that directory to PATH if needed.
+Run `aims app` to open the optional menu bar and Edge Dock. On first use in a terminal, it offers to install and open Aims Usage. `aims app install` installs it in `~/Applications`. The installer uses the reviewed archive from the tap when published. It reports when the package is unavailable. Explicit source builds require Swift 6.2.0 or newer. Select the source explicitly with `--build` or install an existing bundle with `--from '/path/to/Aims Usage.app'`. `aims app status --json` reports the detected paths. `aims app link-cli` can expose the bundled CLI in `~/.local/bin` when no CLI is on PATH. Add that directory to PATH if needed.
 
 The TUI's **m** shortcut and `init --app` / `setup --app` lead to this installation. App controls and optional informational doctor checks are absent on Linux and Windows. `doctor --fix` never installs it.
 

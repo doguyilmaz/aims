@@ -86,9 +86,9 @@ aims app
 
 The command opens an installed copy. On a fresh Mac it offers to install and open the app. Use `aims app install` for installation alone, or `aims app status --json` to check the installed path.
 
-The first packaged release is pending. During this preview the installer builds from bundled source using Swift 6.2.0 or newer. SwiftPM downloads the pinned Sparkle dependency on the first build. Once the signed ZIP and its install record are published, the same command downloads the reviewed archive and checks its checksum, app signature and macOS Gatekeeper assessment. Homebrew and Swift are optional for that path.
+The first packaged release is pending. The default installer downloads the signed ZIP when its install record is available and checks its checksum, app signature and macOS Gatekeeper assessment. It reports an unavailable package if the record is missing. Users installing the packaged app need neither Swift nor Homebrew.
 
-For development use `aims app install --build`. Use `aims app install --from '/path/to/Aims Usage.app'` for an existing bundle. Each method installs to `~/Applications`.
+Developers can explicitly compile with `aims app install --build` using Swift 6.2.0 or newer. Use `aims app install --from '/path/to/Aims Usage.app'` for an existing bundle. Each method installs to `~/Applications`.
 
 The published v0.5.0 CLI predates the bundled-source installer. With that version, build from the Aims repository using `scripts/build-macos-app.sh` and pass the resulting app's absolute path to `--from`. The separate `aims-usage` cask and public signed app archive await their first release.
 

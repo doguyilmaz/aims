@@ -14,17 +14,42 @@ struct DockSummary {
     private let valueMode: DockValueMode
     private let account: DockAccountFocus
     private let accountTitle: String
+    private let failure: String?
+    let issue: UsageIssue?
+    /// The nearest reset to act on within a week, for the focused account.
+    let deadline: ResetDeadline?
+    let deadlineNote: String?
 
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
-        focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all
+        focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
+        deadlines: [ResetDeadline] = []
     ) {
+        deadline = deadlines.first { deadline in
+            guard deadline.providerID == provider.id, deadline.date > now,
+                deadline.date <= now.addingTimeInterval(7 * 86_400)
+            else { return false }
+            if case .account(let id) = account { return deadline.rowID == id }
+            return true
+        }
+        deadlineNote = deadline.map { deadline in
+            let left = ResetReminderNotifier.timeLeft(until: deadline.date, from: now)
+            return deadline.banked
+                ? "\(deadline.title) (\(deadline.rowID)) expires \(left)"
+                : "\(deadline.title) (\(deadline.rowID)) \(left)"
+        }
         self.focus = focus
         self.valueMode = valueMode
         self.account = account
         accountTitle = account.title(in: provider)
-        if let error = globalError ?? provider.error {
-            reading = .unavailable(error)
+        let providerFailure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
+        let worstRow = provider.rows.filter { account.includes($0) && $0.issue != nil }
+            .max { $0.issue! < $1.issue! }
+        let rowIssue = worstRow?.issue
+        issue = globalError != nil ? .failed : [provider.issue, rowIssue].compactMap { $0 }.max()
+        failure = providerFailure ?? worstRow.map(Self.failure)
+        if let globalError {
+            reading = .unavailable(globalError)
             return
         }
         if case .account(let id) = account, !provider.rows.contains(where: { $0.id == id }) {
@@ -32,13 +57,15 @@ struct DockSummary {
             return
         }
         let readings = provider.rows.filter { row in
-            account.includes(row) && row.error == nil
+            account.includes(row)
                 && (row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true)
         }.flatMap { row in
             (row.windows ?? []).filter { focus.includes($0) && !$0.needsRefresh(at: now) }
                 .map { (row: row, window: $0) }
         }
-        let current = readings.filter { !$0.row.isStale(at: now) }.map(\.window)
+        let current =
+            providerFailure != nil
+            ? [] : readings.filter { !$0.row.isStale(at: now) && $0.row.error == nil }.map(\.window)
         let currentPercent = current.compactMap(\.validPercent).max()
         if current.contains(where: { $0.limited == true }) {
             reading = .blocked(currentPercent)
@@ -49,11 +76,23 @@ struct DockSummary {
             return (percent, item.row.observedAt)
         }).max(by: { $0.percent < $1.percent }) {
             reading = .cached(cached.percent, cached.observedAt)
+        } else if let failure {
+            reading = .unavailable(failure)
         } else {
             let quota = focus == .automatic ? "Usage percentage" : focus.title + " usage"
             reading = .unavailable(
                 "\(account == .all ? quota : accountTitle + " " + quota.lowercased()) not reported for an active window. Hover for all readings."
             )
+        }
+    }
+
+    private static func failure(_ row: UsageRow) -> String {
+        let name = ProviderStyle.accountName(row)
+        return switch row.issue {
+        case .signIn: "\(name) needs to sign in again"
+        case .update: "\(name) needs a CLI update"
+        case .unsupported: "\(name) does not report usage"
+        case .failed, nil: "\(name): \(row.error ?? "refresh failed")"
         }
     }
 
@@ -65,6 +104,12 @@ struct DockSummary {
         }
     }
 
+    /// Not-reported usage is only worth a badge when there is no value to show.
+    var badge: DockBadge? {
+        if let issue, issue != .unsupported || percent == nil { return .issue(issue) }
+        return isCached ? .cached : nil
+    }
+
     var currentPercent: Double? { isCached ? nil : percent }
     var displayPercent: Double? { percent.map(valueMode.percent) }
     var blocked: Bool { if case .blocked = reading { true } else { false } }
@@ -73,7 +118,7 @@ struct DockSummary {
     var explanation: String {
         switch reading {
         case .cached(_, let date):
-            "\(selectionDescription) · Last known usage · \(date.map { "reported \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "observation time unavailable")"
+            "\(failure.map { $0 + " · " } ?? "")\(selectionDescription) · Last known usage · \(date.map { "reported \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "observation time unavailable")"
         case .unavailable(let reason): reason
         case .current, .blocked: "\(selectionDescription) · Current reading"
         }

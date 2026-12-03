@@ -5,6 +5,37 @@ import (
 	"time"
 )
 
+func TestParseAgy(t *testing.T) {
+	r := parseAgy([]byte(`{"conversation_id":"","status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[
+		{"name":"Gemini Models","buckets":[
+			{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.8848795294761658,"reset_time":"2026-12-09T14:32:22Z"},
+			{"id":"gemini-5h","window":"5h","remaining_fraction":0.6317856907844543,"reset_time":"2026-12-03T02:38:41Z"}]},
+		{"name":"Claude and GPT models","buckets":[
+			{"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+			{"id":"3p-5h","window":"5h","disabled":true,"remaining_fraction":1}]}]}}}`))
+	if r.Error != "" || len(r.Rows) != 2 || r.Rows[0].ID != "Gemini Models" {
+		t.Fatalf("%+v", r)
+	}
+	g := r.Rows[0].Windows
+	if g[1].Label != "7d" || g[1].Percent != 11.5 || g[0].Label != "5h" || g[0].Percent != 36.8 || !g[0].ResetsAt.Equal(time.Date(2026, 12, 3, 2, 38, 41, 0, time.UTC)) {
+		t.Errorf("gemini %+v", g)
+	}
+	if w := r.Rows[1].Windows; len(w) != 1 || w[0].Percent != 0 || !w[0].ResetsAt.IsZero() {
+		t.Errorf("an epoch reset hid an unused group, or a disabled window was kept: %+v", w)
+	}
+	if r := parseAgy([]byte("Error: Please sign in to view account usage.\n")); r.Error == "" {
+		t.Error("no error for unexpected output")
+	}
+}
+
+func TestAgyUsageNeedsTheSubcommand(t *testing.T) {
+	for v, want := range map[string]bool{"1.5.22\n": true, "1.6.0": true, "2.0.1-beta": true, "1.5.21": false, "1.4.11": false, "dev": false, "": false} {
+		if agyHasUsage(v) != want {
+			t.Errorf("%q: want %v", v, want)
+		}
+	}
+}
+
 func TestParseOpenCode(t *testing.T) {
 	r := parseOpenCode([]byte(`{"data":{"workspace":{"name":"Acme"},"budgets":[{"limit":50,"spent":33.4996,"per":"set","resetsAt":1793491200000}]}}`))
 	if len(r.Rows) != 1 {
@@ -20,15 +51,20 @@ func TestParseOpenCode(t *testing.T) {
 }
 
 func TestParseGrok(t *testing.T) {
-	r := parseGrok([]byte(`{"config":{"creditUsagePercent":26.0,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-10-26T20:07:27.562728+00:00","end":"2026-11-02T20:07:27.562728+00:00"}},"subscription_tier":"X Premium"}`))
-	if r.Plan != "X Premium" || len(r.Rows) != 1 {
+	r := parseGrok([]byte(`{"status":"ok","plan":"Free","period":null,"usedPercent":12.5,"resetsAt":"2026-12-25T12:50:03Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}`))
+	if r.Error != "" || r.Plan != "Free" || len(r.Rows) != 1 {
 		t.Fatalf("%+v", r)
 	}
-	if w := r.Rows[0].Windows[0]; w.Label != "7d" || w.Percent != 26 || w.ResetsAt.Month() != time.November {
+	if w := r.Rows[0].Windows[0]; w.Label != "plan" || w.Percent != 12.5 || w.PercentUnknown || !w.ResetsAt.Equal(time.Date(2026, 12, 25, 12, 50, 3, 0, time.UTC)) {
 		t.Errorf("%+v", w)
 	}
-	if r := parseGrok([]byte(`{"config":{}}`)); r.Error == "" {
-		t.Error("no error without a percentage")
+	if w := parseGrok([]byte(`{"status":"ok","period":"weekly","usedPercent":3,"resetsAt":"2026-12-25T12:50:03Z"}`)).Rows[0].Windows[0]; w.Label != "7d" {
+		t.Errorf("period not labelled: %+v", w)
+	}
+	for _, bad := range []string{`{"status":"ok"}`, `{"status":"error","usedPercent":3}`, `not json`} {
+		if r := parseGrok([]byte(bad)); r.Error == "" {
+			t.Errorf("%s accepted", bad)
+		}
 	}
 }
 

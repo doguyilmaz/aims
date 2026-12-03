@@ -29,7 +29,7 @@ func TestUsageReadsOnlyTheQuotaEndpointAndRecognizesRealZero(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"five_hour":{"utilization":0,"resets_at":"2026-11-15T14:00:00Z"},"seven_day":{"utilization":3.5,"resets_at":"2026-11-22T04:00:00Z"}}`)), Header: make(http.Header)}, nil
 	})
-	p := fetchUsage(t.Context(), client, "fixture-secret")
+	p := fetchUsage(t.Context(), client, "fixture-secret", "")
 	if calls != 1 || p.Status != tool.ProbeOK || !p.UsageReported || len(p.Windows) != 2 || p.Windows[0].Percent != 0 || p.Windows[1].Percent != 3.5 || p.Windows[1].ResetsAt.IsZero() {
 		t.Fatalf("unexpected quota observation: %+v", p)
 	}
@@ -44,7 +44,7 @@ func TestUsageFailuresNeverPublishResponseTextOrFollowRedirects(t *testing.T) {
 				calls++
 				return &http.Response{StatusCode: status, Header: http.Header{"Location": {"https://example.net/secret"}}, Body: io.NopCloser(strings.NewReader("fixture-secret provider body")), Request: r}, nil
 			})
-			p := fetchUsage(t.Context(), client, "fixture-secret")
+			p := fetchUsage(t.Context(), client, "fixture-secret", "")
 			if calls != 1 || p.Status != tool.ProbeError || p.UsageReported || p.Windows != nil || p.UsageError == "" || strings.Contains(p.Detail+p.UsageError, "fixture-secret") {
 				t.Fatalf("unsafe failure: %+v, requests=%d", p, calls)
 			}
@@ -54,7 +54,7 @@ func TestUsageFailuresNeverPublishResponseTextOrFollowRedirects(t *testing.T) {
 	client.Transport = usageTransport(func(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("fixture-secret transport detail")
 	})
-	if p := fetchUsage(t.Context(), client, "fixture-secret"); strings.Contains(p.Detail, "fixture-secret") || p.UsageReported {
+	if p := fetchUsage(t.Context(), client, "fixture-secret", ""); strings.Contains(p.Detail, "fixture-secret") || p.UsageReported {
 		t.Fatal("transport details leaked or a failed request became an observation")
 	}
 }
@@ -75,7 +75,7 @@ func TestUsageParsingDoesNotInventMissingOrInvalidPercentages(t *testing.T) {
 	client.Transport = usageTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(strings.Repeat(" ", (64<<10)+1))), Header: make(http.Header)}, nil
 	})
-	if p := fetchUsage(t.Context(), client, "fixture"); p.Status != tool.ProbeError || p.UsageReported {
+	if p := fetchUsage(t.Context(), client, "fixture", ""); p.Status != tool.ProbeError || p.UsageReported {
 		t.Fatal("oversized response accepted")
 	}
 }
@@ -118,7 +118,31 @@ func TestUsageRequestHonorsCancellation(t *testing.T) {
 		return nil, r.Context().Err()
 	})
 	defer cancel()
-	if p := fetchUsage(ctx, client, "fixture"); p.Status != tool.ProbeError || p.UsageReported || client.Timeout > 10*time.Second {
+	if p := fetchUsage(ctx, client, "fixture", ""); p.Status != tool.ProbeError || p.UsageReported || client.Timeout > 10*time.Second {
 		t.Fatal("cancelled quota request published a new measurement or lacks a bounded timeout")
+	}
+}
+
+func TestUsageReadsModelLimitsAndUsableResets(t *testing.T) {
+	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	groups, resets := parseExtras([]byte(`{
+		"limits":[{"kind":"weekly_all","percent_precise":96.7},{"kind":"weekly_scoped","percent_precise":100.0,"resets_at":"2026-12-06T04:00:00+00:00","scope":{"model":{"id":null,"display_name":"Fable"}}}],
+		"cedar_ember":{"eligible":true,"grants":[
+			{"id":"full-reset-2611","label":"One full limit reset","type":"full","resets_left":1,"starts_at":"2026-11-10T21:30:00+00:00","ends_at":"2026-12-10T22:00:00+00:00","paused":false,"usable_now":true,"gives_back_weekly":false},
+			{"id":"launch-fable","label":"Fable reset","type":"full","resets_left":0,"ends_at":"2027-03-09T07:59:00+00:00","usable_now":false,"gives_back_weekly":true},
+			{"id":"launch-fable-6mo","label":"Fable reset at 6 months","type":"full","resets_left":1,"ends_at":"2027-03-09T07:59:00+00:00","usable_now":true,"gives_back_weekly":true},
+			{"id":"expired","type":"full","resets_left":1,"ends_at":"2026-12-01T00:00:00+00:00","usable_now":true},
+			{"id":"paused","type":"full","resets_left":1,"paused":true,"usable_now":true}]}}`), now)
+	if len(groups) != 1 || groups[0].Name != "Fable" || groups[0].Windows[0].Percent != 100 || groups[0].Windows[0].ResetsAt.IsZero() {
+		t.Fatalf("model-scoped limit lost: %+v", groups)
+	}
+	if resets == nil || resets.Available != 2 || len(resets.Credits) != 2 || resets.Credits[0].Kind != "full" || resets.Credits[1].Kind != "fable" || resets.Credits[0].ExpiresAt.IsZero() {
+		t.Fatalf("usable resets miscounted: %+v", resets)
+	}
+	if _, r := parseExtras([]byte(`{"cedar_ember":{"eligible":false,"ineligible_reason":"surface","grants":[]}}`), now); r != nil {
+		t.Fatal("an ineligible inventory was reported as an empty balance")
+	}
+	if _, r := parseExtras([]byte(`{"cedar_ember":{"eligible":true,"grants":[{"id":"used","resets_left":0,"usable_now":false}]}}`), now); r == nil || r.Available != 0 {
+		t.Fatal("an exhausted inventory was reported as unavailable")
 	}
 }

@@ -45,8 +45,7 @@ func fetch(ctx context.Context, url string, timeout time.Duration) (*http.Respon
 	return client.Do(req)
 }
 
-// A missing manifest is the source-preview channel. A failed lookup or an
-// invalid release must surface to the caller, including during first install.
+// A missing manifest means no packaged app is available through the tap yet.
 func readUsageRelease(ctx context.Context, url string) (*usageRelease, error) {
 	resp, err := fetch(ctx, url, 15*time.Second)
 	if err != nil {
@@ -55,7 +54,7 @@ func readUsageRelease(ctx context.Context, url string) (*usageRelease, error) {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusNotFound:
-		return nil, nil
+		return nil, fmt.Errorf("no packaged Aims Usage release is published in the tap yet; use --from if you already have the app bundle")
 	case http.StatusOK:
 	default:
 		return nil, fmt.Errorf("tap returned %s", resp.Status)

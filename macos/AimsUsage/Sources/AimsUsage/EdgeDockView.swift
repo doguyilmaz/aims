@@ -13,48 +13,25 @@ struct EdgeDockView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let providers = model.snapshot?.displayProviders {
+            if model.snapshot != nil {
+                let providers = model.displayProviders
+                let deadlines = model.snapshot?.resetDeadlines ?? []
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in
                             TimelineView(.periodic(from: .now, by: 60)) { context in
+                                let account = model.dockAccount(for: provider.id)
                                 let summary = DockSummary(
                                     provider: provider, now: context.date, globalError: model.error,
                                     focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,
-                                    account: model.dockAccount(for: provider.id))
+                                    account: account, deadlines: deadlines)
                                 Button {
                                     selectProvider(provider.id)
                                 } label: {
-                                    VStack(spacing: size == .mini ? 2 : 4) {
-                                        ZStack {
-                                            Circle().stroke(ProviderStyle.tint(provider.id).opacity(0.14), lineWidth: 3)
-                                            if let percent = summary.displayPercent {
-                                                Circle().trim(from: 0, to: min(1, percent / 100))
-                                                    .stroke(
-                                                        ProviderStyle.tint(provider.id),
-                                                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                                                    )
-                                                    .rotationEffect(.degrees(-90))
-                                                    .opacity(summary.isCached ? 0.5 : 1)
-                                            }
-                                            ProviderMark(id: provider.id, size: size.iconSize)
-                                        }.frame(width: size.ringSize, height: size.ringSize)
-                                            .overlay(alignment: .bottomTrailing) {
-                                                if summary.isCached {
-                                                    Image(systemName: "clock.fill")
-                                                        .font(.system(size: size == .mini ? 8 : 10))
-                                                        .foregroundStyle(.orange).padding(1)
-                                                        .background(.background, in: Circle())
-                                                }
-                                            }
-                                        Text(size == .mini && summary.blocked ? "!" : summary.value)
-                                            .font(.system(size: size.labelSize, weight: .semibold))
-                                            .monospacedDigit()
-                                            .foregroundStyle(
-                                                summary.blocked
-                                                    ? Color.orange : summary.isCached ? .secondary : .primary
-                                            ).lineLimit(1)
-                                    }
+                                    EdgeDockRing(
+                                        provider: provider, summary: summary, account: account, size: size,
+                                        now: context.date
+                                    )
                                     .frame(width: size.width - 10, height: size.rowStride - 4)
                                     .background(
                                         ProviderStyle.tint(provider.id).opacity(
@@ -73,10 +50,10 @@ struct EdgeDockView: View {
                                 }
                                 .accessibilityAction(named: Text("Dock options")) { showOptions(provider.id, nil) }
                                 .accessibilityLabel(
-                                    "\(ProviderStyle.title(provider)) usage, \(summary.value), \(summary.explanation)"
+                                    "\(ProviderStyle.title(provider))\(account == .all ? "" : " " + account.title(in: provider)) usage, \(summary.value), \(summary.explanation)\(summary.deadlineNote.map { ", " + $0 } ?? "")"
                                 )
                                 .help(
-                                    "\(ProviderStyle.title(provider)) · \(summary.value) \(model.edgeDockValueMode.title.lowercased()) · \(summary.explanation) · right-click to customize"
+                                    "\(ProviderStyle.title(provider)) · \(summary.value) \(model.edgeDockValueMode.title.lowercased()) · \(summary.explanation)\(summary.deadlineNote.map { " · " + $0 } ?? "") · right-click to customize"
                                 )
                             }
                         }

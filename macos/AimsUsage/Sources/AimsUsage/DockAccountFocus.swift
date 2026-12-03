@@ -42,6 +42,14 @@ enum DockAccountFocus: Hashable, Identifiable {
         }
     }
 
+    /// The focused account's initial.
+    func monogram(in provider: UsageProvider) -> String? {
+        guard case .account(let id) = self, let row = provider.rows.first(where: { $0.id == id }),
+            let initial = ProviderStyle.accountName(row).first
+        else { return nil }
+        return initial.uppercased()
+    }
+
     static func options(for provider: UsageProvider, including selected: Self) -> [Self] {
         var seen = Set<String>()
         var choices: [Self] = [.all]

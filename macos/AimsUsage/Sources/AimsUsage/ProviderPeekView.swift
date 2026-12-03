@@ -28,8 +28,8 @@ struct ProviderPeekView: View {
                         .font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).fixedSize()
                 }
                 UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
-                    Task { await model.refresh() }
-                }.disabled(model.isRefreshing).help("Refresh quotas without a model prompt")
+                    Task { await model.refresh(provider: providerID) }
+                }.disabled(model.isRefreshing).help("Refresh this provider's quotas without a model prompt")
                 UsageIconButton(
                     title: model.dockPeekPinned ? "Unpin provider details" : "Pin provider details",
                     icon: model.dockPeekPinned ? .pinned : .pin, selected: model.dockPeekPinned, action: togglePin)
@@ -76,6 +76,7 @@ struct ProviderPeekView: View {
                 .padding(.horizontal, size.peekInset).frame(height: size.peekFooterHeight)
         }
         .frame(width: width)
+        .tint(ProviderStyle.tint(providerID))
         .environment(\.controlSize, isMini ? .mini : .regular)
         .usagePanelSurface(in: RoundedRectangle(cornerRadius: size.peekCornerRadius))
         .background(UsageScrollStyle())

@@ -175,7 +175,7 @@ After reopening T3, select the desired existing-CLI connection for new threads. 
 
 For Antigravity sessions, use [T3's Antigravity provider](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md). It runs Google's official ACP agent. In T3 Settings → Providers, leave **Binary path** blank to use the T3-managed runtime, or set it to an installed `agy` for a manual setup. Update the managed runtime with **Update Antigravity** in the provider settings. The T3 instance has its own sign-in.
 
-For account quotas, run [`/usage` inside Antigravity](https://antigravity.google/docs/cli/commands/usage). T3's Antigravity Usage view reports tokens and cost from local conversation history.
+`aims usage agy` shows the account's quotas through [`agy usage`](https://antigravity.google/docs/cli/commands/usage). T3's Antigravity Usage view reports tokens and cost from local conversation history.
 
 ### MCP startup after switching providers
 

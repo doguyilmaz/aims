@@ -40,6 +40,10 @@ struct EdgeDockSettings: View {
                             .buttonStyle(.borderless).accessibilityLabel("Center Edge Dock")
                     }.frame(width: 260)
                 }
+            } header: {
+                Text("Placement")
+            }
+            Section {
                 Toggle("Automatically hide", isOn: $model.edgeDockAutoHide)
                 if model.edgeDockAutoHide {
                     HStack(alignment: .center) {
@@ -50,13 +54,26 @@ struct EdgeDockSettings: View {
                 }
                 Toggle("Pin Edge Dock", isOn: $model.edgeDockPinned)
             } header: {
-                Text("Placement & behavior")
+                Text("Behavior")
             } footer: {
                 Text(
                     model.edgeDockPinned
                         ? "Pinned: the Dock stays visible."
                         : model.edgeDockAutoHide
                             ? "Hover over its edge marker to reveal the Dock." : "The Dock stays visible."
+                )
+            }
+            Section {
+                LabeledContent("Show percentages as") {
+                    Picker("Show percentages as", selection: $model.edgeDockValueMode) {
+                        ForEach(DockValueMode.allCases) { Text($0.title).tag($0) }
+                    }.pickerStyle(.segmented).labelsHidden().settingsPickerSizing(width: 220)
+                }
+            } header: {
+                Text("Values")
+            } footer: {
+                Text(
+                    "Used shows consumption. Remaining shows the allowance left in the selected limit window. Choose each provider's window and account under Providers."
                 )
             }
         }.formStyle(.grouped).toggleStyle(.switch)

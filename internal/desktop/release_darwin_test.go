@@ -24,7 +24,7 @@ func TestUsageReleaseChannels(t *testing.T) {
 		wantErr bool
 	}{
 		{"released", 200, record, false},
-		{"source preview", 404, "", false},
+		{"package not published", 404, "", true},
 		{"unavailable", 503, "", true},
 		{"malformed", 200, "{", true},
 		{"oversized", 200, record + strings.Repeat(" ", 4096), true},

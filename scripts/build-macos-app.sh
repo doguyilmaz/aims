@@ -3,13 +3,25 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B "$repo/scripts/configure-macos-updates.py" --validate
-version=${AIMS_USAGE_VERSION:-0.3.0}
 cli_version=${AIMS_CLI_VERSION:-}
 build_number=${AIMS_USAGE_BUILD_NUMBER:-2}
 source_revision=${AIMS_USAGE_SOURCE_REVISION:-$("$repo/scripts/source-revision.sh" "$repo")}
 if [[ ! "$source_revision" =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "AIMS_USAGE_SOURCE_REVISION must contain only letters, digits, dots, hyphens or underscores" >&2
   exit 2
+fi
+if [[ -n "${AIMS_USAGE_CLI_BINARY:-}" ]]; then
+  bundled_version=$("$AIMS_USAGE_CLI_BINARY" --version)
+  case "$bundled_version" in
+    "aims dev") bundled_version=0.0.0-dev ;;
+    "aims "*) bundled_version=${bundled_version#aims }; bundled_version=${bundled_version#v} ;;
+    *) echo "Cannot determine the bundled aims version" >&2; exit 2 ;;
+  esac
+  if [[ -n "$cli_version" && "$cli_version" != "$bundled_version" ]]; then
+    echo "AIMS_CLI_VERSION differs from the bundled aims executable" >&2
+    exit 2
+  fi
+  cli_version="$bundled_version"
 fi
 if [[ -z "$cli_version" ]]; then
   tag=$(git -C "$repo" describe --tags --match 'v[0-9]*' --exclude '*-*' --exclude '*+*' --abbrev=0 2>/dev/null || true)
@@ -20,8 +32,9 @@ if [[ -z "$cli_version" ]]; then
   fi
 fi
 core='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
-if [[ ! "$version" =~ ^${core}$ ]]; then
-  echo "AIMS_USAGE_VERSION must be MAJOR.MINOR.PATCH" >&2
+version=${cli_version%%[-+]*}
+if [[ -n "${AIMS_USAGE_VERSION:-}" && "$AIMS_USAGE_VERSION" != "$version" ]]; then
+  echo "AIMS_USAGE_VERSION must match the bundled CLI product version ($version)" >&2
   exit 2
 fi
 if [[ ! "$cli_version" =~ ^${core}(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?(\+[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?$ ]]; then

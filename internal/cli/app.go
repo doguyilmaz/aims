@@ -106,7 +106,7 @@ func offerDesktopApp(cmd *cobra.Command) error {
 }
 
 func promptAppInstall(cmd *cobra.Command, install bool) error {
-	if err := ui.NewRail().Confirm("Install and open Aims Usage?", "Installs the published app when available. The source preview requires Swift 6.2.0 or newer.", &install); err != nil {
+	if err := ui.NewRail().Confirm("Install and open Aims Usage?", "Downloads the signed app into ~/Applications. No developer tools are required.", &install); err != nil {
 		return err
 	}
 	if install {

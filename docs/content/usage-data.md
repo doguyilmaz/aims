@@ -10,17 +10,17 @@ This is the technical reference. For setup and everyday controls, use the [macOS
 
 | Provider | Data source | Scheduled reset | Banked / other resets |
 | --- | --- | --- | --- |
-| Claude, each configured account | Existing profile OAuth usage API on Refresh; native status-line cache also retained | Reported window timestamps | Not exposed by this reader; shown as unavailable |
+| Claude, each configured account | Existing profile OAuth usage API on Refresh; native status-line cache also retained | Reported window timestamps, including model-scoped weekly limits such as Fable | Usable banked resets and their expiries, requested as the installed Claude Code; model limits are display-only and never drive failover |
 | Codex, each configured account | Native app-server `account/rateLimits/read` | Main and additional model/feature windows | `rateLimitResetCredits` count; available details/expiries retained when supplied |
 | Kiro | Native cached login and `GetUsageLimits` | Per-resource or root `nextDateReset`, seconds or milliseconds | No invented banked reset inventory; add-on credits are not resets |
-| Grok | Native ACP `_x.ai/billing` | Reported `currentPeriod.end` | Reset inventory unavailable |
-| Antigravity | Run `/usage` inside Antigravity | Shown by Antigravity | Unavailable to Aims |
+| Grok | `grok usage --json` | Reported `resetsAt` | Reset inventory unavailable |
+| Antigravity | Native `agy usage --json` (1.5.22 or newer) | Each model group's reported `reset_time`; an unused group reports none | Unavailable |
 | OpenCode | Native `/api/experimental/usage/limits` | Each Go meter and budget timestamp | Budget amounts and per-model limits remain distinct; no inferred banked resets |
 | Custom | User-defined reminder | Explicit date with timezone | A reminder only; never changes the provider or recorded usage |
 
-Google's [developer forum guidance](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283/2) directs third-party clients to ACP, which has no consumer quota method. Open Antigravity to check quota. Older background print-mode reads could open a Google sign-in page after an authentication or network failure. Aims keeps any existing Antigravity reminders and omits cached Antigravity quotas.
+`agy usage` reads the quota without starting a conversation. When Antigravity is signed out or offline it reports an error instead of opening a sign-in page; sign in by running `agy`. Older versions lack the command, and aims asks you to update instead of running them.
 
-Grok's ACP billing response can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. On Grok versions that do not expose this method, use the [Grok Usage dashboard](https://grok.com/dashboard/usage). If Kiro's access has expired, open the native CLI to renew it before refreshing.
+Grok's plan usage can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. Reading it starts Grok's background service when it is not running. On Grok versions without `grok usage`, use the [Grok Usage dashboard](https://grok.com/dashboard/usage). If Kiro's access has expired, open the native CLI to renew it before refreshing.
 
 `aims usage --refresh` and the app's automatic five-minute refresh do not send a model prompt. Claude reads the exact profile's existing OAuth access through aims and requests Anthropic's usage API with a bounded timeout and response size. It never follows redirects, renews a token, writes credentials or falls back to a paid probe. If access has expired or is rejected, use that account in Claude Code and retry Refresh; API/token overrides do not fall back to an unrelated subscription login. The menu app receives only the credential-free usage snapshot. Native status-line reports continue to update the cache independently.
 
@@ -36,7 +36,7 @@ OpenAI distinguishes [banked, automatic promotional and purchased resets](https:
 
 ## JSON and custom reminders
 
-The snapshot has `schemaVersion: 1`, `generatedAt`, ordered `providers`, and `customResets`. Rows retain their own `observedAt`, windows, optional banked-reset balance, and errors. `bankedResets: null` means unavailable; `{ "available": 0, "credits": null }` means a reported empty inventory without details. A detail list shorter than the reported inventory is labeled incomplete. `noExpiry: true` means the provider explicitly reported a non-expiring reset; an absent expiry alone stays unknown. `pctUnknown: true` means a numeric usage ratio is unavailable, including a zero-dollar budget. This is different from zero percent usage.
+The snapshot has `schemaVersion: 1`, `generatedAt`, ordered `providers`, and `customResets`. Rows retain their own `observedAt`, windows, optional banked-reset balance, and errors. `bankedResets: null` means unavailable; `{ "available": 0, "credits": null }` means a reported empty inventory without details. A detail list shorter than the reported inventory is labeled incomplete. `noExpiry: true` means the provider explicitly reported a non-expiring reset; an absent expiry alone stays unknown. `pctUnknown: true` means a numeric usage ratio is unavailable, including a zero-dollar budget. This is different from zero percent usage. A provider or row with an `error` also has an `errorKind`: `signIn` (sign in to the tool), `update` (update the tool), `unsupported` (this tool version or plan does not report usage here) or `failed` (anything else). Clients should treat an unknown or missing kind as `failed`.
 
 ```sh
 aims usage --refresh --json

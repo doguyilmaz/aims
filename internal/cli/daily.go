@@ -231,11 +231,7 @@ aims usage agy`,
 			}
 			var ms []meter.Status
 			if filter == "" || !core {
-				if filter == "agy" {
-					ms = meter.Cached()
-				} else {
-					ms = meter.Load()
-				}
+				ms = meter.Load()
 				if filter != "" {
 					ms = slices.DeleteFunc(ms, func(m meter.Status) bool { return m.ID != filter })
 				}

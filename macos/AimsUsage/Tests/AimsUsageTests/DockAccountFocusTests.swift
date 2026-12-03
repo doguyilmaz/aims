@@ -45,7 +45,10 @@ import UsageCore
     #expect(DockSummary(provider: provider, now: snapshot.generatedAt).value == "12%")
     let personal = DockSummary(provider: provider, now: snapshot.generatedAt, account: .account("personal"))
     #expect(personal.value == "71%" && personal.isCached && personal.currentPercent == nil)
-    for id in ["failed", "missing", "Work"] {
+    let failed = DockSummary(provider: provider, now: snapshot.generatedAt, account: .account("failed"))
+    #expect(failed.value == "99%" && failed.isCached && failed.currentPercent == nil)
+    #expect(failed.badge == .issue(.failed))
+    for id in ["missing", "Work"] {
         let unavailable = DockSummary(provider: provider, now: snapshot.generatedAt, account: .account(id))
         #expect(unavailable.value == "—" && unavailable.percent == nil)
     }

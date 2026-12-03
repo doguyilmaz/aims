@@ -6,5 +6,8 @@ public struct UsageProvider: Decodable, Identifiable, Sendable {
     public let installed: Bool
     public let rows: [UsageRow]
     public let error: String?
+    public let errorKind: String?
     public let attemptedAt: Date?
+
+    public var issue: UsageIssue? { UsageIssue(error: error, kind: errorKind) }
 }

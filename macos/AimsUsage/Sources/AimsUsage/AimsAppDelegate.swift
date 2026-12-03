@@ -6,6 +6,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     let overview = UsageOverviewController()
     let status = UsageStatusItemController()
     let dock = EdgeDockController()
+    let reminders = ResetReminderNotifier()
     private var refreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -22,9 +23,11 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         dock.start(
             model: model, openOverview: { [weak self] in self?.showOverview(from: .dock) },
             closeOverview: { [weak self] in self?.overview.close() })
+        reminders.start()
         model.presentationDidChange = { [weak self] in
             self?.dock.update()
             self?.overview.reposition()
+            self?.updateReminders()
         }
         model.dockVisibilityDidChange = { [weak self] visible in
             self?.dock.setVisible(visible)
@@ -45,6 +48,12 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         } else if model.fixtureURL != nil {
             showOverview(from: .dock)
         }
+    }
+
+    private func updateReminders() {
+        let titles = Dictionary(
+            model.displayProviders.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
+        reminders.update(model.snapshot, providerTitles: titles)
     }
 
     func toggleOverview(from source: UsageOverviewSource) {

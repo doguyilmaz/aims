@@ -7,6 +7,19 @@ final class UsageModel {
     let updater = AppUpdater()
     var snapshot: UsageSnapshot? { didSet { presentationDidChange?() } }
     var presentationDidChange: (@MainActor () -> Void)?
+    var providerOrder = UserDefaults.standard.stringArray(forKey: "providerOrder") ?? [] {
+        didSet {
+            UserDefaults.standard.set(providerOrder, forKey: "providerOrder")
+            presentationDidChange?()
+        }
+    }
+    var displayProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
+
+    func moveProviders(from source: IndexSet, to destination: Int) {
+        var ids = displayProviders.map(\.id)
+        ids.move(fromOffsets: source, toOffset: destination)
+        providerOrder = ids
+    }
     var dockVisibilityDidChange: (@MainActor (Bool) -> Void)?
     var dockConfigurationDidChange: (@MainActor () -> Void)?
     var dockPositionDidChange: (@MainActor () -> Void)?
@@ -237,17 +250,22 @@ final class UsageModel {
 
     func refresh(live: Bool = true) async { await readSnapshot(live: live, preserveRefreshError: false) }
 
-    private func readSnapshot(live: Bool, preserveRefreshError: Bool) async {
+    func refresh(provider: String) async {
+        await readSnapshot(live: true, provider: provider, preserveRefreshError: false)
+    }
+
+    private func readSnapshot(live: Bool, provider: String? = nil, preserveRefreshError: Bool) async {
         guard !isRefreshing, !shuttingDown else { return }
         isRefreshing = true
         defer {
             isRefreshing = false
             command = nil
-            if live { nextProviderRefresh = ContinuousClock.now.advanced(by: .seconds(300)) }
+            if live && provider == nil { nextProviderRefresh = ContinuousClock.now.advanced(by: .seconds(300)) }
         }
         do {
             let reading = try await loadSnapshot(
-                live: live, configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
+                live: live, provider: provider, configHome: configHome, additionalPaths: additionalPaths,
+                executablePath: executablePath)
             try Task.checkCancellation()
             snapshot = reading
             summaryDate = Date()
@@ -260,12 +278,19 @@ final class UsageModel {
         }
     }
 
-    private func loadSnapshot(live: Bool, configHome: String, additionalPaths: String, executablePath: String)
-        async throws -> UsageSnapshot
-    {
+    private func loadSnapshot(
+        live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String
+    ) async throws -> UsageSnapshot {
         if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
+        // `aims usage <provider> --json` reports only that provider, so the full snapshot is read afterwards from cache.
+        if let provider {
+            _ = try await runCommand(
+                ["usage", provider, "--refresh", "--json"], configHome: configHome, additionalPaths: additionalPaths,
+                executablePath: executablePath)
+            try Task.checkCancellation()
+        }
         let data = try await runCommand(
-            ["usage", "--json"] + (live ? ["--refresh"] : []), configHome: configHome,
+            ["usage", "--json"] + (live && provider == nil ? ["--refresh"] : []), configHome: configHome,
             additionalPaths: additionalPaths, executablePath: executablePath)
         return try UsageSnapshot.decode(data)
     }

@@ -26,6 +26,7 @@ type Provider struct {
 	Installed   bool      `json:"installed"`
 	Rows        []Row     `json:"rows"`
 	Error       string    `json:"error,omitempty"`
+	ErrorKind   string    `json:"errorKind,omitempty"`
 	AttemptedAt time.Time `json:"attemptedAt,omitzero"`
 }
 
@@ -39,6 +40,7 @@ type Row struct {
 	ObservedAt  time.Time          `json:"observedAt,omitzero"`
 	Source      string             `json:"source,omitempty"`
 	Error       string             `json:"error,omitempty"`
+	ErrorKind   string             `json:"errorKind,omitempty"`
 	AttemptedAt time.Time          `json:"attemptedAt,omitzero"`
 }
 
@@ -63,10 +65,11 @@ func Load(filter string) (Snapshot, error) {
 		p := Provider{ID: string(id), Name: a.Title(), Installed: profiles.Bin(a) != "", Rows: []Row{}}
 		if observationErr != nil {
 			p.Error = "Usage observation cache could not be read; usage-observations.json was left unchanged. Run aims doctor --check."
+			p.ErrorKind = meter.KindFailed
 		}
 		for _, n := range cfg.Tools[id].Order {
 			cached := state.Get(id, n)
-			r := Row{ID: n, Name: n, Windows: []tool.Window{}, Error: cached.UsageError, AttemptedAt: cached.UsageAttemptedAt}
+			r := Row{ID: n, Name: n, Windows: []tool.Window{}, Error: cached.UsageError, ErrorKind: profileErrorKind(cached.UsageError), AttemptedAt: cached.UsageAttemptedAt}
 			if cached.Account != nil {
 				r.Plan = cached.Account.Plan
 			}
@@ -77,7 +80,7 @@ func Load(filter string) (Snapshot, error) {
 				}
 				p.Rows = append(p.Rows, r)
 				for _, g := range u.Groups {
-					p.Rows = append(p.Rows, Row{ID: n + "/" + g.ID, Name: n + " · " + g.Name, Windows: g.Windows, ObservedAt: u.At, Source: u.Source, Error: cached.UsageError, AttemptedAt: cached.UsageAttemptedAt})
+					p.Rows = append(p.Rows, Row{ID: n + "/" + g.ID, Name: n + " · " + g.Name, Windows: g.Windows, ObservedAt: u.At, Source: u.Source, Error: cached.UsageError, ErrorKind: r.ErrorKind, AttemptedAt: cached.UsageAttemptedAt})
 				}
 			} else {
 				p.Rows = append(p.Rows, r)
@@ -92,8 +95,12 @@ func Load(filter string) (Snapshot, error) {
 	for _, spec := range []struct{ id, name string }{{"kiro", "Kiro"}, {"grok", "Grok"}, {"agy", "Antigravity"}, {"opencode", "OpenCode"}} {
 		m := meters[spec.id]
 		p := Provider{ID: spec.id, Name: spec.name, Installed: m.Installed, Rows: []Row{}, Error: m.Error, AttemptedAt: m.AttemptedAt}
-		if p.Error != "" && spec.id != "agy" && p.Error != meter.GrokUsageUnavailable {
-			p.Error = "Usage refresh failed; the previous reading is retained. Check the provider CLI."
+		if p.Error != "" {
+			kind, ok := meter.ErrorKind(p.Error)
+			if !ok {
+				kind, p.Error = meter.KindFailed, "Usage refresh failed; the previous reading is retained. Check the provider CLI."
+			}
+			p.ErrorKind = kind
 		}
 		for i, r := range m.Rows {
 			id := r.ID
@@ -121,4 +128,17 @@ func Load(filter string) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("unknown usage provider %q (claude, codex, kiro, grok, agy, opencode)", filter)
 	}
 	return s, nil
+}
+
+// profileErrorKind classifies a Claude Code or Codex account's usage error.
+func profileErrorKind(err string) string {
+	switch err {
+	case "":
+		return ""
+	case string(tool.ProbeLogin):
+		return meter.KindSignIn
+	case "unavailable":
+		return meter.KindUnsupported
+	}
+	return meter.KindFailed
 }

@@ -13,3 +13,15 @@ import Testing
     #expect(snapshot.displayProviders.map(\.id) == ["claude", "codex", "kiro", "grok", "agy", "future", "opencode"])
     #expect(snapshot.providers.map(\.id) == ids)
 }
+
+@Test func userOrderLeadsAndUnnamedProvidersKeepTheDefaultOrder() throws {
+    let ids = ["claude", "codex", "kiro", "grok", "agy", "opencode"]
+    let providers = ids.map { #"{"id":""# + $0 + #"","name":""# + $0 + #"","installed":true,"rows":[]}"# }
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            (#"{"schemaVersion":1,"generatedAt":"2026-11-12T00:00:00Z","providers":["#
+                + providers.joined(separator: ",") + "]}").utf8))
+    #expect(
+        snapshot.displayProviders(order: ["grok", "removed", "codex"]).map(\.id)
+            == ["grok", "codex", "claude", "kiro", "agy", "opencode"])
+}
