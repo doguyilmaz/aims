@@ -50,7 +50,7 @@ struct DockAccountChip: View {
             .foregroundStyle(.primary).lineLimit(1).fixedSize()
             .frame(width: mini ? 11 : 14, height: mini ? 11 : 14)
             .background(.background, in: Circle())
-            .overlay(Circle().stroke(tint, lineWidth: mini ? 1 : 1.5))
+            .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1 : 1.5))
     }
 }
 
@@ -81,7 +81,7 @@ struct EdgeDockRing: View {
             .overlay(alignment: .topTrailing) {
                 if let monogram = account.monogram(in: provider) {
                     DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                        .offset(x: 4, y: -2)
+                        .offset(x: 4)
                 }
             }
             Text(size == .mini && summary.blocked ? "!" : summary.value)
