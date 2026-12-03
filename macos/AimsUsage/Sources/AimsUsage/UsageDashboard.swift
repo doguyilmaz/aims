@@ -52,18 +52,18 @@ struct UsageDashboard: View {
         VStack(alignment: .leading, spacing: 14) {
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
-            if let snapshot = model.snapshot {
+            if model.snapshot != nil {
                 if model.displayStyle == .compact {
                     VStack(spacing: maximumBodyHeight < 850 ? 6 : 12) {
-                        ForEach(snapshot.displayProviders) { provider in
+                        ForEach(model.displayProviders) { provider in
                             CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
-                            if provider.id != snapshot.displayProviders.last?.id {
+                            if provider.id != model.displayProviders.last?.id {
                                 Divider().opacity(0.4)
                             }
                         }
                     }
                 } else {
-                    GaugeProviderList(snapshot: snapshot, refreshFailed: model.error != nil)
+                    GaugeProviderList(providers: model.displayProviders, refreshFailed: model.error != nil)
                 }
             } else if model.error != nil {
                 ContentUnavailableView(

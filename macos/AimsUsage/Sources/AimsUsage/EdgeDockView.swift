@@ -13,7 +13,8 @@ struct EdgeDockView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let providers = model.snapshot?.displayProviders {
+            if model.snapshot != nil {
+                let providers = model.displayProviders
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in

@@ -7,6 +7,19 @@ final class UsageModel {
     let updater = AppUpdater()
     var snapshot: UsageSnapshot? { didSet { presentationDidChange?() } }
     var presentationDidChange: (@MainActor () -> Void)?
+    var providerOrder = UserDefaults.standard.stringArray(forKey: "providerOrder") ?? [] {
+        didSet {
+            UserDefaults.standard.set(providerOrder, forKey: "providerOrder")
+            presentationDidChange?()
+        }
+    }
+    var displayProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
+
+    func moveProviders(from source: IndexSet, to destination: Int) {
+        var ids = displayProviders.map(\.id)
+        ids.move(fromOffsets: source, toOffset: destination)
+        providerOrder = ids
+    }
     var dockVisibilityDidChange: (@MainActor (Bool) -> Void)?
     var dockConfigurationDidChange: (@MainActor () -> Void)?
     var dockPositionDidChange: (@MainActor () -> Void)?

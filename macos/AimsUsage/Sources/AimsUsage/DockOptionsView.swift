@@ -35,7 +35,7 @@ struct DockOptionsView: View {
                     if let provider {
                         focusChoices(for: provider)
                     } else {
-                        ForEach(model.snapshot?.displayProviders ?? []) { provider in
+                        ForEach(model.displayProviders) { provider in
                             DisclosureGroup {
                                 if model.dockAccount(for: provider.id).canChoose(in: provider) {
                                     DockAccountSelector(model: model, provider: provider)

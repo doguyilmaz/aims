@@ -2,12 +2,12 @@ import SwiftUI
 import UsageCore
 
 struct GaugeProviderList: View {
-    let snapshot: UsageSnapshot
+    let providers: [UsageProvider]
     let refreshFailed: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(snapshot.displayProviders) { provider in
+            ForEach(providers) { provider in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         ProviderMark(id: provider.id, size: 15)

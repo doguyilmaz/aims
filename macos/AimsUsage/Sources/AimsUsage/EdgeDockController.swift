@@ -233,7 +233,7 @@ final class EdgeDockController: NSObject {
     private func positionPeek() {
         guard let peek, let dock, let model, let frame = currentDisplay?.visibleFrame,
             let id = model.dockProvider,
-            let index = model.snapshot?.displayProviders.firstIndex(where: { $0.id == id })
+            let index = model.displayProviders.firstIndex(where: { $0.id == id })
         else { return }
         peek.setFrame(
             EdgeDockLayout.peekFrame(
@@ -276,7 +276,7 @@ final class EdgeDockController: NSObject {
         guard let model, let dock, model.edgeDockEnabled,
             let frame = currentDisplay?.visibleFrame
         else { return }
-        let index = model.snapshot?.displayProviders.firstIndex { $0.id == providerID }
+        let index = model.displayProviders.firstIndex { $0.id == providerID }
         if providerID != nil && index == nil { return }
         let size = model.edgeDockSize
         let anchorY =
