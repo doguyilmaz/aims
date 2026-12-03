@@ -128,3 +128,17 @@ import Testing
         #expect(defaults.string(forKey: "additionalPaths") == directory.path)
     }
 }
+
+@MainActor @Test func providerRefreshAsksOnlyThatProviderThenReadsTheCachedSnapshot() async {
+    let fixture = UsageRefreshFixture()
+    var calls: [[String]] = []
+    let model = UsageModel(
+        configHomeOverride: "",
+        commandRunner: { arguments in
+            calls.append(arguments)
+            return fixture.reading()
+        })
+    await model.refresh(provider: "grok")
+    #expect(calls == [["usage", "grok", "--refresh", "--json"], ["usage", "--json"]])
+    #expect(model.snapshot != nil)
+}
