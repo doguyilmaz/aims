@@ -109,3 +109,53 @@ func TestSnapshotKeepsAllProvidersAccountsAndResetKindsTogether(t *testing.T) {
 		t.Fatalf("existing Antigravity reminder lost: %+v", snapshot.CustomResets)
 	}
 }
+
+func TestSnapshotClassifiesWhatEachFailedReadingNeeds(t *testing.T) {
+	testutil.Sandbox(t)
+	t.Setenv("PATH", t.TempDir())
+	if _, err := config.Update(func(c *config.Config) error {
+		c.Tools["claude"].Order = []string{"personal", "work", "team"}
+		for _, name := range c.Tools["claude"].Order {
+			c.Tools["claude"].Profiles[name] = &config.Profile{}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, usageErr := range map[string]string{"work": "login", "team": "upstream said no"} {
+		if err := config.UpdateState("claude", name, func(p *config.ProfileState) { p.UsageError = usageErr }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meters := map[string]meter.Reading{
+		"kiro": {Error: meter.KiroLoginExpired},
+		"grok": {Error: "grok: exit status 2: token=secret"},
+		"agy":  {Error: meter.AgyTooOld},
+	}
+	if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), meters, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, p := range snapshot.Providers {
+		kinds[p.ID] = p.ErrorKind
+		for _, r := range p.Rows {
+			kinds[p.ID+"/"+r.ID] = r.ErrorKind
+		}
+	}
+	want := map[string]string{
+		"claude/personal": "", "claude/work": meter.KindSignIn, "claude/team": meter.KindFailed,
+		"kiro": meter.KindSignIn, "grok": meter.KindFailed, "agy": meter.KindUpdate, "opencode": "",
+	}
+	for id, kind := range want {
+		if kinds[id] != kind {
+			t.Errorf("%s: errorKind %q, want %q", id, kinds[id], kind)
+		}
+	}
+	if grok := snapshot.Providers[3]; grok.ID != "grok" || grok.Error != "Usage refresh failed; the previous reading is retained. Check the provider CLI." {
+		t.Fatalf("raw provider error leaked: %+v", grok)
+	}
+}

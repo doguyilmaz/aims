@@ -151,10 +151,27 @@ func observedReading(r Reading) Reading {
 	return r
 }
 
-// UserFacing reports whether a meter error is a message written for the
-// user; other errors may carry raw CLI or network output.
-func UserFacing(msg string) bool {
-	return slices.Contains([]string{GrokUsageUnavailable, GrokSignedOut, GrokTeamManaged, AgySignedOut, AgyTooOld, KiroSignedOut, KiroLoginExpired}, msg)
+// What a usage display can ask of the user about a failed reading.
+const (
+	KindSignIn      = "signIn"
+	KindUpdate      = "update"
+	KindUnsupported = "unsupported"
+	KindFailed      = "failed"
+)
+
+// ErrorKind classifies a meter error written for the user. ok is false for
+// any other error, which may carry raw CLI or network output.
+func ErrorKind(msg string) (kind string, ok bool) {
+	kind, ok = map[string]string{
+		GrokSignedOut:        KindSignIn,
+		AgySignedOut:         KindSignIn,
+		KiroSignedOut:        KindSignIn,
+		KiroLoginExpired:     KindSignIn,
+		AgyTooOld:            KindUpdate,
+		GrokUsageUnavailable: KindUnsupported,
+		GrokTeamManaged:      KindUnsupported,
+	}[msg]
+	return kind, ok
 }
 
 // pct is the percent of limit used, to one decimal, as tool.Window holds it.
