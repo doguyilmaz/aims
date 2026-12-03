@@ -12,13 +12,13 @@ Your AI limits, without opening a terminal. One native app provides a menu-bar o
 
 ## Install Aims Usage
 
-On macOS 14.0.0 or newer, a CLI built from this revision downloads the packaged menu app. Swift and Xcode are only needed for the explicit developer build.
+On macOS 14.0.0 or newer, aims downloads the signed app published with its release. Swift and Xcode are only needed for the explicit developer build.
 
 ```sh
 aims app
 ```
 
-The first public package is pending. Until it ships, developers can use `aims app install --build` with Swift 6.2.0 or newer. On a fresh Mac, confirm the packaged installation to open the app once it is available. Later, the same command opens it directly. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. For the published v0.5.0 CLI, follow the [checkout build instructions](../installation#aims-usage-for-macos).
+On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
 
 Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in their own CLIs. For a custom `AIMS_HOME`, choose that existing folder in **Settings → CLI & paths**; files are not moved.
 
@@ -58,6 +58,6 @@ On macOS, `aims app` and the dashboard’s **m** key offer install/open controls
 
 For a direct app install, **More → Terminal command…** or **Settings → CLI & paths** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
 
-Sparkle is prepared for future signed releases. Development builds have no update feed. Once activated, it will update the app, Dock and bundled CLI together; standalone aims and provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
+Sparkle updates the app, Dock and bundled CLI together; development builds have no update feed. Standalone aims and provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
 
-[Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Release preparation](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
+[Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
