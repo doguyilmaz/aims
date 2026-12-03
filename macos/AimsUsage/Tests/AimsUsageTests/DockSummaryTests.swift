@@ -108,5 +108,57 @@ import UsageCore
             ]}
             """#.utf8))
     let notices = snapshot.providers.map { CompactProviderCard.notice($0, now: snapshot.generatedAt) }
-    #expect(notices == ["Grok is signed out. Run grok login to sign in.", nil, "Antigravity is signed out. Run agy to sign in.", "No reading yet"])
+    #expect(
+        notices == [
+            "Grok is signed out. Run grok login to sign in.", nil, "Antigravity is signed out. Run agy to sign in.",
+            "No reading yet",
+        ])
+}
+
+@Test @MainActor func dockBadgeNamesWhatTheFocusedReadingNeeds() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
+              {"id":"claude","name":"Claude","installed":true,"rows":[
+                {"id":"personal","name":"personal","observedAt":"2026-11-12T23:59:00Z","windows":[{"label":"7d","pct":41,"resetsAt":"2026-11-14T00:00:00Z"}]},
+                {"id":"work","name":"work","observedAt":"2026-11-12T23:00:00Z","error":"login","errorKind":"signIn","windows":[{"label":"7d","pct":80,"resetsAt":"2026-11-14T00:00:00Z"}]}]},
+              {"id":"agy","name":"Antigravity","installed":true,"error":"Update Antigravity","errorKind":"update","rows":[]},
+              {"id":"grok","name":"Grok","installed":true,"error":"Not here","errorKind":"unsupported","rows":[{"id":"credits","name":"credits","observedAt":"2026-11-12T23:59:00Z","windows":[{"label":"plan","pct":5,"resetsAt":"2026-11-20T00:00:00Z"}]}]},
+              {"id":"kiro","name":"Kiro","installed":true,"error":"boom","errorKind":"somethingNew","rows":[]},
+              {"id":"opencode","name":"OpenCode","installed":true,"rows":[{"id":"a","name":"A","observedAt":"2026-11-12T00:00:00Z","windows":[{"label":"7d","pct":9,"resetsAt":"2026-11-20T00:00:00Z"}]}]}
+            ]}
+            """#.utf8))
+    let now = snapshot.generatedAt
+    let claude = snapshot.providers[0]
+    let all = DockSummary(provider: claude, now: now)
+    #expect(all.badge == .issue(.signIn))
+    #expect(all.value == "41%")
+    let personal = DockSummary(provider: claude, now: now, account: .account("personal"))
+    #expect(personal.badge == nil)
+    let work = DockSummary(provider: claude, now: now, account: .account("work"))
+    #expect(work.badge == .issue(.signIn))
+    #expect(work.value == "80%")
+    #expect(work.isCached)
+    #expect(work.explanation.hasPrefix("Work needs to sign in again · "))
+    #expect(DockSummary(provider: snapshot.providers[1], now: now).badge == .issue(.update))
+    #expect(DockSummary(provider: snapshot.providers[2], now: now).badge == .cached)
+    #expect(DockSummary(provider: snapshot.providers[3], now: now).badge == .issue(.failed))
+    #expect(DockSummary(provider: snapshot.providers[4], now: now).badge == .cached)
+    #expect(DockSummary(provider: claude, now: now, globalError: "CLI failed").badge == .issue(.failed))
+}
+
+@Test @MainActor func accountMonogramShowsOnlyForAFocusedAccountAndStaysDistinct() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
+              {"id":"claude","name":"Claude","installed":true,"rows":[{"id":"personal","name":"personal"},{"id":"work","name":"work"},{"id":"work2","name":"workshop"}]}
+            ]}
+            """#.utf8))
+    let claude = snapshot.providers[0]
+    #expect(DockAccountFocus.all.monogram(in: claude) == nil)
+    #expect(DockAccountFocus.account("missing").monogram(in: claude) == nil)
+    #expect(DockAccountFocus.account("personal").monogram(in: claude) == "P")
+    #expect(DockAccountFocus.account("work").monogram(in: claude) == "Wo")
 }

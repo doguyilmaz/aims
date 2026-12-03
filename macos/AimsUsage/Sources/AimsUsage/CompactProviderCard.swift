@@ -39,7 +39,11 @@ struct CompactProviderCard: View {
                                 UsageReadingDetails(provider: provider, row: row)
                             }
                             HStack(spacing: 4) {
-                                if refreshFailed || row.isStale(at: context.date) || row.error != nil
+                                if let issue = [row.issue, provider.issue].compactMap({ $0 }).max(), issue >= .update {
+                                    Text(issue.label).fontWeight(.medium)
+                                        .foregroundStyle(issue == .signIn ? Color.red : .blue)
+                                        .help(row.error ?? provider.error ?? issue.label)
+                                } else if refreshFailed || row.isStale(at: context.date) || row.error != nil
                                     || provider.error != nil
                                 {
                                     Text("Cached")
@@ -86,7 +90,9 @@ struct CompactProviderCard: View {
         let hasReading = provider.rows.contains { $0.windows?.contains { $0.periodPercent(at: now) != nil } ?? false }
         if let error = provider.error, !error.isEmpty, !hasReading { return error }
         guard provider.rows.isEmpty else { return nil }
-        if provider.id == "claude" || provider.id == "codex" { return "No accounts · select your data folder in Settings" }
+        if provider.id == "claude" || provider.id == "codex" {
+            return "No accounts · select your data folder in Settings"
+        }
         return provider.installed ? "No reading yet" : "CLI unavailable"
     }
 }

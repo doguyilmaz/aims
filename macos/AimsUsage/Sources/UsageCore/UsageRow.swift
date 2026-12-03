@@ -10,7 +10,10 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     public let observedAt: Date?
     public let source: String?
     public let error: String?
+    public let errorKind: String?
     public let attemptedAt: Date?
+
+    public var issue: UsageIssue? { UsageIssue(error: error, kind: errorKind) }
 
     public func isStale(at now: Date) -> Bool {
         guard let observedAt else { return true }

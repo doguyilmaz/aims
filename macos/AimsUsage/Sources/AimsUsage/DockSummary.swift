@@ -15,6 +15,7 @@ struct DockSummary {
     private let account: DockAccountFocus
     private let accountTitle: String
     private let failure: String?
+    let issue: UsageIssue?
 
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
@@ -24,7 +25,12 @@ struct DockSummary {
         self.valueMode = valueMode
         self.account = account
         accountTitle = account.title(in: provider)
-        failure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
+        let providerFailure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
+        let worstRow = provider.rows.filter { account.includes($0) && $0.issue != nil }
+            .max { $0.issue! < $1.issue! }
+        let rowIssue = worstRow?.issue
+        issue = globalError != nil ? .failed : [provider.issue, rowIssue].compactMap { $0 }.max()
+        failure = providerFailure ?? worstRow.map(Self.failure)
         if let globalError {
             reading = .unavailable(globalError)
             return
@@ -34,13 +40,15 @@ struct DockSummary {
             return
         }
         let readings = provider.rows.filter { row in
-            account.includes(row) && row.error == nil
+            account.includes(row)
                 && (row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true)
         }.flatMap { row in
             (row.windows ?? []).filter { focus.includes($0) && !$0.needsRefresh(at: now) }
                 .map { (row: row, window: $0) }
         }
-        let current = failure != nil ? [] : readings.filter { !$0.row.isStale(at: now) }.map(\.window)
+        let current =
+            providerFailure != nil
+            ? [] : readings.filter { !$0.row.isStale(at: now) && $0.row.error == nil }.map(\.window)
         let currentPercent = current.compactMap(\.validPercent).max()
         if current.contains(where: { $0.limited == true }) {
             reading = .blocked(currentPercent)
@@ -61,12 +69,28 @@ struct DockSummary {
         }
     }
 
+    private static func failure(_ row: UsageRow) -> String {
+        let name = ProviderStyle.accountName(row)
+        return switch row.issue {
+        case .signIn: "\(name) needs to sign in again"
+        case .update: "\(name) needs a CLI update"
+        case .unsupported: "\(name) does not report usage"
+        case .failed, nil: "\(name): \(row.error ?? "refresh failed")"
+        }
+    }
+
     var percent: Double? {
         switch reading {
         case .current(let percent), .cached(let percent, _): percent
         case .blocked(let percent): percent
         case .unavailable: nil
         }
+    }
+
+    /// Not-reported usage is only worth a badge when there is no value to show.
+    var badge: DockBadge? {
+        if let issue, issue != .unsupported || percent == nil { return .issue(issue) }
+        return isCached ? .cached : nil
     }
 
     var currentPercent: Double? { isCached ? nil : percent }

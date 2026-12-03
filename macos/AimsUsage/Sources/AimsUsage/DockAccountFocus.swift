@@ -42,6 +42,17 @@ enum DockAccountFocus: Hashable, Identifiable {
         }
     }
 
+    /// The focused account's initial, or two letters when another account shares it.
+    func monogram(in provider: UsageProvider) -> String? {
+        guard case .account(let id) = self, let row = provider.rows.first(where: { $0.id == id }) else { return nil }
+        let name = ProviderStyle.accountName(row)
+        guard let initial = name.first else { return nil }
+        let shared = provider.rows.contains {
+            $0.id != id && ProviderStyle.accountName($0).first?.lowercased() == initial.lowercased()
+        }
+        return String(name.prefix(shared ? 2 : 1)).capitalized
+    }
+
     static func options(for provider: UsageProvider, including selected: Self) -> [Self] {
         var seen = Set<String>()
         var choices: [Self] = [.all]
