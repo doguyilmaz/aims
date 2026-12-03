@@ -16,11 +16,28 @@ struct DockSummary {
     private let accountTitle: String
     private let failure: String?
     let issue: UsageIssue?
+    /// The nearest reset to act on within a week, for the focused account.
+    let deadline: ResetDeadline?
+    let deadlineNote: String?
 
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
-        focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all
+        focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
+        deadlines: [ResetDeadline] = []
     ) {
+        deadline = deadlines.first { deadline in
+            guard deadline.providerID == provider.id, deadline.date > now,
+                deadline.date <= now.addingTimeInterval(7 * 86_400)
+            else { return false }
+            if case .account(let id) = account { return deadline.rowID == id }
+            return true
+        }
+        deadlineNote = deadline.map { deadline in
+            let left = ResetReminderNotifier.timeLeft(until: deadline.date, from: now)
+            return deadline.banked
+                ? "\(deadline.title) (\(deadline.rowID)) expires \(left)"
+                : "\(deadline.title) (\(deadline.rowID)) \(left)"
+        }
         self.focus = focus
         self.valueMode = valueMode
         self.account = account

@@ -15,6 +15,7 @@ struct EdgeDockView: View {
         VStack(spacing: 8) {
             if model.snapshot != nil {
                 let providers = model.displayProviders
+                let deadlines = model.snapshot?.resetDeadlines ?? []
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in
@@ -23,18 +24,21 @@ struct EdgeDockView: View {
                                 let summary = DockSummary(
                                     provider: provider, now: context.date, globalError: model.error,
                                     focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,
-                                    account: account)
+                                    account: account, deadlines: deadlines)
                                 Button {
                                     selectProvider(provider.id)
                                 } label: {
-                                    EdgeDockRing(provider: provider, summary: summary, account: account, size: size)
-                                        .frame(width: size.width - 10, height: size.rowStride - 4)
-                                        .background(
-                                            ProviderStyle.tint(provider.id).opacity(
-                                                model.dockProvider == provider.id ? 0.13 : 0),
-                                            in: RoundedRectangle(cornerRadius: 13)
-                                        )
-                                        .contentShape(RoundedRectangle(cornerRadius: 13))
+                                    EdgeDockRing(
+                                        provider: provider, summary: summary, account: account, size: size,
+                                        now: context.date
+                                    )
+                                    .frame(width: size.width - 10, height: size.rowStride - 4)
+                                    .background(
+                                        ProviderStyle.tint(provider.id).opacity(
+                                            model.dockProvider == provider.id ? 0.13 : 0),
+                                        in: RoundedRectangle(cornerRadius: 13)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: 13))
                                 }
                                 .buttonStyle(.plain)
                                 .onContinuousHover { phase in
@@ -46,10 +50,10 @@ struct EdgeDockView: View {
                                 }
                                 .accessibilityAction(named: Text("Dock options")) { showOptions(provider.id, nil) }
                                 .accessibilityLabel(
-                                    "\(ProviderStyle.title(provider))\(account == .all ? "" : " " + account.title(in: provider)) usage, \(summary.value), \(summary.explanation)"
+                                    "\(ProviderStyle.title(provider))\(account == .all ? "" : " " + account.title(in: provider)) usage, \(summary.value), \(summary.explanation)\(summary.deadlineNote.map { ", " + $0 } ?? "")"
                                 )
                                 .help(
-                                    "\(ProviderStyle.title(provider)) · \(summary.value) \(model.edgeDockValueMode.title.lowercased()) · \(summary.explanation) · right-click to customize"
+                                    "\(ProviderStyle.title(provider)) · \(summary.value) \(model.edgeDockValueMode.title.lowercased()) · \(summary.explanation)\(summary.deadlineNote.map { " · " + $0 } ?? "") · right-click to customize"
                                 )
                             }
                         }

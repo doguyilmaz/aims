@@ -162,3 +162,23 @@ import UsageCore
     #expect(DockAccountFocus.account("personal").monogram(in: claude) == "P")
     #expect(DockAccountFocus.account("work").monogram(in: claude) == "W")
 }
+
+@Test @MainActor func dockFlagsOnlyResetsDueWithinAWeekForTheFocusedAccount() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-12-03T00:00:00Z","providers":[
+              {"id":"claude","name":"Claude","installed":true,"rows":[
+                {"id":"personal","name":"personal","bankedResets":{"available":1,"credits":[{"id":"p","kind":"full","status":"available","expiresAt":"2027-03-01T00:00:00Z"}]}},
+                {"id":"work","name":"work","bankedResets":{"available":1,"credits":[{"id":"w","kind":"full","status":"available","expiresAt":"2026-12-05T00:00:00Z"}]}}]}]}
+            """#.utf8))
+    let claude = snapshot.providers[0]
+    let deadlines = snapshot.resetDeadlines
+    let now = snapshot.generatedAt
+    #expect(DockSummary(provider: claude, now: now, deadlines: deadlines).deadline?.rowID == "work")
+    #expect(
+        DockSummary(provider: claude, now: now, account: .account("work"), deadlines: deadlines).deadlineNote
+            == "Banked reset (work) expires in 2 days")
+    #expect(
+        DockSummary(provider: claude, now: now, account: .account("personal"), deadlines: deadlines).deadline == nil)
+}
