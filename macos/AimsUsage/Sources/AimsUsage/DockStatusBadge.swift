@@ -47,10 +47,10 @@ struct DockAccountChip: View {
     var body: some View {
         Text(monogram)
             .font(.system(size: mini ? 7 : 9, weight: .bold)).monospaced()
-            .foregroundStyle(.white).lineLimit(1).fixedSize()
-            .padding(.horizontal, mini ? 2 : 3).frame(minWidth: mini ? 11 : 14, minHeight: mini ? 11 : 14)
-            .background(tint, in: Capsule())
-            .overlay(Capsule().stroke(.background, lineWidth: 1))
+            .foregroundStyle(.primary).lineLimit(1).fixedSize()
+            .frame(width: mini ? 11 : 14, height: mini ? 11 : 14)
+            .background(.background, in: Circle())
+            .overlay(Circle().stroke(tint, lineWidth: mini ? 1 : 1.5))
     }
 }
 

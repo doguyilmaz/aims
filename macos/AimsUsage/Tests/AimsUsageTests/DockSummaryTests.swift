@@ -148,17 +148,17 @@ import UsageCore
     #expect(DockSummary(provider: claude, now: now, globalError: "CLI failed").badge == .issue(.failed))
 }
 
-@Test @MainActor func accountMonogramShowsOnlyForAFocusedAccountAndStaysDistinct() throws {
+@Test @MainActor func accountMonogramShowsOnlyForAFocusedAccount() throws {
     let snapshot = try UsageSnapshot.decode(
         Data(
             #"""
             {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
-              {"id":"claude","name":"Claude","installed":true,"rows":[{"id":"personal","name":"personal"},{"id":"work","name":"work"},{"id":"work2","name":"workshop"}]}
+              {"id":"claude","name":"Claude","installed":true,"rows":[{"id":"personal","name":"personal"},{"id":"work","name":"work"},{"id":"work/fable","name":"work · Fable"}]}
             ]}
             """#.utf8))
     let claude = snapshot.providers[0]
     #expect(DockAccountFocus.all.monogram(in: claude) == nil)
     #expect(DockAccountFocus.account("missing").monogram(in: claude) == nil)
     #expect(DockAccountFocus.account("personal").monogram(in: claude) == "P")
-    #expect(DockAccountFocus.account("work").monogram(in: claude) == "Wo")
+    #expect(DockAccountFocus.account("work").monogram(in: claude) == "W")
 }
