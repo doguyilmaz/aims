@@ -1,10 +1,12 @@
 package meter
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,9 +111,20 @@ func parseAgy(raw []byte) Reading {
 			}
 			row.Windows = append(row.Windows, w)
 		}
+		slices.SortStableFunc(row.Windows, func(a, b tool.Window) int {
+			return cmp.Compare(agyWindowRank(a.Label), agyWindowRank(b.Label))
+		})
 		r.Rows = append(r.Rows, row)
 	}
 	return r
+}
+
+// agy lists the weekly bucket first; rows show the shortest window first.
+func agyWindowRank(label string) int {
+	if i := slices.Index([]string{"5h", "1d", "7d", "month"}, label); i >= 0 {
+		return i
+	}
+	return 4
 }
 
 func firstLine(b []byte) string {

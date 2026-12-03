@@ -17,7 +17,7 @@ func TestParseAgy(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	g := r.Rows[0].Windows
-	if g[0].Label != "7d" || g[0].Percent != 11.5 || g[1].Label != "5h" || g[1].Percent != 36.8 || !g[1].ResetsAt.Equal(time.Date(2026, 12, 3, 2, 38, 41, 0, time.UTC)) {
+	if g[1].Label != "7d" || g[1].Percent != 11.5 || g[0].Label != "5h" || g[0].Percent != 36.8 || !g[0].ResetsAt.Equal(time.Date(2026, 12, 3, 2, 38, 41, 0, time.UTC)) {
 		t.Errorf("gemini %+v", g)
 	}
 	if w := r.Rows[1].Windows; len(w) != 1 || w[0].Percent != 0 || !w[0].ResetsAt.IsZero() {
