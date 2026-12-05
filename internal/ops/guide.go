@@ -136,9 +136,12 @@ func (t ToolStatus) Plan(auto bool) string {
 	}
 	var others []string
 	for _, p := range t.Profiles {
-		if p.Name != t.Active {
+		if p.Name != t.Active && !p.Held {
 			others = append(others, p.Name)
 		}
+	}
+	if len(others) == 0 {
+		return "new sessions: " + t.Active + " (auto, others on hold)"
 	}
 	return "new sessions: " + t.Active + " (auto → " + profiles.Names(others, ", ") + ")"
 }

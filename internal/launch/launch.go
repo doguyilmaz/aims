@@ -354,7 +354,7 @@ func hints(o Options, skipped []profiles.Evaluation) {
 func explain(o Options, cfg *config.Config, preferred, name string, mode profiles.Mode) {
 	var others []string
 	for _, n := range cfg.Tools[o.Tool.ID()].Order {
-		if n != name && n != preferred {
+		if p := cfg.Tools[o.Tool.ID()].Profiles[n]; n != name && n != preferred && (p == nil || !p.Held) {
 			others = append(others, n)
 		}
 	}

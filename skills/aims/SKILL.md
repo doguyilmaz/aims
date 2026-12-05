@@ -53,6 +53,7 @@ Otherwise use the CLI:
 | Move this session's conversation now | `aims move work` (only in a session aims moves) |
 | Undo a wrong mark | `aims clear claude [profile]` |
 | Move earlier or later at a limit | `aims failover threshold --5h 90 --7d 98` (every account) or `aims failover threshold claude work --5h 80` |
+| Keep an account out of rotation | `aims hold claude work` (`--off` puts it back; `aims claude@work` still starts it) |
 | Run something as a given account | `aims claude@work -p "prompt"`, `aims codex@personal exec "prompt"` |
 | Log an account in again | tell the user: `aims login claude work` |
 | Pin only this terminal | `eval "$(aims env work)"`; undo with `eval "$(aims env --reset)"` |
