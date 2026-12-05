@@ -9,7 +9,7 @@ Choose the interface you need:
 | Interface | Availability |
 | --- | --- |
 | **aims CLI** | Released for macOS, Linux and Windows; installation methods below |
-| **Aims Usage for macOS** | [Source preview](#aims-usage-for-macos) with menu bar, optional Edge Dock and pinned overview |
+| **Aims Usage for macOS** | [Signed app](#aims-usage-for-macos) with menu bar, optional Edge Dock and pinned overview |
 
 The CLI is one static binary with no runtime to install. It needs Claude Code, Codex, or both; provider CLIs are installed separately.
 
@@ -78,7 +78,7 @@ Release archives for every platform, with `checksums.txt`, are on the [releases 
 
 The menu bar, Edge Dock and overview ship together in **Aims Usage.app**. The app includes an aims executable and reads your existing aims configuration and native provider logins. Standalone CLI/package-manager updates remain separate.
 
-With a CLI built from this revision, run this from any project on macOS 14.0.0 or newer.
+On macOS 14.0.0 or newer, run this from any project.
 
 ```sh
 aims app
@@ -86,11 +86,11 @@ aims app
 
 The command opens an installed copy. On a fresh Mac it offers to install and open the app. Use `aims app install` for installation alone, or `aims app status --json` to check the installed path.
 
-The first packaged release is pending. The default installer downloads the signed ZIP when its install record is available and checks its checksum, app signature and macOS Gatekeeper assessment. It reports an unavailable package if the record is missing. Users installing the packaged app need neither Swift nor Homebrew.
+The installer downloads the signed DMG published with your CLI's release and checks its checksum, app signature and macOS Gatekeeper assessment. It needs neither Swift nor Homebrew. `brew install --cask doguyilmaz/tap/aims-usage` installs the same app.
 
 Developers can explicitly compile with `aims app install --build` using Swift 6.2.0 or newer. Use `aims app install --from '/path/to/Aims Usage.app'` for an existing bundle. Each method installs to `~/Applications`.
 
-The published v0.5.0 CLI predates the bundled-source installer. With that version, build from the Aims repository using `scripts/build-macos-app.sh` and pass the resulting app's absolute path to `--from`. The separate `aims-usage` cask and public signed app archive await their first release.
+aims v0.7.0 and older cannot download the app; upgrade aims first.
 
 ## Check it works
 
