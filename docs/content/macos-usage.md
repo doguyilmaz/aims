@@ -47,11 +47,13 @@ If the selected display is disconnected, the Dock moves to the primary display a
 
 <figure class="usage-detail-preview"><img src="/images/aims-usage-hover.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
 
-- **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only. Automatic refresh runs every five minutes.
+- **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
 - **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, or an older cached reading. A letter marks the account it shows.
-- **Reset passed** means the period ended. Refresh for the new reading; the app does not assume zero.
+- **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock shows a countdown.
+
+The app rereads the local cache every minute and asks providers on a schedule that follows your use: every 2.5 minutes while an account in use is within 15 points of the limit, every 5 minutes otherwise, and every 20 minutes after half an hour without use. Failed refreshes back off up to 20 minutes; Refresh always runs at once. A reading older than 45 minutes is dimmed and marked “Stale” with its age, and a failed read keeps the last good value marked “Couldn't read” with its age. Neither, nor a passed reset, turns a bar red, shows Blocked or counts toward the menu-bar percentage.
 
 If Claude access expires, use that account in Claude Code, then Refresh. [Provider sources, privacy and cache behavior →](../usage-data)
 
