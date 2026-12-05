@@ -166,7 +166,7 @@ aims failover threshold claude work --reset          # work follows the global o
 aims failover threshold --reset                      # back to 95% for every window
 ```
 
-Thresholds are percentages from 1 to 100. The same values decide when a session moves on, the status line's red and `→`, the colours in `aims status`, `aims usage` and the dashboard, and `thresholds` in `aims status --json`: `{"5h": 95, "7d": 98}` for each account. Other tools' windows in `aims usage` use the global ones.
+Thresholds are percentages from 1 to 100. The same values decide when a session moves on, the status line's red and `→`, the colours in `aims status`, `aims usage` and the dashboard, and `thresholds` in `aims status --json`: `{"5h": 95, "7d": 98}` for each account, with `ownThresholds` for an account that sets its own (`0` follows the global value). `aims failover threshold --json` prints the global ones. Other tools' windows in `aims usage` use the global ones.
 
 ## Keeping logins alive
 

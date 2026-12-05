@@ -1,0 +1,34 @@
+# Setup: personal (existing login) and work, both logged in.
+exec claude auth login --email me@gmail.com
+exec aims init --yes --tools claude --integrations none
+exec aims login claude work
+
+# --json prints the global thresholds and changes nothing.
+exec aims failover threshold --json
+stdout '^\{\s*"5h": 95,\s*"7d": 95\s*\}$'
+! grep 'weeklyThreshold' $HOME/.aims/config.json
+
+exec aims failover threshold --7d 98
+exec aims failover threshold claude work --5h 80
+exec aims failover threshold --json
+stdout '"5h": 95'
+stdout '"7d": 98'
+! stdout '80'
+
+# It does not take an account or flags.
+! exec aims failover threshold claude work --json
+stderr 'only prints the thresholds of every account'
+! exec aims failover threshold --json --5h 90
+stderr 'only prints the thresholds of every account'
+! exec aims failover threshold --json --reset
+stderr 'only prints the thresholds of every account'
+exec aims failover threshold --json
+stdout '"5h": 95'
+
+# aims status --json reports an account's own thresholds; 0 follows the global one.
+exec aims status claude --json
+stdout '"name": "work"(?s:.*)"ownThresholds": \{\s*"5h": 80,\s*"7d": 0\s*\}'
+stdout -count=1 'ownThresholds'
+exec aims failover threshold claude work --reset
+exec aims status claude --json
+! stdout 'ownThresholds'

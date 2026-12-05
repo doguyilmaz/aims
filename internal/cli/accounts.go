@@ -410,7 +410,7 @@ aims failover codex --to work --minutes 90`,
 
 func newFailoverThresholdCmd() *cobra.Command {
 	var short, weekly float64
-	var reset bool
+	var reset, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "threshold [tool profile]",
 		Short: "Set how full a usage window gets before aims switches accounts",
@@ -439,6 +439,16 @@ aims failover threshold claude work --reset`,
 				name = args[1]
 			}
 			set5, set7 := cmd.Flags().Changed("5h"), cmd.Flags().Changed("7d")
+			if asJSON {
+				if a != nil || set5 || set7 || reset {
+					return errors.New("--json only prints the thresholds of every account")
+				}
+				cfg, err := config.Load()
+				if err != nil {
+					return err
+				}
+				return writeJSON(cmd, cfg.Thresholds("", ""))
+			}
 			if reset && (set5 || set7) {
 				return errors.New("--reset cannot be combined with --5h or --7d")
 			}
@@ -510,6 +520,7 @@ aims failover threshold claude work --reset`,
 	cmd.Flags().Float64Var(&short, "5h", 0, "percent (1-100) for the five-hour window and every other but the weekly one")
 	cmd.Flags().Float64Var(&weekly, "7d", 0, "percent (1-100) for the weekly window")
 	cmd.Flags().BoolVar(&reset, "reset", false, "drop the account's own thresholds, or restore the global default of 95%")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the thresholds of every account as JSON")
 	return cmd
 }
 

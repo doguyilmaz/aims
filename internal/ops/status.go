@@ -55,6 +55,8 @@ type ProfileStatus struct {
 	// Thresholds are the usage percentages at which aims treats the
 	// profile's windows as limited.
 	Thresholds config.Thresholds `json:"thresholds"`
+	// OwnThresholds are the profile's own; a 0 window follows the global one.
+	OwnThresholds config.Thresholds `json:"ownThresholds,omitzero"`
 	// Held: the user took the profile out of automatic choices (aims hold).
 	Held bool `json:"held"`
 }
@@ -177,6 +179,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 			Email: ev.Account.Email, Plan: ev.Account.Plan, Method: ev.Account.Method,
 			LoggedIn: ev.Account.LoggedIn, Stale: ev.Account.Stale, Usable: ev.Usable, Reasons: ev.Reasons,
 			ReadyAt: ev.ReadyAt, LastUsed: ps.LastUsedAt, Thresholds: cfg.Thresholds(id, ev.Name), Held: ev.Held,
+			OwnThresholds: config.Thresholds{Short: p.Threshold, Weekly: p.WeeklyThreshold},
 		}
 		if ps.Account != nil {
 			if row.Email == "" {
