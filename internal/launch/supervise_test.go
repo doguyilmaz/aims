@@ -197,15 +197,26 @@ func TestOnWait(t *testing.T) {
 	}
 }
 
+// waitQuickly shortens a waiting session's polls and rechecks. The fake stays
+// open until the conversation moves, then ends soon after on its new account.
+func waitQuickly(t *testing.T) (moved func(msg string)) {
+	poll, again, probe := pollEvery, recheck, waitProbe
+	pollEvery, recheck, waitProbe = 10*time.Millisecond, 50*time.Millisecond, time.Hour
+	t.Cleanup(func() { pollEvery, recheck, waitProbe = poll, again, probe })
+	t.Setenv("FAKE_LINGER", "5s")
+	return func(msg string) {
+		if strings.Contains(msg, "; continuing this conversation on ") {
+			os.Setenv("FAKE_LINGER", "300ms")
+		}
+	}
+}
+
 // When every account looks limited, a free live check right away finds the
 // one whose mark is stale, and the conversation goes on there.
 func TestWaitGoesOnSooner(t *testing.T) {
 	o := setup(t)
 	testutil.Fakes(t)
-	oldRecheck, oldProbe := recheck, waitProbe
-	recheck, waitProbe = 50*time.Millisecond, time.Hour
-	t.Cleanup(func() { recheck, waitProbe = oldRecheck, oldProbe })
-	t.Setenv("FAKE_LINGER", "5s")
+	moved := waitQuickly(t)
 	limit(t, "b", 3*time.Hour)
 	limit(t, "c", time.Hour)
 	cfg, _ := config.Load()
@@ -215,7 +226,7 @@ func TestWaitGoesOnSooner(t *testing.T) {
 	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
 	var said []string
 	o.Dir = t.TempDir()
-	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	o.Notify = func(_ Level, msg string) { said = append(said, msg); moved(msg) }
 	res, err := supervise(t.Context(), o, o.Tool.(tool.Supervisor), profiles.Bin(o.Tool), "a")
 	if err != nil || res.Profile != "b" {
 		t.Fatalf("ended on %q (%v): %q", res.Profile, err, said)
@@ -230,10 +241,7 @@ func TestWaitGoesOnSooner(t *testing.T) {
 func TestWaitAfterClear(t *testing.T) {
 	o := setup(t)
 	testutil.Fakes(t)
-	oldRecheck, oldProbe := recheck, waitProbe
-	recheck, waitProbe = 50*time.Millisecond, time.Hour
-	t.Cleanup(func() { recheck, waitProbe = oldRecheck, oldProbe })
-	t.Setenv("FAKE_LINGER", "5s")
+	moved := waitQuickly(t)
 	cfg, _ := config.Load()
 	for _, n := range []string{"a", "b", "c"} {
 		profiles.Sync(cfg, o.Tool, n, false)
@@ -246,6 +254,7 @@ func TestWaitAfterClear(t *testing.T) {
 	o.Dir = t.TempDir()
 	o.Notify = func(_ Level, msg string) {
 		said = append(said, msg)
+		moved(msg)
 		if strings.Contains(msg, "every account is limited") {
 			// What a live check elsewhere (aims status --live) records.
 			_ = os.Remove(filepath.Join(cfg.Dir("codex", "c"), "LIMITED"))
