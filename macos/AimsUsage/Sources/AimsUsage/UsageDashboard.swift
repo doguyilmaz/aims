@@ -52,7 +52,9 @@ struct UsageDashboard: View {
         VStack(alignment: .leading, spacing: 14) {
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
-            if model.snapshot != nil {
+            if model.allProvidersHidden {
+                AllProvidersHiddenView(model: model)
+            } else if model.snapshot != nil {
                 if model.displayStyle == .compact {
                     VStack(spacing: maximumBodyHeight < 850 ? 6 : 12) {
                         ForEach(model.displayProviders) { provider in

@@ -52,7 +52,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateReminders() {
         let titles = Dictionary(
-            model.displayProviders.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
+            model.orderedProviders.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
         reminders.update(model.snapshot, providerTitles: titles)
     }
 

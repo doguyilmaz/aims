@@ -68,6 +68,13 @@ struct DockOptionsView: View {
                         close()
                         openOverview()
                     }
+                    if let provider {
+                        DockOptionButton(title: "Hide \(ProviderStyle.title(provider))") {
+                            close()
+                            model.setProvider(provider.id, hidden: true)
+                        }
+                        .help("Show it again in Settings → Providers")
+                    }
                     DockOptionButton(title: "Hide Edge Dock") {
                         close()
                         model.edgeDockEnabled = false

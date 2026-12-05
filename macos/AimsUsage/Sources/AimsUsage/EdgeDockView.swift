@@ -13,7 +13,9 @@ struct EdgeDockView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if model.snapshot != nil {
+            if model.allProvidersHidden {
+                AllProvidersHiddenView(model: model, compact: true)
+            } else if model.snapshot != nil {
                 let providers = model.displayProviders
                 let deadlines = model.snapshot?.resetDeadlines ?? []
                 ScrollView {
