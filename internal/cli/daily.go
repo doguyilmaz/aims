@@ -153,12 +153,13 @@ func otherTools() []string {
 }
 
 func newUsageCmd() *cobra.Command {
-	var live, refresh, asJSON bool
+	var live, refresh, asJSON, history bool
 	cmd := &cobra.Command{
 		Use:   "usage [provider]",
 		Short: "Show provider limits and their reported reset times",
 		Example: `aims usage
 aims usage --refresh --json
+aims usage --json --history
 aims usage codex
 aims usage agy`,
 		Args: cobra.MaximumNArgs(1),
@@ -176,6 +177,9 @@ aims usage agy`,
 			filter := ""
 			if len(args) > 0 {
 				filter = args[0]
+			}
+			if history && !asJSON {
+				return fmt.Errorf("--history needs --json")
 			}
 			if _, err := usage.Load(filter); err != nil {
 				return err
@@ -222,6 +226,9 @@ aims usage agy`,
 				if err != nil {
 					return err
 				}
+				if history {
+					s.AddHistory(filter)
+				}
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(s)
 			}
 			var report []ops.ToolStatus
@@ -265,6 +272,7 @@ aims usage agy`,
 	cmd.Flags().BoolVar(&live, "live", false, "ask the providers first (Codex: free account API; Claude: a one-word prompt; other tools: their usage commands)")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh quotas without a model prompt; Claude reads its existing OAuth session without renewing credentials")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the versioned usage snapshot without credentials or account e-mail")
+	cmd.Flags().BoolVar(&history, "history", false, "with --json, add each window's usage over the last 14 days")
 	cmd.MarkFlagsMutuallyExclusive("live", "refresh")
 	cmd.AddCommand(newUsageResetCmd())
 	return cmd

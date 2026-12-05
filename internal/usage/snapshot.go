@@ -10,6 +10,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 type Snapshot struct {
@@ -18,6 +19,11 @@ type Snapshot struct {
 	Providers         []Provider    `json:"providers"`
 	CustomResets      []CustomReset `json:"customResets"`
 	CustomResetsError string        `json:"customResetsError,omitempty"`
+	// History is the last 14 days of each row's windows, keyed by
+	// "<provider>/<rowId>" and then the window's ID or label, as
+	// [[unixSeconds, percent], ...] oldest first. Only aims usage --history
+	// includes it.
+	History map[string]map[string][]usagehist.Point `json:"history,omitzero"`
 }
 
 type Provider struct {
@@ -103,11 +109,7 @@ func Load(filter string) (Snapshot, error) {
 			p.ErrorKind = kind
 		}
 		for i, r := range m.Rows {
-			id := r.ID
-			if id == "" {
-				id = fmt.Sprintf("%s/%d", r.Name, i)
-			}
-			p.Rows = append(p.Rows, Row{ID: id, Name: r.Name, Plan: m.Plan, Detail: r.Detail, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
+			p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
 		}
 		s.Providers = append(s.Providers, p)
 	}
@@ -128,6 +130,13 @@ func Load(filter string) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("unknown usage provider %q (claude, codex, kiro, grok, agy, opencode)", filter)
 	}
 	return s, nil
+}
+
+// AddHistory adds the usage history of the snapshot's provider, every one for
+// "". History of a replaced registration or account is never included. An
+// unreadable history file reads as empty; aims doctor --check reports it.
+func (s *Snapshot) AddHistory(filter string) {
+	s.History, _ = usagehist.Snapshot(filter)
 }
 
 // profileErrorKind classifies a Claude Code or Codex account's usage error.

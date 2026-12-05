@@ -21,6 +21,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 // SessionVar tells a running tool, and the MCP server it starts, which
@@ -752,11 +753,31 @@ func firstLine(s string) string {
 
 // RecordUsage stores a usage report.
 func RecordUsage(id tool.ID, name string, windows []tool.Window, source string, snapshots ...*config.Config) error {
-	return updateState(snapshots, id, name, func(ps *config.ProfileState) {
+	var hist []usagehist.Reading
+	if err := updateState(snapshots, id, name, func(ps *config.ProfileState) {
 		ps.Usage = &config.Usage{Windows: windows, Source: source, At: config.Now().UTC()}
 		ps.UsageError = ""
 		ps.UsageAttemptedAt = ps.Usage.At
-	})
+		hist = historyReadings(id, name, ps.Generation, ps.AccountRevision, ps.Usage)
+	}); err != nil {
+		return err
+	}
+	_ = usagehist.Record(hist...) // optional; a busy history never delays the status line
+	return nil
+}
+
+// historyReadings are the usage history rows of one committed report: the
+// account's own windows and each model group's, keyed as aims usage rows.
+func historyReadings(id tool.ID, name, generation, revision string, u *config.Usage) []usagehist.Reading {
+	if u == nil {
+		return nil
+	}
+	key := string(id) + "/" + name
+	out := []usagehist.Reading{{Key: key, Generation: generation, Revision: revision, Windows: u.Windows, At: u.At}}
+	for _, g := range u.Groups {
+		out = append(out, usagehist.Reading{Key: key + "/" + g.ID, Generation: generation, Revision: revision, Windows: g.Windows, At: u.At})
+	}
+	return out
 }
 
 // RecordAccount stores who a profile is logged in as.
@@ -808,6 +829,7 @@ func RecordLogin(id tool.ID, name string, acct tool.Account, snapshots ...*confi
 		return err
 	}
 	_ = config.RemoveUsageObservation(id, name) // registration identity already invalidates old observations
+	_ = usagehist.Remove(id, name)              // the new account revision already hides the old history
 	return nil
 }
 
@@ -873,14 +895,20 @@ func ReadUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 	if ctx.Err() != nil {
 		return p, ctx.Err()
 	}
+	var hist []usagehist.Reading
 	if err := config.CommitUsageObservation(cfg, a.ID(), name, binding, revision, func(ps *config.ProfileState) {
+		before := ps.Usage
 		applyObservation(ps, p)
 		if p.Email != "" || p.Plan != "" {
 			observeAccount(ps, p.Email, p.Plan)
 		}
+		if ps.Usage != before {
+			hist = historyReadings(a.ID(), name, cfg.Tools[a.ID()].Profiles[name].Generation, revision, ps.Usage)
+		}
 	}); err != nil {
 		return tool.Probe{Status: tool.ProbeError, Detail: "usage cache could not be stored; run aims doctor --check", UsageError: "usage cache could not be stored"}, fmt.Errorf("usage cache could not be stored; existing files kept: %w", err)
 	}
+	_ = usagehist.Record(hist...) // optional trend data, written after the observation commit
 	return p, nil
 }
 
@@ -942,7 +970,14 @@ func KeepAlive(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 
 func recordObservation(cfg *config.Config, id tool.ID, name string, p tool.Probe) {
 	visibleAccount := config.LoadStateFor(cfg).Get(id, name).Account
-	_ = config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
+	var hist []usagehist.Reading
+	if err := config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
+		before := ps.Usage
+		defer func() {
+			if ps.Usage != before {
+				hist = historyReadings(id, name, ps.Generation, ps.AccountRevision, ps.Usage)
+			}
+		}()
 		applyObservation(ps, p)
 		if p.Email != "" || p.Plan != "" {
 			old := ps.Account
@@ -954,7 +989,9 @@ func recordObservation(cfg *config.Config, id tool.ID, name string, p tool.Probe
 				}
 			}
 		}
-	})
+	}); err == nil {
+		_ = usagehist.Record(hist...) // optional trend data, written after the state commit
+	}
 }
 
 func applyObservation(ps *config.ProfileState, p tool.Probe) {

@@ -9,6 +9,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 type fixtureMeter struct {
@@ -198,5 +199,31 @@ func TestRefreshOfEveryToolSparesRecentlyAskedOnes(t *testing.T) {
 	}
 	if *calls["verify"] != 1 {
 		t.Fatal("naming a tool did not ask it")
+	}
+}
+
+func TestRefreshFeedsTheUsageHistoryWithFreshRowsOnly(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	originalMeters, originalClock := all, config.Now
+	t.Cleanup(func() { all, config.Now = originalMeters, originalClock })
+	now := time.Now().UTC()
+	config.Now = func() time.Time { return now }
+	rows := []Row{{ID: "credits", Name: "Credits", Windows: []tool.Window{{Label: "month", Percent: 40}}}, {Name: "Model", Windows: []tool.Window{{Label: "7d", Percent: 5}}}}
+	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Rows: rows}}}
+	if _, err := Refresh(t.Context(), "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	h, err := usagehist.Snapshot("fixture")
+	if err != nil || len(h["fixture/credits"]["month"]) != 1 || len(h["fixture/Model/1"]["7d"]) != 1 {
+		t.Fatalf("history = %+v, %v", h, err)
+	}
+	// A failed read retains the old rows; they are not a new observation.
+	config.Now = func() time.Time { return now.Add(2 * time.Hour) }
+	all = []Meter{fixtureMeter{id: "fixture", result: Reading{Error: "offline"}}}
+	if _, err := Refresh(t.Context(), "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := usagehist.Snapshot("fixture"); len(h["fixture/credits"]["month"]) != 1 {
+		t.Fatalf("a failed read added points: %+v", h)
 	}
 }
