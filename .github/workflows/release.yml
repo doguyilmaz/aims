@@ -47,6 +47,7 @@ jobs:
             dist/aims_*_darwin_amd64.tar.gz
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   # Aims Usage.app rides on the same draft; tapster signs, notarizes and
   # publishes it with the CLI. tapster publishes no prerelease of a repository
@@ -113,6 +114,7 @@ jobs:
           path: ${{ steps.build.outputs.archive }}
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   app-attach:
     needs: app
