@@ -93,12 +93,12 @@ var usageSlots = []string{"5h", "7d"}
 
 // Usage renders the usage windows as small bars: always 5h and 7d (a dash
 // when unknown), then any other window, then when the fullest one resets.
-func Usage(s *Styles, ws []tool.Window, threshold float64) string {
-	return usage(s, ws, threshold, usageSlots)
+func Usage(s *Styles, ws []tool.Window, th config.Thresholds) string {
+	return usage(s, ws, th, usageSlots)
 }
 
 // usage is Usage with the windows that always show given.
-func usage(s *Styles, ws []tool.Window, threshold float64, slots []string) string {
+func usage(s *Styles, ws []tool.Window, th config.Thresholds, slots []string) string {
 	const cells = 6
 	byLabel := map[string]tool.Window{}
 	labels := slices.Clone(slots)
@@ -113,10 +113,10 @@ func usage(s *Styles, ws []tool.Window, threshold float64, slots []string) strin
 	for _, l := range labels {
 		w, ok := byLabel[l]
 		if !ok {
-			parts = append(parts, s.Dim.Render(l+" ")+Bar(s, 0, threshold, cells)+s.Dim.Render("    –"))
+			parts = append(parts, s.Dim.Render(l+" ")+Bar(s, 0, th.For(l), cells)+s.Dim.Render("    –"))
 			continue
 		}
-		parts = append(parts, s.Dim.Render(l+" ")+Bar(s, w.Percent, threshold, cells)+fmt.Sprintf(" %3.0f%%", w.Percent))
+		parts = append(parts, s.Dim.Render(l+" ")+Bar(s, w.Percent, th.For(l), cells)+fmt.Sprintf(" %3.0f%%", w.Percent))
 		if w.Percent >= 80 && w.ResetsAt.After(time.Now()) && (soonest == nil || w.Percent > soonest.Percent) {
 			soonest = &w
 		}
@@ -176,9 +176,9 @@ func NewLayout(s *Styles, report []ops.ToolStatus) Layout {
 }
 
 // Row is a profile's columns after its marker: name, account, plan, state, usage.
-func (l Layout) Row(s *Styles, p ops.ProfileStatus, name, state string, threshold float64) string {
+func (l Layout) Row(s *Styles, p ops.ProfileStatus, name, state string) string {
 	return Pad(name, l.name) + "   " + Pad(Email(s, p), l.email) + "   " + Pad(s.Dim.Render(ShortPlan(p.Plan)), l.plan) +
-		"   " + Pad(state, max(l.state, lipgloss.Width(state))) + "   " + Usage(s, p.Usage, threshold)
+		"   " + Pad(state, max(l.state, lipgloss.Width(state))) + "   " + Usage(s, p.Usage, p.Thresholds)
 }
 
 // Verified is what the provider said about the login (aims status --verify), or "".
@@ -207,7 +207,6 @@ func Next(id tool.ID, p ops.ProfileStatus) string {
 // session does now, the sessions open now and what is left to set up.
 // others names the tools whose limits only `aims usage` shows.
 func RenderStatus(s *Styles, report []ops.ToolStatus, cfg *config.Config, others []string) string {
-	threshold := cfg.Failover.Threshold
 	var b strings.Builder
 	var l struct{ name, plan, state int }
 	for _, t := range report {
@@ -238,7 +237,7 @@ func RenderStatus(s *Styles, report []ops.ToolStatus, cfg *config.Config, others
 			if p.Active {
 				mark, name = s.Accent.Render("● "), s.Bold.Render(name)
 			}
-			line := "  " + mark + Pad(name, l.name) + "  " + Pad(s.Dim.Render(ShortPlan(p.Plan)), l.plan) + "  " + Pad(State(s, p), l.state) + "  " + Key(s, p, threshold)
+			line := "  " + mark + Pad(name, l.name) + "  " + Pad(s.Dim.Render(ShortPlan(p.Plan)), l.plan) + "  " + Pad(State(s, p), l.state) + "  " + Key(s, p)
 			if tags := Tags(p); len(tags) > 0 {
 				line += "  " + s.Dim.Render(strings.Join(tags, ", "))
 			}
@@ -277,7 +276,7 @@ func RenderStatus(s *Styles, report []ops.ToolStatus, cfg *config.Config, others
 
 // Key is the usage window that decides a profile's state: the one that
 // keeps it out, or else the fullest.
-func Key(s *Styles, p ops.ProfileStatus, threshold float64) string {
+func Key(s *Styles, p ops.ProfileStatus) string {
 	var key *tool.Window
 	var unknown *tool.Window
 	for _, w := range p.Usage {
@@ -304,7 +303,7 @@ func Key(s *Styles, p ops.ProfileStatus, threshold float64) string {
 		}
 		return ""
 	}
-	return s.Dim.Render(key.Label+" ") + Level(s, key.Percent, threshold).Render(fmt.Sprintf("%.0f%%", key.Percent))
+	return s.Dim.Render(key.Label+" ") + Level(s, key.Percent, p.Thresholds.For(key.Label)).Render(fmt.Sprintf("%.0f%%", key.Percent))
 }
 
 // Tags are what changes how aims treats a profile.

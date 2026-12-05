@@ -396,7 +396,7 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 			windows = u.Windows
 		}
 		_ = profiles.MarkLimited(started, a.ID(), name, profiles.Limit{
-			ResetsAt: tool.ResetTime(ev.Text, config.Now()), Window: profiles.LimitWindow(cfg, ev.Text, windows),
+			ResetsAt: tool.ResetTime(ev.Text, config.Now()), Window: profiles.LimitWindow(cfg, a.ID(), name, ev.Text, windows),
 			By: by, Detail: ev.Text,
 		})
 	case tool.FailBusy:

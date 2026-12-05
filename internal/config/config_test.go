@@ -42,6 +42,51 @@ func TestLoadDefaultsAndNormalize(t *testing.T) {
 	}
 }
 
+func TestThresholds(t *testing.T) {
+	home := testutil.Sandbox(t)
+	path := filepath.Join(home, ".aims", "config.json")
+	testutil.Write(t, path, `{"failover": {"threshold": 90}, "tools": {"claude": {"profiles": {"a": {}}}}}`)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An old config: one threshold for every window.
+	if got := c.Thresholds("claude", "a"); got != (Thresholds{Short: 90, Weekly: 90}) {
+		t.Errorf("old config: %+v", got)
+	}
+	testutil.Write(t, path, `{"failover": {"threshold": 90, "weeklyThreshold": 98}, "tools": {"claude": {"profiles": {
+	  "a": {}, "b": {"threshold": 70}, "c": {"weeklyThreshold": 80}, "d": {"threshold": 60, "weeklyThreshold": 75},
+	  "bad": {"threshold": 150, "weeklyThreshold": -3}, "tiny": {"threshold": 0.5}}}}}`)
+	if c, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		profile, window string
+		want            float64
+	}{
+		{"a", "5h", 90}, {"a", "7d", 98}, {"a", "Opus 7d", 98}, {"a", "1d", 90}, {"a", "month", 90},
+		{"b", "5h", 70}, {"b", "7d", 98},
+		{"c", "5h", 90}, {"c", "7d", 80},
+		{"d", "5h", 60}, {"d", "7d", 75},
+		{"bad", "5h", 90}, {"bad", "7d", 98}, {"tiny", "5h", 90},
+		{"gone", "5h", 90}, {"", "7d", 98},
+	} {
+		if got := c.ThresholdFor("claude", tc.profile, tc.window); got != tc.want {
+			t.Errorf("ThresholdFor(claude, %q, %q) = %v, want %v", tc.profile, tc.window, got, tc.want)
+		}
+	}
+	if got := c.ThresholdFor("codex", "a", "7d"); got != 98 {
+		t.Errorf("another tool's profile of that name: %v", got)
+	}
+	testutil.Write(t, path, `{"failover": {"threshold": 0, "weeklyThreshold": 101}}`)
+	if c, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Thresholds("", ""); got != (Thresholds{Short: DefaultThreshold, Weekly: DefaultThreshold}) {
+		t.Errorf("invalid global thresholds: %+v", got)
+	}
+}
+
 func TestBrokenConfigIsNeverOverwritten(t *testing.T) {
 	home := testutil.Sandbox(t)
 	path := filepath.Join(home, ".aims", "config.json")

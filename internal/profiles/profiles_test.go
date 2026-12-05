@@ -162,6 +162,36 @@ func TestUsageThreshold(t *testing.T) {
 	}
 }
 
+// The weekly window and each account can have a threshold of their own.
+func TestUsageThresholdPerWindowAndProfile(t *testing.T) {
+	_, a := setup(t)
+	cfg, err := config.Update(func(c *config.Config) error {
+		c.Failover.WeeklyThreshold = 80
+		c.Tools["codex"].Profiles["b"].Threshold = 50
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"a", "b"} {
+		_ = RecordUsage("codex", n, []tool.Window{
+			{Label: "5h", Percent: 60, ResetsAt: now.Add(time.Hour)},
+			{Label: "7d", Percent: 70, ResetsAt: now.Add(48 * time.Hour)},
+		}, "test")
+	}
+	if ev := Evaluate(t.Context(), cfg, config.LoadState(), a, "a"); !ev.Usable {
+		t.Fatalf("under the global thresholds: %+v", ev)
+	}
+	ev := Evaluate(t.Context(), cfg, config.LoadState(), a, "b")
+	if ev.Usable || !slices.Equal(ev.Reasons, []string{"5h at 60% for 1h"}) {
+		t.Fatalf("over b's own 5h threshold only: %+v", ev)
+	}
+	_ = RecordUsage("codex", "a", []tool.Window{{Label: "7d", Percent: 85, ResetsAt: now.Add(48 * time.Hour)}}, "test")
+	if ev := Evaluate(t.Context(), cfg, config.LoadState(), a, "a"); ev.Usable || !slices.Equal(ev.Reasons, []string{"7d at 85% for 2d"}) {
+		t.Fatalf("over the weekly threshold: %+v", ev)
+	}
+}
+
 // When nothing is usable, Choose names the profile that works again first,
 // counting only limits with a known end.
 func TestSoonest(t *testing.T) {
@@ -212,7 +242,7 @@ func TestLimitWindow(t *testing.T) {
 		{"usage limit reached", nil, ""},
 	}
 	for _, c := range cases {
-		if got := LimitWindow(cfg, c.detail, c.windows); got != c.want {
+		if got := LimitWindow(cfg, "codex", "a", c.detail, c.windows); got != c.want {
 			t.Errorf("LimitWindow(%q, %v) = %q, want %q", c.detail, c.windows, got, c.want)
 		}
 	}

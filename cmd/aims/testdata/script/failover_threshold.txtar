@@ -1,0 +1,68 @@
+# Setup: personal (existing login) and work, both logged in.
+exec claude auth login --email me@gmail.com
+exec aims init --yes --tools claude --integrations none
+exec aims login claude work
+
+# Without flags it prints the thresholds in effect: 95% for every window.
+exec aims failover threshold
+stdout '^every account  5h 95%  7d 95%$'
+! stdout 'claude/'
+
+# Global values: the weekly window gets its own.
+exec aims failover threshold --7d 98
+stdout '^every account  5h 95%  7d 98%$'
+grep '"weeklyThreshold": 98' $HOME/.aims/config.json
+
+# An account's own threshold; the window it does not set follows the global one.
+exec aims failover threshold claude work --5h 80
+stdout '^claude/work  5h 80%  7d 98%$'
+exec aims failover threshold claude work
+stdout '^claude/work  5h 80%  7d 98%$'
+exec aims failover threshold claude personal
+stdout '^claude/personal  5h 95%  7d 98%$'
+exec aims failover threshold
+stdout '^every account  5h 95%  7d 98%$'
+stdout '^claude/work  5h 80%  7d 98%$'
+! stdout 'claude/personal'
+
+# aims status --json gives each account its effective thresholds.
+exec aims status claude --json
+stdout '"name": "personal"(?s:.*)"thresholds": \{\s*"5h": 95,\s*"7d": 98\s*\}'
+stdout '"name": "work"(?s:.*)"thresholds": \{\s*"5h": 80,\s*"7d": 98\s*\}'
+
+# Invalid input changes nothing.
+! exec aims failover threshold claude work --5h 0
+stderr 'between 1 and 100'
+! exec aims failover threshold --7d 101
+stderr 'between 1 and 100'
+! exec aims failover threshold --reset --5h 90
+stderr 'cannot be combined'
+! exec aims failover threshold claude nobody --5h 90
+stderr 'no claude profile "nobody"'
+! exec aims failover threshold claude
+stderr 'which account'
+! exec aims failover threshold nothing work
+stderr 'unknown tool'
+exec aims failover threshold claude work
+stdout '^claude/work  5h 80%  7d 98%$'
+
+# --reset drops an account's own and restores the global default.
+exec aims failover threshold claude work --reset
+stdout '^claude/work  5h 95%  7d 98%$'
+exec aims failover threshold --reset
+stdout '^every account  5h 95%  7d 95%$'
+! grep 'weeklyThreshold' $HOME/.aims/config.json
+! grep '"threshold": 80' $HOME/.aims/config.json
+
+# aims failover itself works as before.
+exec aims use personal
+exec aims failover claude --from personal --minutes 30
+stderr 'personal rests \(30m, until \d\d:\d\d\); new Claude Code sessions use work until then'
+exec aims clear claude
+exec aims failover --from personal --minutes 30
+stderr 'personal rests \(30m, until \d\d:\d\d\); new Claude Code sessions use work until then'
+exec aims clear claude
+exec aims failover claude --from personal --minutes 30 --resume
+stderr 'personal rests \(30m'
+stdout 'claude interactive as work args=\["--continue"\]'
+exec aims clear claude

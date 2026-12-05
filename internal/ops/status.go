@@ -52,6 +52,9 @@ type ProfileStatus struct {
 	Relogin bool `json:"needsLogin,omitempty"`
 	// Verified is what the provider said about the login (aims status --verify).
 	Verified *Verified `json:"verified,omitempty"`
+	// Thresholds are the usage percentages at which aims treats the
+	// profile's windows as limited.
+	Thresholds config.Thresholds `json:"thresholds"`
 }
 
 // Verified is the account the provider says a login belongs to. Match
@@ -171,7 +174,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 			Existing: p.Existing, Share: p.ShareMode(), Dir: cfg.Dir(id, ev.Name),
 			Email: ev.Account.Email, Plan: ev.Account.Plan, Method: ev.Account.Method,
 			LoggedIn: ev.Account.LoggedIn, Stale: ev.Account.Stale, Usable: ev.Usable, Reasons: ev.Reasons,
-			ReadyAt: ev.ReadyAt, LastUsed: ps.LastUsedAt,
+			ReadyAt: ev.ReadyAt, LastUsed: ps.LastUsedAt, Thresholds: cfg.Thresholds(id, ev.Name),
 		}
 		if ps.Account != nil {
 			if row.Email == "" {

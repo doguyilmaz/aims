@@ -231,7 +231,7 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 			windows = u.Windows
 		}
 		_ = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{
-			ResetsAt: tool.ResetTime(res.ErrorText, config.Now()), Window: profiles.LimitWindow(cfg, res.ErrorText, windows),
+			ResetsAt: tool.ResetTime(res.ErrorText, config.Now()), Window: profiles.LimitWindow(cfg, a.ID(), name, res.ErrorText, windows),
 			By: by, Detail: res.ErrorText,
 		})
 	case tool.FailBusy:
@@ -308,16 +308,16 @@ func choose(ctx context.Context, o Options, cfg *config.Config, preferred string
 	case pick.Name == preferred:
 		return preferred
 	case pick.Name != "":
-		o.say(Info, "%s: %s, so this session uses %s", a.ID(), describe(cfg, pick.Skipped), pick.Name)
+		o.say(Info, "%s: %s, so this session uses %s", a.ID(), describe(cfg, a.ID(), pick.Skipped), pick.Name)
 		if a.ID() == "codex" && !o.Headless && len(o.Args) == 0 && !slices.Contains(profiles.Apart(cfg, a.ID(), pick.Name), preferred) {
 			o.say(Hint, "inside Codex, type !aims history to find a conversation started on %s", preferred)
 		}
 	case pick.Soonest != "":
-		o.say(Warn, "%s: no account looks usable: %s; trying %s (earliest known reset in %s)", a.ID(), describe(cfg, pick.Skipped), pick.Soonest, profiles.Duration(time.Until(pick.ReadyAt)))
+		o.say(Warn, "%s: no account looks usable: %s; trying %s (earliest known reset in %s)", a.ID(), describe(cfg, a.ID(), pick.Skipped), pick.Soonest, profiles.Duration(time.Until(pick.ReadyAt)))
 		hints(o, pick.Skipped)
 		return pick.Soonest
 	default:
-		o.say(Warn, "%s: no account looks usable: %s; trying %s anyway", a.ID(), describe(cfg, pick.Skipped), preferred)
+		o.say(Warn, "%s: no account looks usable: %s; trying %s anyway", a.ID(), describe(cfg, a.ID(), pick.Skipped), preferred)
 		hints(o, pick.Skipped)
 		return preferred
 	}
@@ -443,21 +443,23 @@ func strip(env, keys []string) []string {
 
 // describe says why profiles were passed over: "work is at its limit (7d
 // at 98% for 1h26m; aims stops at 95%)".
-func describe(cfg *config.Config, evs []profiles.Evaluation) string {
+func describe(cfg *config.Config, id tool.ID, evs []profiles.Evaluation) string {
 	parts := make([]string, len(evs))
 	for i, e := range evs {
 		why := strings.Join(e.Reasons, ", ")
 		if e.State != nil && e.State.MarkedBy != "" && (e.Cooldown || e.State.NeedsLogin) {
 			why += ", marked by " + e.State.MarkedBy
 		}
-		early := false
+		early, stop := false, 0.0
 		if e.State != nil && e.State.Usage != nil {
 			for _, w := range e.State.Usage.Windows {
-				early = early || w.Percent >= cfg.Failover.Threshold && w.Percent < 100
+				if t := cfg.ThresholdFor(id, e.Name, w.Label); !early && w.Percent >= t && w.Percent < 100 {
+					early, stop = true, t
+				}
 			}
 		}
 		if early {
-			why += fmt.Sprintf("; aims stops at %.0f%%", cfg.Failover.Threshold)
+			why += fmt.Sprintf("; aims stops at %.0f%%", stop)
 		}
 		state := "can't be used"
 		switch {

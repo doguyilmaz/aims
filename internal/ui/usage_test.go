@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -38,10 +39,10 @@ func TestUsageColumnsLineUp(t *testing.T) {
 		}
 		return at
 	}
-	if c := columns(RenderUsage(s, report, ms, 90, 0)); len(c) != 2 {
+	if c := columns(RenderUsage(s, report, ms, config.Thresholds{Short: 90, Weekly: 90}, 0)); len(c) != 2 {
 		t.Errorf("bars start in %v, want two columns", c)
 	}
-	out := RenderUsage(s, report, ms, 90, 60)
+	out := RenderUsage(s, report, ms, config.Thresholds{Short: 90, Weekly: 90}, 60)
 	for _, l := range strings.Split(out, "\n") {
 		if lipgloss.Width(l) > 60 {
 			t.Errorf("wider than 60: %q", l)

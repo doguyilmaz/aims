@@ -4,6 +4,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
@@ -19,7 +20,7 @@ func TestStatusKeyDistinguishesUnknownFromZeroAndBlocked(t *testing.T) {
 		{[]tool.Window{{Label: "7d", PercentUnknown: true}, {Label: "5h", Percent: 20}}, "5h 20%"},
 		{[]tool.Window{{Label: "7d", PercentUnknown: true, Limited: true}}, "7d limited"},
 	} {
-		if got := Key(s, ops.ProfileStatus{Usage: tc.windows}, 95); got != tc.want {
+		if got := Key(s, ops.ProfileStatus{Usage: tc.windows, Thresholds: config.Thresholds{Short: 95, Weekly: 95}}); got != tc.want {
 			t.Fatalf("usage=%+v: got %q, want %q", tc.windows, got, tc.want)
 		}
 	}

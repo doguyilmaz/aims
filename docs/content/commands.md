@@ -150,6 +150,16 @@ Without a tool, aims uses the only tool with a second account, or asks. On a ter
 
 Run inside a session that [moves by itself](../failover#in-an-interactive-session), it also moves that session's conversation to the next account.
 
+### `aims failover threshold [tool profile]`
+
+Sets the usage at which an account counts as near its limit, per window: `--5h` for the five-hour window and every other window but the weekly one, `--7d` for the weekly one. Without an account it sets the global values (`failover.threshold` and `failover.weeklyThreshold`); with one, that account's own, which it keeps when the global ones change. Without flags it prints the thresholds in effect: the global ones and every account that has its own. See [Thresholds](../failover#thresholds).
+
+| Flag | |
+| --- | --- |
+| `--5h` | Percentage, 1 to 100, for the five-hour window and every non-weekly one |
+| `--7d` | Percentage, 1 to 100, for the weekly window |
+| `--reset` | Drop the account's own thresholds so it follows the global ones; without an account, back to 95% for every window |
+
 ### `aims move [profile]`
 
 Run inside a session started with `aims claude` or `aims codex` (no `@profile`), for example as `!aims move work` in Claude Code. aims restarts the session on that account and resumes the conversation: right away when the session is idle, once the current turn ends otherwise. The conversation then stays there while that account works, instead of going back to the first one. Without a profile, the next usable account takes it. The model can do the same with the `aims_move` MCP tool.

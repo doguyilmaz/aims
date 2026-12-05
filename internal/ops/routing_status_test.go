@@ -1,7 +1,9 @@
 package ops
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,5 +38,29 @@ func TestStatusDoesNotShowAnOverriddenAutomaticCooldown(t *testing.T) {
 	row := status.Profiles[0]
 	if !row.Usable || !row.Until.IsZero() || row.Reason != "" || row.MarkedBy != "" {
 		t.Fatalf("status disagrees with routing after reset: %+v", row)
+	}
+}
+
+func TestStatusJSONHasEffectiveThresholds(t *testing.T) {
+	testutil.Sandbox(t)
+	cfg, err := config.Update(func(c *config.Config) error {
+		c.Failover.WeeklyThreshold = 98
+		c.Tools["codex"].Profiles["work"] = &config.Profile{Threshold: 80}
+		c.Tools["codex"].Profiles["home"] = &config.Profile{}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := toolStatus(t.Context(), cfg, config.LoadStateFor(cfg), tools.Get("codex"))
+	want := map[string]string{"work": `"thresholds":{"5h":80,"7d":98}`, "home": `"thresholds":{"5h":95,"7d":98}`}
+	for _, row := range status.Profiles {
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want[row.Name]) {
+			t.Errorf("%s: %s, want %s", row.Name, data, want[row.Name])
+		}
 	}
 }
