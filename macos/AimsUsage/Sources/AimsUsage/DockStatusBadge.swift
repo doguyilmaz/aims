@@ -92,14 +92,11 @@ struct DockResetBadge: View {
     }
 
     var body: some View {
-        HStack(spacing: 1) {
-            if !mini { Image(systemName: "arrow.counterclockwise").font(.system(size: 8, weight: .heavy)) }
-            Text(text).font(.system(size: mini ? 9 : 10, weight: .bold)).monospacedDigit()
-        }
-        .foregroundStyle(tone.ink).lineLimit(1).fixedSize()
-        .padding(.horizontal, mini ? 3 : 4).frame(height: mini ? 13 : 15)
-        .background(tone.fill, in: Capsule())
-        .modifier(BadgeOutline(shape: Capsule()))
+        Text(text).font(.system(size: mini ? 7 : 8, weight: .bold)).monospacedDigit()
+            .foregroundStyle(tone.ink).lineLimit(1).fixedSize()
+            .padding(.horizontal, mini ? 2 : 3).frame(height: mini ? 10 : 12)
+            .background(tone.fill, in: Capsule())
+            .modifier(BadgeOutline(shape: Capsule()))
     }
 }
 
@@ -146,7 +143,7 @@ struct EdgeDockRing: View {
             .overlay(alignment: .topLeading) {
                 if let deadline = summary.deadline {
                     DockResetBadge(deadline: deadline, now: now, mini: size == .mini)
-                        .offset(x: size == .mini ? -7 : -8)
+                        .offset(x: size == .mini ? -5 : -6, y: -1)
                 }
             }
             .overlay(alignment: .topTrailing) {
