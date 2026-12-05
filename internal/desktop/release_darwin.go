@@ -198,7 +198,11 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 	if output, err := exec.CommandContext(attachCtx, hdiutilTool, "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, image).CombinedOutput(); err != nil {
 		return fmt.Errorf("mounting the Aims Usage disk image: %s: %w", bytes.TrimSpace(output), err)
 	}
-	defer detach(mount)
+	defer func() {
+		if err := detach(mount); err != nil {
+			fmt.Fprintf(progress, "warning: %v\n", err)
+		}
+	}()
 	bundle := filepath.Join(mount, "Aims Usage.app")
 	version, err := readBundle(bundle)
 	if err != nil {
@@ -216,12 +220,23 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 	return installBundle(ctx, bundle, destination, releaseApp)
 }
 
+var detachTimeout = time.Minute
+
 // detach always runs, even after the caller's context ends, and forces the
-// volume out if a process still holds it.
-func detach(mount string) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	if exec.CommandContext(ctx, hdiutilTool, "detach", "-quiet", mount).Run() != nil {
-		_ = exec.CommandContext(ctx, hdiutilTool, "detach", "-quiet", "-force", mount).Run()
+// volume out if a process still holds it. Each attempt gets its own timeout.
+func detach(mount string) error {
+	if hdiutilDetach(mount) == nil {
+		return nil
 	}
+	if err := hdiutilDetach(mount, "-force"); err != nil {
+		return fmt.Errorf("could not unmount the Aims Usage disk image at %s; run hdiutil detach -force on it: %w", mount, err)
+	}
+	return nil
+}
+
+func hdiutilDetach(mount string, flags ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), detachTimeout)
+	defer cancel()
+	args := append(append([]string{"detach", "-quiet"}, flags...), mount)
+	return exec.CommandContext(ctx, hdiutilTool, args...).Run()
 }

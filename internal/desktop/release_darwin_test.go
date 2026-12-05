@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReleaseForCLIVersion(t *testing.T) {
@@ -303,5 +304,28 @@ func TestReleaseChecksTheImageBeforeMountingIt(t *testing.T) {
 	}
 	if !strings.Contains(developerIDTeam, `certificate leaf[subject.OU] = "5MYT4VYJFC"`) || strings.Contains(developerIDTeam, "identifier") {
 		t.Fatalf("image requirement must pin the team and no identifier: %s", developerIDTeam)
+	}
+}
+
+func TestForcedDetachGetsItsOwnTimeout(t *testing.T) {
+	log := fakeTools(t, map[string]string{"hdiutil": `case "$*" in *-force*) exit 0;; esac; exec sleep 30`})
+	saved := detachTimeout
+	detachTimeout = 2 * time.Second
+	t.Cleanup(func() { detachTimeout = saved })
+	if err := detach("/Volumes/fake"); err != nil {
+		t.Fatalf("forced detach did not get a fresh timeout: %v", err)
+	}
+	expectCalls(t, log, "hdiutil detach -quiet /Volumes/fake", "hdiutil detach -quiet -force /Volumes/fake")
+}
+
+func TestReleaseWarnsWhenTheImageStaysMounted(t *testing.T) {
+	fakeTools(t, map[string]string{"hdiutil": fakeAttach + "\n[ \"$1\" = detach ] && exit 1\nexit 0"})
+	release, _ := fakeRelease(t)
+	var progress strings.Builder
+	if err := release.install(t.Context(), filepath.Join(t.TempDir(), "Aims Usage.app"), &progress); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(progress.String(), "warning: could not unmount") || !strings.Contains(progress.String(), "aims-app-release-") {
+		t.Fatalf("no unmount warning:\n%s", progress.String())
 	}
 }
