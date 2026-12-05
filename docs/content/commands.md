@@ -56,6 +56,7 @@ What is going on, in a few lines. Alias: `aims ls`.
 | Flag | |
 | --- | --- |
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
+| `--verify` | Ask Claude and Codex which account each login belongs to and whether that is the email aims shows. Free; changes nothing. |
 | `--json` | Everything, as JSON: emails, every usage window, marks and who set them |
 
 ### `aims history [search]`

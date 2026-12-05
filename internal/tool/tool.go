@@ -419,6 +419,18 @@ type Probe struct {
 	UsageError    string
 }
 
+// Identity is the account a provider says a login belongs to.
+type Identity struct {
+	Email string
+	Plan  string
+}
+
+// Identifier asks the provider which account a login belongs to. It spends
+// no tokens and never renews the login.
+type Identifier interface {
+	Identity(ctx context.Context, h Home) (Identity, error)
+}
+
 // MCPScope is where a tool keeps user-level MCP servers.
 type MCPScope int
 

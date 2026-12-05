@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -180,6 +181,20 @@ func (l Layout) Row(s *Styles, p ops.ProfileStatus, name, state string, threshol
 		"   " + Pad(state, max(l.state, lipgloss.Width(state))) + "   " + Usage(s, p.Usage, threshold)
 }
 
+// Verified is what the provider said about the login (aims status --verify), or "".
+func Verified(s *Styles, provider string, p ops.ProfileStatus) string {
+	v := p.Verified
+	switch {
+	case v == nil:
+		return ""
+	case v.Error != "":
+		return s.Warn.Render("? not verified: " + v.Error)
+	case !v.Match:
+		return s.Bad.Render("✗ " + provider + " says " + v.Email + ", not " + cmp.Or(p.Email, "the email aims shows"))
+	}
+	return s.OK.Render("✓") + " " + s.Dim.Render(strings.TrimSuffix(provider+" says "+v.Email+" · "+ShortPlan(v.Plan), " · "))
+}
+
 // Next is the command that fixes a profile's problem, or "".
 func Next(id tool.ID, p ops.ProfileStatus) string {
 	if p.NeedsLogin() {
@@ -228,6 +243,9 @@ func RenderStatus(s *Styles, report []ops.ToolStatus, cfg *config.Config, others
 				line += "  " + s.Dim.Render(strings.Join(tags, ", "))
 			}
 			b.WriteString(strings.TrimRight(line, " ") + "\n")
+			if v := Verified(s, t.Title, p); v != "" {
+				b.WriteString("      " + v + "\n")
+			}
 		}
 		if o := t.Outlook(cfg.Failover.Auto); o != "" {
 			b.WriteString("  " + s.Warn.Render(o) + "\n")

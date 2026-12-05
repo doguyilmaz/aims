@@ -4,6 +4,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
     case general
     case providers
     case dock
+    case accounts
 
     var id: Self { self }
 
@@ -12,6 +13,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .general: "General"
         case .providers: "Providers"
         case .dock: "Edge Dock"
+        case .accounts: "Accounts"
         }
     }
 
@@ -20,6 +22,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .general: "slider.horizontal.3"
         case .providers: "list.bullet"
         case .dock: "sidebar.right"
+        case .accounts: "person.2"
         }
     }
 
@@ -28,6 +31,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .general: .blue
         case .providers: .orange
         case .dock: .purple
+        case .accounts: .green
         }
     }
 
@@ -36,6 +40,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .general: "Appearance, refresh, updates and the aims CLI."
         case .providers: "Order providers and choose what Edge Dock shows for each."
         case .dock: "Where the Dock lives, how it behaves and what it shows."
+        case .accounts: "Each login aims manages, and the account it really belongs to."
         }
     }
 }

@@ -211,7 +211,7 @@ func home(ctx context.Context, cmd *cobra.Command, version string) error {
 		return err
 	}
 	if !ui.Interactive() {
-		return printStatus(ctx, cmd, nil, false)
+		return printStatus(ctx, cmd, nil, false, false)
 	}
 	if !cfg.HasProfiles() {
 		fmt.Println()
