@@ -121,7 +121,18 @@ final class UsageModel {
     private(set) var summaryDate = Date()
     var isRefreshing = false
     var overviewPresentation: UsageOverviewPresentation = .hidden {
-        didSet { if overviewPresentation != oldValue { dockBehaviorDidChange?() } }
+        didSet {
+            if overviewPresentation != oldValue { dockBehaviorDidChange?() }
+            if overviewPresentation.isVisible && !oldValue.isVisible { readHistoryIfDue() }
+        }
+    }
+    /// The last 14 days of every window. It is read with `--history` when the overview opens and on a
+    /// cached read, at most every `historyInterval`, and kept between the lighter one-minute reads.
+    private(set) var history = UsageHistory.empty
+    static let historyInterval: Duration = .seconds(15 * 60)
+    private var lastHistoryRead: ContinuousClock.Instant?
+    private var historyDue: Bool {
+        lastHistoryRead.map { ContinuousClock.now >= $0.advanced(by: Self.historyInterval) } ?? true
     }
     var slimScrollbars = UserDefaults.standard.object(forKey: "slimScrollbars") as? Bool ?? false {
         didSet { UserDefaults.standard.set(slimScrollbars, forKey: "slimScrollbars") }
@@ -207,7 +218,8 @@ final class UsageModel {
             _ = try UsageEnvironment.make(
                 base: [:], homeDirectory: home, aimsHome: selectedHome, additionalPaths: additionalPaths)
             let candidate = try await loadSnapshot(
-                live: false, configHome: selectedHome, additionalPaths: additionalPaths, executablePath: executablePath)
+                live: false, configHome: selectedHome, additionalPaths: additionalPaths, executablePath: executablePath,
+                history: true)
             try Task.checkCancellation()
             self.configHome = selectedHome
             self.additionalPaths = additionalPaths
@@ -216,6 +228,7 @@ final class UsageModel {
             pathDefaults.set(additionalPaths, forKey: "additionalPaths")
             pathDefaults.set(executablePath, forKey: "executablePath")
             snapshot = candidate
+            keepHistory(of: candidate)
             summaryDate = Date()
             providerRefreshError = nil
             error = nil
@@ -299,6 +312,19 @@ final class UsageModel {
         await readSnapshot(live: true, provider: provider, preserveRefreshError: false)
     }
 
+    /// Opening the overview reads the history when the kept one is older than `historyInterval`.
+    func readHistoryIfDue() {
+        guard historyDue, !isRefreshing, !shuttingDown else { return }
+        Task { await reloadCached() }
+    }
+
+    private func keepHistory(of reading: UsageSnapshot) {
+        var history = reading.history ?? .empty
+        history.asOf = reading.generatedAt
+        self.history = history
+        lastHistoryRead = .now
+    }
+
     private func readSnapshot(live: Bool, provider: String? = nil, preserveRefreshError: Bool) async {
         guard !isRefreshing, !shuttingDown else { return }
         isRefreshing = true
@@ -307,12 +333,15 @@ final class UsageModel {
             command = nil
             if live && provider == nil { lastProviderRefresh = .now }
         }
+        // A quota refresh stays as it was; the history comes with a cached read.
+        let readsHistory = historyDue && !(live && provider == nil)
         do {
             let reading = try await loadSnapshot(
                 live: live, provider: provider, configHome: configHome, additionalPaths: additionalPaths,
-                executablePath: executablePath)
+                executablePath: executablePath, history: readsHistory)
             try Task.checkCancellation()
             snapshot = reading
+            if readsHistory { keepHistory(of: reading) }
             summaryDate = Date()
             activity.observe(reading, at: summaryDate)
             if live && provider == nil { providerFailures = 0 }
@@ -327,7 +356,8 @@ final class UsageModel {
     }
 
     private func loadSnapshot(
-        live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String
+        live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String,
+        history: Bool = false
     ) async throws -> UsageSnapshot {
         if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
         // `aims usage <provider> --json` reports only that provider, so the full snapshot is read afterwards from cache.
@@ -337,10 +367,18 @@ final class UsageModel {
                 executablePath: executablePath)
             try Task.checkCancellation()
         }
-        let data = try await runCommand(
-            ["usage", "--json"] + (live && provider == nil ? ["--refresh"] : []), configHome: configHome,
-            additionalPaths: additionalPaths, executablePath: executablePath)
-        return try UsageSnapshot.decode(data)
+        let arguments = ["usage", "--json"] + (live && provider == nil ? ["--refresh"] : [])
+        do {
+            let data = try await runCommand(
+                arguments + (history ? ["--history"] : []), configHome: configHome, additionalPaths: additionalPaths,
+                executablePath: executablePath)
+            return try UsageSnapshot.decode(data)
+        } catch UsageError.commandFailed where history {
+            // An aims older than --history refuses the flag; its cached read still works without a trend.
+            let data = try await runCommand(
+                arguments, configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
+            return try UsageSnapshot.decode(data)
+        }
     }
 
     func addReminder(provider: String, row: String, label: String, at: Date) async -> Bool {
