@@ -56,6 +56,7 @@ func Main(m *testing.M) {
 		panic(err)
 	}
 	isolate(dir, os.Setenv, os.Unsetenv)
+	QuickRaceExit()
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
@@ -110,6 +111,14 @@ func isolate(home string, set func(k, v string) error, unset func(k string) erro
 	}
 	for k, v := range Unmetered {
 		_ = set(k, v)
+	}
+}
+
+// QuickRaceExit spares the subprocesses a test starts the second a race
+// build sleeps before exiting; the CLI scripts start hundreds of them.
+func QuickRaceExit() {
+	if os.Getenv("GORACE") == "" {
+		_ = os.Setenv("GORACE", "atexit_sleep_ms=0")
 	}
 }
 
