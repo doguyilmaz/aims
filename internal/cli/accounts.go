@@ -507,8 +507,8 @@ aims failover threshold claude work --reset`,
 			return nil
 		},
 	}
-	cmd.Flags().Float64Var(&short, "5h", 0, "`percent` (1-100) for the five-hour window and every other but the weekly one")
-	cmd.Flags().Float64Var(&weekly, "7d", 0, "`percent` (1-100) for the weekly window")
+	cmd.Flags().Float64Var(&short, "5h", 0, "percent (1-100) for the five-hour window and every other but the weekly one")
+	cmd.Flags().Float64Var(&weekly, "7d", 0, "percent (1-100) for the weekly window")
 	cmd.Flags().BoolVar(&reset, "reset", false, "drop the account's own thresholds, or restore the global default of 95%")
 	return cmd
 }
