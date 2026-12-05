@@ -52,6 +52,7 @@ If the selected display is disconnected, the Dock moves to the primary display a
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock shows a countdown.
+- **Trend lines** under each window in the overview show its usage over the last 14 days, from the [local usage history](../usage-data#usage-history) aims keeps; they appear once a window has two readings.
 
 The app rereads the local cache every minute and asks providers on a schedule that follows your use: every 2.5 minutes while an account in use is within 15 points of the limit, every 5 minutes otherwise, and every 20 minutes after half an hour without use. Failed refreshes back off up to 20 minutes; Refresh always runs at once. A reading older than 45 minutes is dimmed and marked “Stale” with its age, and a failed read keeps the last good value marked “Couldn't read” with its age. Neither, nor a passed reset, turns a bar red, shows Blocked or counts toward the menu-bar percentage.
 

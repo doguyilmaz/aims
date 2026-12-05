@@ -140,7 +140,7 @@ import UsageCore
             return fixture.reading()
         })
     await model.refresh(provider: "grok")
-    #expect(calls == [["usage", "grok", "--refresh", "--json"], ["usage", "--json"]])
+    #expect(calls == [["usage", "grok", "--refresh", "--json"], ["usage", "--json", "--history"]])
     #expect(model.snapshot != nil)
 }
 
@@ -163,4 +163,43 @@ import UsageCore
     fixture.failProvider = false
     await model.refresh()
     #expect(model.providerRefreshInterval == RefreshPolicy.standard)
+}
+
+@MainActor @Test func historyIsReadWithACachedReadAtMostEveryFifteenMinutesAndKept() async {
+    var calls: [[String]] = []
+    let model = UsageModel(
+        configHomeOverride: "",
+        commandRunner: { arguments in
+            calls.append(arguments)
+            let history =
+                arguments.contains("--history")
+                ? #","history":{"codex/work":{"7d":[[1794772800,10],[1794776400,20]]}}"# : ""
+            return Data(
+                #"{"schemaVersion":1,"generatedAt":"2026-11-15T20:00:00Z","providers":[{"id":"codex","name":"Codex","installed":true,"rows":[{"id":"work","name":"work","windows":[{"label":"7d","pct":20}]}]}]\#(history)}"#
+                    .utf8)
+        })
+    await model.reloadCached()
+    await model.refresh()
+    await model.reloadCached()
+    model.readHistoryIfDue()
+    #expect(calls == [["usage", "--json", "--history"], ["usage", "--json", "--refresh"], ["usage", "--json"]])
+    #expect(model.history.rows["codex/work"]?["7d"]?.count == 2)
+    #expect(model.snapshot?.history == nil)
+}
+
+@MainActor @Test func anAimsWithoutHistoryStillReadsUsage() async {
+    var calls: [[String]] = []
+    let fixture = UsageRefreshFixture()
+    let model = UsageModel(
+        configHomeOverride: "",
+        commandRunner: { arguments in
+            calls.append(arguments)
+            if arguments.contains("--history") { throw UsageError.commandFailed(1, message: "unknown flag: --history") }
+            return fixture.reading()
+        })
+    await model.reloadCached()
+    #expect(calls == [["usage", "--json", "--history"], ["usage", "--json"]])
+    #expect(model.snapshot != nil)
+    #expect(model.error == nil)
+    #expect(model.history.rows.isEmpty)
 }

@@ -5,6 +5,7 @@ struct GaugeAccountRow: View {
     let provider: UsageProvider
     let row: UsageRow
     let refreshFailed: Bool
+    @Environment(\.usageHistory) private var history
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -34,9 +35,15 @@ struct GaugeAccountRow: View {
                         alignment: .leading, spacing: 6
                     ) {
                         ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                            GaugeMetric(
-                                reading: WindowReading(window: window, state: state, now: context.date),
-                                tint: ProviderStyle.tint(provider.id), now: context.date)
+                            VStack(alignment: .leading, spacing: 2) {
+                                GaugeMetric(
+                                    reading: WindowReading(window: window, state: state, now: context.date),
+                                    tint: ProviderStyle.tint(provider.id), now: context.date)
+                                UsageSparkline(
+                                    trend: history.trend(
+                                        provider: provider.id, row: row.id, window: window, now: context.date),
+                                    tint: ProviderStyle.tint(provider.id), label: WindowText.label(window), height: 10)
+                            }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 } else {

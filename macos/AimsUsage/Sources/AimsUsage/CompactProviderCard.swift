@@ -6,6 +6,7 @@ struct CompactProviderCard: View {
     var showHeading = true
     var refreshFailed = false
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.usageHistory) private var history
     private var isMini: Bool { controlSize == .mini }
 
     var body: some View {
@@ -66,9 +67,15 @@ struct CompactProviderCard: View {
                                 spacing: isMini ? 6 : 10
                             ) {
                                 ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                                    UsageMetricView(
-                                        reading: WindowReading(window: window, state: state, now: context.date),
-                                        style: .compact, tint: ProviderStyle.tint(provider.id), now: context.date)
+                                    VStack(spacing: 2) {
+                                        UsageMetricView(
+                                            reading: WindowReading(window: window, state: state, now: context.date),
+                                            style: .compact, tint: ProviderStyle.tint(provider.id), now: context.date)
+                                        UsageSparkline(
+                                            trend: history.trend(
+                                                provider: provider.id, row: row.id, window: window, now: context.date),
+                                            tint: ProviderStyle.tint(provider.id), label: WindowText.label(window))
+                                    }
                                 }
                             }.frame(maxWidth: .infinity)
                         } else {

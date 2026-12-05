@@ -1,0 +1,53 @@
+[windows] skip 'the fake providers are shell scripts'
+
+exec claude auth login --email me@gmail.com
+exec aims init --yes --tools claude --integrations none
+exec aims login claude work
+
+# A status line reading lands in the history, without the account e-mail.
+env NO_COLOR=1
+env CLAUDE_CONFIG_DIR=$HOME/.aims/profiles/claude/work
+stdin statusline.json
+exec sh -c 'eval "$(aims env --shell bash claude work)"; exec aims statusline'
+env CLAUDE_CONFIG_DIR=
+exists $HOME/.aims/usage-history.json
+grep '"claude/work"' $HOME/.aims/usage-history.json
+! grep '@' $HOME/.aims/usage-history.json
+
+# So does a meter refresh.
+chmod 755 fake-grok
+env AIMS_GROK_BIN=$WORK/fake-grok
+exec aims usage grok --json --refresh
+! stdout '"history"'
+
+# --history adds the history to the JSON snapshot; plain JSON and text stay as they were.
+exec aims usage --json --history
+stdout '"history":\{"claude/work":\{"5h":\[\[[0-9]+,97\]\],"7d":\[\[[0-9]+,20\]\]\},"grok/credits":\{"plan":\[\[[0-9]+,12.5\]\]\}\}'
+exec aims usage grok --json --history
+stdout '"history":\{"grok/credits":'
+! stdout 'claude/work'
+exec aims usage --json
+! stdout '"history"'
+exec aims usage
+! stdout 'history'
+! exec aims usage --history
+stderr '--history needs --json'
+
+# Removing the profile forgets its history; other rows stay.
+exec aims rm claude work -y
+! grep 'claude/work' $HOME/.aims/usage-history.json
+exec aims usage --json --history
+! stdout 'claude/work'
+stdout '"grok/credits"'
+
+# clean forgets the history file.
+exec aims clean -y
+stderr 'forgot ~/.aims/usage-history.json'
+! exists $HOME/.aims/usage-history.json
+
+-- statusline.json --
+{"session_id":"x","rate_limits":{"five_hour":{"used_percentage":97,"resets_at":4102444800},"seven_day":{"used_percentage":20}}}
+-- fake-grok --
+#!/bin/sh
+[ "$1 $2" = "usage --json" ] || exit 2
+printf '%s\n' '{"status":"ok","plan":"Free","period":null,"usedPercent":12.5,"resetsAt":"2026-12-25T12:50:03Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}'

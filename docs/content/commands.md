@@ -76,6 +76,7 @@ Scheduled resets, banked reset inventory and user reminders are separate. Banked
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
 | `--refresh` | Refresh quotas without a model prompt or clearing manual routing/login marks. Claude reads its profile's existing OAuth usage access without renewing or rewriting credentials; expired/rejected access retains the old measurement and asks you to use that account in Claude Code, then retry. Mutually exclusive with `--live`. |
 | `--json` | Versioned usage snapshot: accounts/groups, windows, reset timestamps, banked resets, freshness, errors and custom reminders. Omits credential fields, account email, tenant and profile paths. Reads caches without provider/keychain calls unless refreshing. |
+| `--history` | With `--json`, add each window's usage over the last 14 days. See [Usage history](../usage-data#usage-history). |
 
 `aims usage reset add <provider> <row-id> --at <RFC3339> --label <text>` adds a custom reminder. Take the row ID from `aims usage --json`; `--at` must include a timezone. `aims usage reset remove <id>` removes it. Both accept `--json` to return the updated snapshot. The reminders live in `AIMS_HOME/usage-reminders.json`, separately from provider data, credentials and session history. Malformed or newer reminder formats are left unchanged.
 

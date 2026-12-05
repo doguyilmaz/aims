@@ -6,6 +6,7 @@ package meter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 // Meter reads one tool's limits.
@@ -135,12 +137,17 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	if len(got) == 0 {
 		return nil, nil
 	}
+	var hist []usagehist.Reading
 	err := fsx.WithLock(path(), func() error {
 		cache := loadReadings()
+		var committed []usagehist.Reading
 		for id, r := range got {
 			old := observedReading(cache[id])
 			if old.AttemptedAt.After(r.AttemptedAt) && !old.AttemptedAt.After(config.Now()) {
 				continue
+			}
+			for i, row := range r.Rows {
+				committed = append(committed, usagehist.Reading{Key: id + "/" + RowID(row, i), Windows: row.Windows, At: r.At})
 			}
 			if r.Error != "" && len(r.Rows) == 0 {
 				r.Plan, r.Rows = old.Plan, old.Rows
@@ -148,9 +155,24 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 			}
 			cache[id] = r
 		}
-		return fsx.WriteJSON(path(), cache, 0o600)
+		if err := fsx.WriteJSON(path(), cache, 0o600); err != nil {
+			return err
+		}
+		hist = committed
+		return nil
 	})
+	if err == nil {
+		_ = usagehist.Record(hist...) // optional trend data, written after the meter commit
+	}
 	return Load(), err
+}
+
+// RowID is a row's ID in aims usage: its own, else its name and position.
+func RowID(r Row, i int) string {
+	if r.ID != "" {
+		return r.ID
+	}
+	return fmt.Sprintf("%s/%d", r.Name, i)
 }
 
 // Older caches overwrote At on failure. That observation time cannot be

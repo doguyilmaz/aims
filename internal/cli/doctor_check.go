@@ -20,6 +20,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 type doctorCheck struct {
@@ -85,6 +86,9 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 	add("aims", "ok", "aims "+version, "")
 	for _, note := range config.UsageObservationNotes(cfg) {
 		add("usage-cache", "info", note, "")
+	}
+	for _, note := range usagehist.Notes() {
+		add("usage-history", "info", note, "")
 	}
 	if cfg.Status.Chain != "" {
 		add("statusline/chain", "info", "legacy or explicit global statusline.chain is still set; review its intended homes before sharing personal/work commands", "aims config")

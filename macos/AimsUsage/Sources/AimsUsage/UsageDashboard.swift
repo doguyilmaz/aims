@@ -46,6 +46,7 @@ struct UsageDashboard: View {
         .sheet(isPresented: $editingReminder) { CustomResetEditor(model: model) }
         .sheet(isPresented: $showingTerminalCommand) { TerminalCommandSheet() }
         .environment(\.usageSlimScrollbars, model.slimScrollbars)
+        .environment(\.usageHistory, model.history)
     }
 
     @ViewBuilder private var content: some View {

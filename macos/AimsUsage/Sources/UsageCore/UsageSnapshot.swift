@@ -6,6 +6,23 @@ public struct UsageSnapshot: Decodable, Sendable {
     public let providers: [UsageProvider]
     public let customResets: [CustomReset]?
     public let customResetsError: String?
+    /// Only `aims usage --json --history` reports it; older aims versions never do.
+    public let history: UsageHistory?
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, generatedAt, providers, customResets, customResetsError, history
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        generatedAt = try container.decode(Date.self, forKey: .generatedAt)
+        providers = try container.decode([UsageProvider].self, forKey: .providers)
+        customResets = try container.decodeIfPresent([CustomReset].self, forKey: .customResets)
+        customResetsError = try container.decodeIfPresent(String.self, forKey: .customResetsError)
+        // A trend line is optional: a history this version cannot read must not hide the usage.
+        history = try? container.decodeIfPresent(UsageHistory.self, forKey: .history)
+    }
 
     public static func decode(_ data: Data) throws -> Self {
         let snapshot = try aimsDecoder().decode(Self.self, from: data)

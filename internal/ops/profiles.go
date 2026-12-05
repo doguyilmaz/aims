@@ -21,6 +21,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 // AddOptions configures a new profile.
@@ -129,6 +130,7 @@ func addProfile(a tool.Adapter, name string, o AddOptions) (Added, error) {
 		}
 		return out, err
 	}
+	_ = usagehist.Remove(a.ID(), name) // optional; the new generation already hides an earlier label's history
 	return out, nil
 }
 
@@ -330,6 +332,7 @@ func removeProfile(ctx context.Context, a tool.Adapter, name string, purge, forc
 		}
 		return out, err
 	}
+	_ = usagehist.Remove(a.ID(), name) // optional; a removed label's history is already hidden
 	out.Purged = purge
 	if journal == nil && p.Purge != nil && p.Purge.Journal != "" {
 		journal, _ = openPurgeJournal(a.ID(), name, p)
@@ -393,6 +396,7 @@ func Logout(ctx context.Context, a tool.Adapter, name string) error {
 			return fmt.Errorf("native logout completed; cached account could not be cleared: %w", err)
 		}
 		_ = config.RemoveUsageObservation(a.ID(), name) // optional cleanup; new generation fences old cache rows
+		_ = usagehist.Remove(a.ID(), name)
 		return nil
 	})
 }

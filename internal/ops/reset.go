@@ -12,6 +12,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/tools"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 // Clean takes aims back out of the tools (skill, MCP server, status line,
@@ -62,7 +63,13 @@ func clean(ctx context.Context) ([]Step, error) {
 	if err != nil {
 		return steps, err
 	}
-
+	switch removed, err := usagehist.Clear(); {
+	case removed:
+		steps = append(steps, Step{What: "forgot", Target: fsx.Tildify(usagehist.Path())})
+	case err != nil:
+		steps = append(steps, Step{What: "forget", Target: fsx.Tildify(usagehist.Path()), Err: err})
+		return steps, err
+	}
 	return steps, nil
 }
 
