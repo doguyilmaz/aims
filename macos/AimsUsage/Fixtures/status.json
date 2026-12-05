@@ -1,8 +1,8 @@
 [
-  {"tool":"claude","title":"Claude Code","installed":true,"active":"personal","profiles":[
+  {"tool":"claude","title":"Claude Code","installed":true,"strategy":"reset-first","active":"personal","profiles":[
     {"name":"personal","active":true,"pinned":false,"existing":true,"share":"all","dir":"/tmp/aims-preview/claude/personal","email":"me@example.com","plan":"pro","method":"claude.ai","loggedIn":true,"usable":true,"lastUsed":"2026-11-11T23:40:00Z","thresholds":{"5h":95,"7d":95},"held":false},
     {"name":"work","active":false,"pinned":false,"existing":false,"share":"all","dir":"/tmp/aims-preview/claude/work","email":"me@work.example.com","plan":"team","method":"claude.ai","loggedIn":true,"usable":true,"lastUsed":"2026-11-11T20:05:00Z","thresholds":{"5h":95,"7d":80},"ownThresholds":{"5h":0,"7d":80},"held":false}]},
-  {"tool":"codex","title":"Codex","installed":true,"active":"personal","profiles":[
+  {"tool":"codex","title":"Codex","installed":true,"strategy":"order","active":"personal","profiles":[
     {"name":"personal","active":true,"pinned":false,"existing":true,"share":"all","dir":"/tmp/aims-preview/codex/personal","email":"me@example.com","plan":"plus","method":"chatgpt","loggedIn":true,"usable":true,"lastUsed":"2026-11-11T23:55:00Z","thresholds":{"5h":95,"7d":95},"held":false},
     {"name":"work","active":false,"pinned":false,"existing":false,"share":"all","dir":"/tmp/aims-preview/codex/work","email":"me@work.example.com","plan":"business","method":"chatgpt","loggedIn":true,"usable":false,"reasons":["on hold"],"lastUsed":"2026-11-09T10:00:00Z","thresholds":{"5h":95,"7d":95},"held":true}]}
 ]

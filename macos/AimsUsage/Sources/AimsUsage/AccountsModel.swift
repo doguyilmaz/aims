@@ -89,6 +89,11 @@ final class AccountsModel {
         await change("\(tool)/\(name)", ["failover", "threshold", tool, name, "--reset"])
     }
 
+    /// Sets how aims picks among a tool's usable accounts (aims failover strategy).
+    func setStrategy(_ tool: String, _ strategy: String) async {
+        await change(tool, ["failover", "strategy", tool, strategy])
+    }
+
     /// Sets the thresholds of every account without its own.
     func setGlobalThresholds(_ thresholds: FailoverThresholds) async {
         await change(
