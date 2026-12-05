@@ -110,7 +110,10 @@ final class UsageModel {
     private let pathDefaults: UserDefaults
     private var command: UsageCommand?
     private var shuttingDown = false
-    private var nextProviderRefresh = ContinuousClock.now
+    /// Nil until the first provider refresh, so one is due at once.
+    private var lastProviderRefresh: ContinuousClock.Instant?
+    private var providerFailures = 0
+    private var activity = UsageActivity()
     private var providerRefreshError: String?
     private let commandRunner: (@MainActor ([String]) async throws -> Data)?
     var displayStyle =
@@ -195,7 +198,10 @@ final class UsageModel {
             summaryDate = Date()
             providerRefreshError = nil
             error = nil
-            nextProviderRefresh = .now
+            activity = UsageActivity()
+            activity.observe(candidate, at: summaryDate)
+            providerFailures = 0
+            lastProviderRefresh = nil
             return true
         } catch is CancellationError {
             return false
@@ -245,12 +251,21 @@ final class UsageModel {
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             summaryDate = Date()
-            if automaticRefresh && fixtureURL == nil && ContinuousClock.now >= nextProviderRefresh {
+            if automaticRefresh && fixtureURL == nil && providerRefreshDue {
                 await refresh()
             } else {
                 await reloadCached()
             }
         }
+    }
+
+    /// Recomputed on every tick, so usage that starts rising in a cached reload shortens an idle wait.
+    var providerRefreshInterval: Duration {
+        RefreshPolicy.interval(snapshot: snapshot, activity: activity, now: Date(), failures: providerFailures)
+    }
+
+    private var providerRefreshDue: Bool {
+        lastProviderRefresh.map { ContinuousClock.now >= $0.advanced(by: providerRefreshInterval) } ?? true
     }
 
     // Other aims sessions/status hooks may update caches between API polls.
@@ -269,7 +284,7 @@ final class UsageModel {
         defer {
             isRefreshing = false
             command = nil
-            if live && provider == nil { nextProviderRefresh = ContinuousClock.now.advanced(by: .seconds(300)) }
+            if live && provider == nil { lastProviderRefresh = .now }
         }
         do {
             let reading = try await loadSnapshot(
@@ -278,11 +293,14 @@ final class UsageModel {
             try Task.checkCancellation()
             snapshot = reading
             summaryDate = Date()
+            activity.observe(reading, at: summaryDate)
+            if live && provider == nil { providerFailures = 0 }
             if !preserveRefreshError { providerRefreshError = nil }
             error = providerRefreshError
         } catch is CancellationError {
         } catch {
             if live { providerRefreshError = error.localizedDescription }
+            if live && provider == nil { providerFailures += 1 }
             self.error = error.localizedDescription
         }
     }

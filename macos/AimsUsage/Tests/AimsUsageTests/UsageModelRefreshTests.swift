@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import AimsUsage
+import UsageCore
 
 @MainActor @Test func localChangesReloadWithoutAProviderRequestOrMaskingRefreshFailure() async {
     let fixture = UsageRefreshFixture()
@@ -141,4 +142,25 @@ import Testing
     await model.refresh(provider: "grok")
     #expect(calls == [["usage", "grok", "--refresh", "--json"], ["usage", "--json"]])
     #expect(model.snapshot != nil)
+}
+
+@MainActor @Test func failedProviderRefreshesBackOffUntilOneSucceeds() async {
+    let fixture = UsageRefreshFixture()
+    let model = UsageModel(
+        configHomeOverride: "",
+        commandRunner: { arguments in
+            if arguments.contains("--refresh") && fixture.failProvider { throw CocoaError(.fileReadUnknown) }
+            return fixture.reading()
+        })
+    await model.reloadCached()
+    #expect(model.providerRefreshInterval == RefreshPolicy.standard)
+    await model.refresh()
+    #expect(model.providerRefreshInterval == .seconds(600))
+    await model.reloadCached()
+    #expect(model.providerRefreshInterval == .seconds(600))
+    await model.refresh()
+    #expect(model.providerRefreshInterval == RefreshPolicy.idle)
+    fixture.failProvider = false
+    await model.refresh()
+    #expect(model.providerRefreshInterval == RefreshPolicy.standard)
 }
