@@ -15,6 +15,7 @@ Plans have usage windows (five hours, a week) and logins expire. aims keeps trac
 | **Login expired** | a run that failed on a login error; `aims failover --reason login`; a live check | `aims login`, a run that succeeds, or `aims clear` |
 | **Not logged in** | the account's folder has no login | `aims login` |
 | **Near limit** | the last usage report has a window at or over its [threshold](#thresholds) (95% by default); `aims status` shows it as `limited` with the time left | when that window resets |
+| **On hold** | `aims hold <tool> <profile>` | `aims hold <tool> <profile> --off` |
 
 ## What aims does
 
@@ -33,7 +34,7 @@ aims tells the 5-hour limit from the weekly one by the provider's message ("sess
 
 A limit mark lasts until the reset time the provider gave ("resets 5pm", "try again in 2 hours") or the last usage report shows, and for 5 hours when neither says. `aims failover --minutes 90` sets it yourself.
 
-After a banked reset, a newer successful quota reading below the threshold for the same window overrides an older automatic plan-limit mark when choosing an account. The stored mark is kept; manual holds, short request-rate limits, unknown windows/percentages and login errors remain authoritative. A quota refresh can succeed while an old login-error mark still blocks CLI routing: it does not verify native model access. If that account already works in its provider CLI, `aims clear claude work` removes only its saved marks, keeping login files, quota readings and conversations.
+After a banked reset, a newer successful quota reading below the threshold for the same window overrides an older automatic plan-limit mark when choosing an account. The stored mark is kept; manual marks, short request-rate limits, unknown windows/percentages and login errors remain authoritative. A quota refresh can succeed while an old login-error mark still blocks CLI routing: it does not verify native model access. If that account already works in its provider CLI, `aims clear claude work` removes only its saved marks, keeping login files, quota readings and conversations.
 
 Every mark remembers who set it and the provider's message. The dashboard's card and `aims status --json` show it, and the line aims prints when it skips an account names it, with the command that removes it:
 
@@ -44,7 +45,7 @@ Every mark remembers who set it and the provider's message. The dashboard's card
 
 ## Before a session starts
 
-Every `aims claude` or `aims codex` without `@profile` checks the preferred account first (the terminal's pin, then the active account). If it is unusable, aims takes the next usable account in failover order and tells you which one it skipped and why. If every account looks limited, Codex is first asked whether that is still so (for free, through its app server), since a limit can lift before its mark does. If no account looks usable but one has a known reset, it tries the one with the earliest reset. Its warning lists each blocking reason, including login errors, and gives recovery hints; a login problem is not described as a quota limit. If no reset time is known, it starts the preferred one anyway, with a warning, so you still see the tool's own message. When a session starts on another account than the preferred one, Codex, which has no status line to show it, starts 2 seconds later, so what aims said can be read first.
+Every `aims claude` or `aims codex` without `@profile` checks the preferred account first (the terminal's pin, then the active account). If it is unusable, aims takes the next usable account in failover order and tells you which one it skipped and why. If every account looks limited, Codex is first asked whether that is still so (for free, through its app server), since a limit can lift before its mark does. If no account looks usable but one has a known reset, it tries the one with the earliest reset. Its warning lists each blocking reason, including login errors, and gives recovery hints; a login problem is not described as a quota limit. If no reset time is known, it starts the preferred one anyway (or, when that one is [on hold](#holding-an-account), the first account that is not), with a warning, so you still see the tool's own message. When every account is on hold, a session without `@profile` does not start and aims names the command that starts one. When a session starts on another account than the preferred one, Codex, which has no status line to show it, starts 2 seconds later, so what aims said can be read first.
 `@profile` means "this account, no matter what": aims warns if it looks unusable but does not switch.
 
 ## During a headless run
@@ -188,6 +189,21 @@ Codex renews without a request to the model (its app server reads the account wi
 | Windows | the Task Scheduler: task `aims keepalive` |
 
 It records your `PATH` so the background run finds `claude` and `codex`. `aims setup --keepalive` and `aims init --integrations keepalive` do the same as `on`, `aims doctor` reports whether it is on, and `aims clean` removes it. A login that has lapsed needs `aims login <tool> <profile>`.
+
+## Holding an account
+
+To keep an account out of rotation without logging it out, for example a work login you only want to use on purpose:
+
+```bash
+aims hold claude work         # aims picks it for nothing
+aims hold claude work --off   # back in rotation
+```
+
+A held account is never chosen on its own: not for a new session, not for a headless run repeated after a limit, not when a supervised conversation moves, and not as the account that resets first when every other one is limited. If it is the active account, new sessions use the next usable one, as when it is limited. It has no end date; it lasts until `--off`.
+
+An explicit choice still uses it: `aims claude@work` starts on it without a warning. `aims use claude work` makes it the active account, but warns that only explicit starts use it while it is on hold. `aims move work` refuses it, since a supervised conversation would not stay there.
+
+The hold is kept in the profile in `~/.aims/config.json` (`"held": true`), not with the usage marks: holding changes no login, credential, history or mark, and `aims clear` does not release it. `aims status` shows the account as `on hold`; `aims status --json` has `"held": true`, `"usable": false` and the reason `on hold`. Holding the only account that is not on hold is allowed, with a warning: new sessions then need `@profile`.
 
 ## Undoing a mark
 
