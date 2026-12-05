@@ -2,7 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/doguyilmaz/aims/internal/desktop"
 	"github.com/doguyilmaz/aims/internal/fsx"
@@ -69,7 +72,16 @@ func installApp(cmd *cobra.Command, from string, build bool) error {
 	if status := desktop.Inspect(); from == "" && status.Installed {
 		return printAppStatus(cmd, status, false)
 	}
-	if err := desktop.Install(cmd.Context(), appVersion, from, build, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+	// Ctrl-C cancels the install instead of killing aims, so it still
+	// unmounts the disk image and removes its staging files.
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	err := desktop.Install(ctx, appVersion, from, build, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	interrupted := ctx.Err() != nil && cmd.Context().Err() == nil
+	stop()
+	if interrupted {
+		return ui.ErrCancelled
+	}
+	if err != nil {
 		return err
 	}
 	if desktop.Inspect().CLIPath == "" {

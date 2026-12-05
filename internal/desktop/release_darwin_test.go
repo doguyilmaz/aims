@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -327,5 +329,34 @@ func TestReleaseWarnsWhenTheImageStaysMounted(t *testing.T) {
 	}
 	if !strings.Contains(progress.String(), "warning: could not unmount") || !strings.Contains(progress.String(), "aims-app-release-") {
 		t.Fatalf("no unmount warning:\n%s", progress.String())
+	}
+}
+
+func TestCancelledReleaseInstallStillDetaches(t *testing.T) {
+	// The fake spctl reports through a FIFO once the image is mounted, and the
+	// install is cancelled (as Ctrl-C does) while it hangs.
+	ready := filepath.Join(t.TempDir(), "ready")
+	if err := syscall.Mkfifo(ready, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_READY", ready)
+	log := fakeTools(t, map[string]string{"hdiutil": fakeAttach, "spctl": `case "$*" in *execute*) echo > "$FAKE_READY"; exec sleep 30;; esac`})
+	release, _ := fakeRelease(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		if data, err := os.ReadFile(ready); err == nil && len(data) > 0 {
+			cancel()
+		}
+	}()
+	dest := filepath.Join(t.TempDir(), "Aims Usage.app")
+	if err := release.install(ctx, dest, io.Discard); err == nil {
+		t.Fatal("cancelled install succeeded")
+	}
+	if data, _ := os.ReadFile(log); !strings.Contains(string(data), "hdiutil detach") {
+		t.Fatalf("cancelled install left the image mounted:\n%s", data)
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Fatalf("cancelled install left an app: %v", err)
 	}
 }
