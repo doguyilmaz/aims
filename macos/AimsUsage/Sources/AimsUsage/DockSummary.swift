@@ -60,19 +60,20 @@ struct DockSummary {
             account.includes(row)
                 && (row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true)
         }.flatMap { row in
-            (row.windows ?? []).filter { focus.includes($0) && !$0.needsRefresh(at: now) }
-                .map { (row: row, window: $0) }
+            let state = ReadingState(row: row, provider: provider, now: now)
+            // A window past its reset keeps no percentage, current or cached.
+            return (row.windows ?? []).filter(focus.includes)
+                .map { (row: row, window: WindowReading(window: $0, state: state, now: now)) }
+                .filter { !$0.window.isReset }
         }
-        let current =
-            providerFailure != nil
-            ? [] : readings.filter { !$0.row.isStale(at: now) && $0.row.error == nil }.map(\.window)
-        let currentPercent = current.compactMap(\.validPercent).max()
-        if current.contains(where: { $0.limited == true }) {
+        let current = readings.map(\.window).filter(\.warns)
+        let currentPercent = current.compactMap(\.percent).max()
+        if current.contains(where: \.blocked) {
             reading = .blocked(currentPercent)
         } else if let currentPercent {
             reading = .current(currentPercent)
         } else if let cached = readings.compactMap({ item -> (percent: Double, observedAt: Date?)? in
-            guard let percent = item.window.validPercent else { return nil }
+            guard let percent = item.window.percent else { return nil }
             return (percent, item.row.observedAt)
         }).max(by: { $0.percent < $1.percent }) {
             reading = .cached(cached.percent, cached.observedAt)

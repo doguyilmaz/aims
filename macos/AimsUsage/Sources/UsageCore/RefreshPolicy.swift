@@ -1,0 +1,76 @@
+import Foundation
+
+/// Remembers when each account's usage last rose. The snapshot has no "last
+/// used" time and every refresh restamps `observedAt`, so a rising percentage
+/// between two reads, cached or live, is the activity signal.
+public struct UsageActivity: Sendable {
+    private var percents: [String: Double] = [:]
+    private(set) var lastRise: [String: Date] = [:]
+    private(set) var watchingSince: Date?
+
+    public init() {}
+
+    public mutating func observe(_ snapshot: UsageSnapshot, at now: Date) {
+        if watchingSince == nil { watchingSince = now }
+        for provider in snapshot.providers {
+            for row in provider.rows {
+                let account = "\(provider.id)/\(row.id)"
+                for window in row.windows ?? [] {
+                    guard let percent = window.validPercent else { continue }
+                    let key = "\(account)/\(window.id ?? window.label)"
+                    // A drop is a reset, not use.
+                    if let previous = percents[key], percent > previous { lastRise[account] = now }
+                    percents[key] = percent
+                }
+            }
+        }
+    }
+
+    func active(_ account: String, within seconds: TimeInterval, now: Date) -> Bool {
+        lastRise[account].map { now.timeIntervalSince($0) <= seconds } ?? false
+    }
+}
+
+/// How long to wait between automatic provider refreshes.
+public enum RefreshPolicy {
+    /// An account in use and close to its limit.
+    public static let active: Duration = .seconds(150)
+    public static let standard: Duration = .seconds(300)
+    /// Nothing used for half an hour; also the back-off cap.
+    public static let idle: Duration = .seconds(1_200)
+
+    static let activeWindow: TimeInterval = 15 * 60
+    static let idleAfter: TimeInterval = 30 * 60
+    /// Near = within 15 points of the failover threshold.
+    static let nearMargin: Double = 15
+
+    /// `failures` counts consecutive failed provider refreshes; each doubles the interval, up to `idle`.
+    public static func interval(
+        snapshot: UsageSnapshot?, activity: UsageActivity, now: Date, failures: Int = 0
+    ) -> Duration {
+        let base = baseInterval(snapshot: snapshot, activity: activity, now: now)
+        guard failures > 0 else { return base }
+        return min(base * (1 << min(failures, 4)), idle)
+    }
+
+    private static func baseInterval(snapshot: UsageSnapshot?, activity: UsageActivity, now: Date) -> Duration {
+        guard let snapshot else { return standard }
+        let accounts = snapshot.providers.flatMap { provider in
+            provider.rows.map { (key: "\(provider.id)/\($0.id)", row: $0) }
+        }
+        let hot = accounts.contains { account in
+            activity.active(account.key, within: activeWindow, now: now)
+                && (account.row.windows ?? []).contains { window in
+                    guard !window.needsRefresh(at: now) else { return false }
+                    return window.limited == true
+                        || (window.validPercent ?? 0) >= UsageLevel.threshold - nearMargin
+                }
+        }
+        if hot { return active }
+        // Idle needs half an hour of watching: right after launch nothing has risen yet, which says nothing.
+        guard let since = activity.watchingSince, now.timeIntervalSince(since) >= idleAfter,
+            !accounts.contains(where: { activity.active($0.key, within: idleAfter, now: now) })
+        else { return standard }
+        return idle
+    }
+}
