@@ -1,0 +1,67 @@
+# Setup: personal (existing login) and work, both logged in.
+exec claude auth login --email me@gmail.com
+exec aims init --yes --tools claude --integrations none
+exec aims login claude work
+
+# Without a value it prints each tool's strategy: order by default.
+exec aims failover strategy
+stdout '^claude  order$'
+stdout '^codex  order$'
+exec aims failover strategy claude
+stdout '^claude  order$'
+! stdout 'codex'
+exec aims failover strategy --json
+stdout '"claude": "order"'
+stdout '"codex": "order"'
+
+# Setting one keeps it in the config; the other tool keeps the default.
+exec aims failover strategy codex reset-first
+stdout '^codex  reset-first$'
+grep '"strategy": "reset-first"' $HOME/.aims/config.json
+exec aims failover strategy --json
+stdout '"claude": "order"'
+stdout '"codex": "reset-first"'
+exec aims failover strategy codex --json
+stdout '^\{\s*"codex": "reset-first"\s*\}$'
+! stdout 'claude'
+
+# aims status shows the strategy of each tool.
+exec aims failover strategy claude reset-first
+exec aims status claude --json
+stdout '"strategy": "reset-first"'
+exec aims status claude
+stdout 'reset-first: new sessions start on the usable account that resets soonest'
+
+# order is the default, so setting it drops the key.
+exec aims failover strategy claude order
+stdout '^claude  order$'
+exec aims failover strategy codex order
+! grep '"strategy"' $HOME/.aims/config.json
+exec aims status claude --json
+stdout '"strategy": "order"'
+exec aims status claude
+! stdout 'reset-first'
+
+# Invalid input changes nothing.
+! exec aims failover strategy claude soonest
+stderr 'unknown strategy "soonest" \(expected order or reset-first\)'
+! exec aims failover strategy nothing order
+stderr 'unknown tool'
+! exec aims failover strategy claude reset-first --json
+stderr '--json only prints'
+! exec aims failover strategy claude reset-first extra
+stderr 'accepts at most 2 arg'
+! grep '"strategy"' $HOME/.aims/config.json
+
+# An unknown strategy in the config is an error, not a silent default.
+exec aims failover strategy claude reset-first
+cp $HOME/.aims/config.json config.ok
+cp bogus.json $HOME/.aims/config.json
+! exec aims failover strategy
+stderr 'invalid claude strategy "bogus" in config.json'
+cp config.ok $HOME/.aims/config.json
+exec aims failover strategy claude
+stdout '^claude  reset-first$'
+
+-- bogus.json --
+{"version": 1, "tools": {"claude": {"strategy": "bogus"}}}

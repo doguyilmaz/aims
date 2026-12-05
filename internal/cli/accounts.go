@@ -405,6 +405,88 @@ aims failover codex --to work --minutes 90`,
 	cmd.Flags().StringVar(&reason, "reason", "", "limit (default) or login")
 	cmd.Flags().BoolVar(&resume, "resume", false, "continue the last conversation on the new account")
 	cmd.AddCommand(newFailoverThresholdCmd())
+	cmd.AddCommand(newFailoverStrategyCmd())
+	return cmd
+}
+
+func newFailoverStrategyCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "strategy [tool] [order|reset-first]",
+		Short: "Choose how aims picks among the usable accounts",
+		Long: "order (the default): new sessions start on the active account, and a\n" +
+			"session at a limit moves to the next usable one in the configured order and\n" +
+			"comes back once the active one works again.\n\n" +
+			"reset-first: new sessions, and a session at a limit, go to the usable account\n" +
+			"whose weekly window resets soonest (then its five-hour one, then the order),\n" +
+			"to spend quota a reset would otherwise throw away. A running conversation\n" +
+			"stays where it is until that account is about to run out or is put on hold.\n\n" +
+			"Held, limited and logged-out accounts are never picked; an explicit start\n" +
+			"(aims claude@work) is not affected. Without a value it prints the strategy\n" +
+			"of each tool, or of the one named.",
+		Example: `aims failover strategy
+aims failover strategy codex reset-first
+aims failover strategy claude order
+aims failover strategy --json`,
+		Args: cobra.MaximumNArgs(2),
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			switch len(args) {
+			case 0:
+				return tools.Names(), cobra.ShellCompDirectiveNoFileComp
+			case 1:
+				return config.Strategies, cobra.ShellCompDirectiveNoFileComp
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var a tool.Adapter
+			if len(args) > 0 {
+				var err error
+				if a, err = parseTool(args[0]); err != nil {
+					return err
+				}
+			}
+			var cfg *config.Config
+			var err error
+			if len(args) == 2 {
+				value := args[1]
+				if !config.ValidStrategy(value) || value == "" {
+					return fmt.Errorf("unknown strategy %q (expected %s)", value, strings.Join(config.Strategies, " or "))
+				}
+				if asJSON {
+					return errors.New("--json only prints the strategies; drop it to set one")
+				}
+				if value == config.StrategyOrder {
+					value = "" // the default, kept out of the config
+				}
+				cfg, err = config.Update(func(c *config.Config) error {
+					c.Tools[a.ID()].Strategy = value
+					return nil
+				})
+			} else {
+				cfg, err = config.Load()
+			}
+			if err != nil {
+				return err
+			}
+			ids := tools.IDs()
+			if a != nil {
+				ids = []tool.ID{a.ID()}
+			}
+			if asJSON {
+				out := map[tool.ID]string{}
+				for _, id := range ids {
+					out[id] = cfg.Strategy(id)
+				}
+				return writeJSON(cmd, out)
+			}
+			for _, id := range ids {
+				fmt.Fprintln(cmd.OutOrStdout(), string(id)+"  "+cfg.Strategy(id))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print each tool's strategy as JSON")
 	return cmd
 }
 

@@ -234,6 +234,9 @@ func RenderStatus(s *Styles, report []ops.ToolStatus, cfg *config.Config, others
 		if t.Project != "" {
 			b.WriteString("  " + s.Dim.Render("order of "+Where(t.Project)+"; elsewhere "+strings.Join(t.Everywhere, " → ")) + "\n")
 		}
+		if t.Strategy == config.StrategyResetFirst && cfg.Failover.Auto && len(t.Profiles) > 1 {
+			b.WriteString("  " + s.Dim.Render("reset-first: new sessions start on the usable account that resets soonest") + "\n")
+		}
 		for _, p := range t.Profiles {
 			mark, name := "  ", p.Name
 			if p.Active {

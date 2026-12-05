@@ -33,6 +33,24 @@ func TestOutlook(t *testing.T) {
 	}
 }
 
+func TestPlanStrategy(t *testing.T) {
+	ts := ToolStatus{Active: "personal", Strategy: config.StrategyOrder, Next: "work", Profiles: []ProfileStatus{{Name: "personal"}, {Name: "work"}}}
+	if got := ts.Plan(true); got != "new sessions: personal (auto → work)" {
+		t.Errorf("order: %q", got)
+	}
+	ts.Strategy = config.StrategyResetFirst
+	if got := ts.Plan(true); got != "new sessions: work (auto, reset-first)" {
+		t.Errorf("reset-first: %q", got)
+	}
+	ts.Next = ""
+	if got := ts.Plan(true); got != "new sessions: personal (auto, reset-first)" {
+		t.Errorf("reset-first, none usable: %q", got)
+	}
+	if got := ts.Plan(false); got != "new sessions: personal (auto off)" {
+		t.Errorf("auto off: %q", got)
+	}
+}
+
 // A profile whose writer locks are still its own, and one with an unused
 // index copy, each get a tip.
 func TestSharingTips(t *testing.T) {

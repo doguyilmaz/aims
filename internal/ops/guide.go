@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -143,6 +144,9 @@ func (t ToolStatus) Plan(auto bool) string {
 	if len(others) == 0 {
 		return "new sessions: " + t.Active + " (auto, others on hold)"
 	}
+	if t.Strategy == config.StrategyResetFirst {
+		return "new sessions: " + cmp.Or(t.Next, t.Active) + " (auto, reset-first)"
+	}
 	return "new sessions: " + t.Active + " (auto → " + profiles.Names(others, ", ") + ")"
 }
 
@@ -176,6 +180,9 @@ func (t ToolStatus) Outlook(auto bool) string {
 	case len(usable) == 0:
 		return "no account works now; sessions wait"
 	case !slices.Contains(usable, t.Active):
+		if t.Strategy == config.StrategyResetFirst && t.Next != "" {
+			return "new sessions start on " + t.Next
+		}
 		return "new sessions start on " + usable[0]
 	case len(usable) == 1 && len(t.Profiles) > 1:
 		return "a session at its limit has nowhere to move"
