@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -72,29 +73,43 @@ func TestRunCapturedStdin(t *testing.T) {
 	}
 }
 
+func shortGraces(t *testing.T) {
+	pipe, kill := pipeGrace, killGrace
+	pipeGrace, killGrace = 100*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { pipeGrace, killGrace = pipe, kill })
+}
+
 func TestRunCapturedTimeout(t *testing.T) {
 	bin := sh(t)
+	shortGraces(t)
 	var out syncBuf
 	start := time.Now()
-	c, err := RunCaptured(bin, []string{"-c", "trap '' TERM; sleep 30"}, CaptureOptions{Stdout: &out, Stderr: &out, Timeout: 200 * time.Millisecond})
+	// exec keeps the ignored TERM, so the kill reaches the sleep itself.
+	c, err := RunCaptured(bin, []string{"-c", "trap '' TERM; exec sleep 30"}, CaptureOptions{Stdout: &out, Stderr: &out, Timeout: 200 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Code == 0 || time.Since(start) > 15*time.Second || !strings.Contains(out.String(), "stopped after") {
+	if c.Code == 0 || time.Since(start) > 5*time.Second || !strings.Contains(out.String(), "stopped after") {
 		t.Fatalf("code=%d after %v: %q", c.Code, time.Since(start), out.String())
 	}
 }
 
 func TestRunCapturedDoesNotWaitForLeftovers(t *testing.T) {
 	bin := sh(t)
-	var out syncBuf
+	shortGraces(t)
+	var out, pid syncBuf
 	start := time.Now()
 	// The child exits at once; a background process keeps stdout open.
-	c, err := RunCaptured(bin, []string{"-c", "echo done; (sleep 30) & exit 0"}, CaptureOptions{Stdout: &out, Stderr: &out})
+	c, err := RunCaptured(bin, []string{"-c", "echo done; sleep 30 & echo $! >&2; exit 0"}, CaptureOptions{Stdout: &out, Stderr: &pid})
+	if n, convErr := strconv.Atoi(strings.TrimSpace(pid.String())); convErr == nil {
+		if p, findErr := os.FindProcess(n); findErr == nil {
+			t.Cleanup(func() { _ = p.Kill() })
+		}
+	}
 	if err != nil || c.Code != 0 {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("waited %v for a leftover process", d)
 	}
 	c.Flush()
@@ -105,7 +120,7 @@ func TestRunCapturedDoesNotWaitForLeftovers(t *testing.T) {
 
 func TestOutputTimeout(t *testing.T) {
 	bin := sh(t)
-	if _, code, err := Output(bin, []string{"-c", "sleep 10"}, nil, 100*time.Millisecond); err == nil || code != -1 {
+	if _, code, err := Output(bin, []string{"-c", "exec sleep 10"}, nil, 100*time.Millisecond); err == nil || code != -1 {
 		t.Fatalf("code=%d err=%v", code, err)
 	}
 	out, code, err := Output(bin, []string{"-c", "echo hi; exit 4"}, nil, 5*time.Second)

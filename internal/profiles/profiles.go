@@ -243,6 +243,10 @@ func sharingLayout(cfg *config.Config, a tool.Adapter) tool.Layout {
 	return l
 }
 
+// RepairWait is how long a launch or doctor waits for another aims process
+// repairing a tool's shared folders.
+var RepairWait = 5 * time.Second
+
 // Sync links a profile's shared entries to the hub, and detaches what it
 // should no longer share (a sharing mode or exclude changed later).
 func Sync(cfg *config.Config, a tool.Adapter, name string, fix bool) []links.Report {
@@ -261,7 +265,7 @@ func Sync(cfg *config.Config, a tool.Adapter, name string, fix bool) []links.Rep
 	// Profiles of a tool share one hub: two launches repairing links at once
 	// could move the same file twice. A launch that cannot get the lock skips
 	// repair, then RequireIsolation verifies any pending privacy transition.
-	unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), string(a.ID())+"-links"), 5*time.Second)
+	unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), string(a.ID())+"-links"), RepairWait)
 	if err != nil || !ok {
 		return []links.Report{{Name: dir, Action: links.Conflict, Quiet: true, Detail: "another aims process is repairing the shared folders; skipped"}}
 	}
@@ -299,7 +303,7 @@ func RepairSharing(cfg *config.Config, a tool.Adapter, name string) []links.Repo
 	if err := HomeConflict(cfg, a, name); err != nil {
 		return []links.Report{{Name: name, Action: links.Conflict, Detail: err.Error()}}
 	}
-	unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), string(a.ID())+"-links"), 5*time.Second)
+	unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), string(a.ID())+"-links"), RepairWait)
 	if err != nil || !ok {
 		return []links.Report{{Name: name, Action: links.Conflict, Detail: "cannot acquire the shared-folder repair lock"}}
 	}

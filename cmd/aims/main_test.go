@@ -23,6 +23,7 @@ func TestMain(m *testing.M) {
 		ext := filepath.Ext(os.Args[0])
 		os.Args[0] = strings.TrimSuffix(os.Args[0], ext) + strings.ToLower(ext)
 	}
+	testutil.QuickRaceExit()
 	testscript.Main(m, map[string]func(){
 		"aims":   func() { os.Exit(cli.Execute("v1.2.3")) },
 		"claude": func() { os.Exit(fake.Claude()) },

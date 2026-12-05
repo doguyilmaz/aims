@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
@@ -14,6 +15,12 @@ import (
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
+
+func shortLockWait(t *testing.T) {
+	wait := fsx.LockWait
+	fsx.LockWait = 100 * time.Millisecond
+	t.Cleanup(func() { fsx.LockWait = wait })
+}
 
 type failingSeeder struct{ tool.Adapter }
 
@@ -55,6 +62,7 @@ func TestAddDoesNotRegisterOrActivateAnIncompleteHome(t *testing.T) {
 
 func TestStateFailureKeepsRegistrationAndRecreationClearsLateOldCache(t *testing.T) {
 	testutil.Sandbox(t)
+	shortLockWait(t)
 	a := tools.Get("codex")
 	if _, err := AddProfile(a, "work", AddOptions{Share: config.ShareNone}); err != nil {
 		t.Fatal(err)
@@ -131,6 +139,7 @@ func purgeFixture(t *testing.T) (*config.Config, string) {
 
 func TestPurgeCannotLogOutOrDeleteBeforeConfigCheckpoint(t *testing.T) {
 	testutil.Sandbox(t)
+	shortLockWait(t)
 	cfg, marker := purgeFixture(t)
 	unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), "config.json"), 0)
 	if err != nil || !ok {

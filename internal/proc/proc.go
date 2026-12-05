@@ -317,6 +317,7 @@ func RunCaptured(bin string, args []string, o CaptureOptions) (*Captured, error)
 			defer timer.Stop()
 			timeout = timer.C
 		}
+		grace := killGrace
 		go func() {
 			select {
 			case <-exited:
@@ -329,7 +330,7 @@ func RunCaptured(bin string, args []string, o CaptureOptions) (*Captured, error)
 			_ = terminate(cmd.Process)
 			select {
 			case <-exited:
-			case <-time.After(5 * time.Second):
+			case <-time.After(grace):
 				_ = cmd.Process.Kill()
 			}
 		}()
@@ -383,8 +384,9 @@ func RunCaptured(bin string, args []string, o CaptureOptions) (*Captured, error)
 	return &Captured{Code: code, Committed: wasCommitted, AnalysisIncomplete: outSkipped || errSkipped, flush: commit}, ctx.Err()
 }
 
-// pipeGrace is how long output may keep arriving after the tool exits.
-const pipeGrace = 2 * time.Second
+// pipeGrace is how long output may keep arriving after the tool exits, and
+// killGrace how long a stopped tool may take to exit before it is killed.
+var pipeGrace, killGrace = 2 * time.Second, 5 * time.Second
 
 var lineMu sync.Mutex
 

@@ -23,7 +23,6 @@ import (
 const continuePrompt = "continue. This session just restarted on another account: MCP tools may take a few seconds to reconnect, so retry a missing tool before asking the user."
 
 const (
-	pollEvery = time.Second
 	stopGrace = 5 * time.Second
 	// wakeAfter is how long after a limit's reset a waiting conversation is
 	// continued: a little later than the tool would itself, so its own
@@ -38,6 +37,8 @@ const (
 )
 
 var (
+	// pollEvery is how often a session reads what its tool reported.
+	pollEvery = time.Second
 	// recheck is how often an idle session, or one waiting for a reset,
 	// looks whether it should move.
 	recheck = 30 * time.Second

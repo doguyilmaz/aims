@@ -290,11 +290,14 @@ func Lock(path string, wait time.Duration) (unlock func(), ok bool, err error) {
 	}
 }
 
+// LockWait is how long WithLock waits for another aims process to let go.
+var LockWait = 3 * time.Second
+
 // WithLock runs fn while holding an exclusive lock file next to path, so two
 // aims processes (a status line refresh and a launch, say) cannot interleave a
 // read-modify-write of the same file.
 func WithLock(path string, fn func() error) error {
-	unlock, ok, err := Lock(path, 3*time.Second)
+	unlock, ok, err := Lock(path, LockWait)
 	if err != nil {
 		return err
 	}

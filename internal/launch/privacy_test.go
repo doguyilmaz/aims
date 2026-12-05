@@ -26,6 +26,9 @@ func TestSessionRefusesPendingPrivacyChangeWhenRepairLockBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Tools["codex"].Profiles["a"].Share = config.ShareSettings
+	wait := profiles.RepairWait
+	profiles.RepairWait = 100 * time.Millisecond
+	t.Cleanup(func() { profiles.RepairWait = wait })
 	unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), "codex-links"), time.Second)
 	if err != nil || !ok {
 		t.Fatalf("lock: %v", err)

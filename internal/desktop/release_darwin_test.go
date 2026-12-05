@@ -142,8 +142,19 @@ func TestReleaseRejectsMismatchedMetadataAndAdHocSignatures(t *testing.T) {
 		t.Fatalf("sign test app: %s: %v", output, err)
 	}
 	image := filepath.Join(t.TempDir(), "app.dmg")
-	if output, err := exec.Command("/usr/bin/hdiutil", "create", "-quiet", "-fs", "HFS+", "-volname", "Aims Usage", "-srcfolder", filepath.Dir(bundle), image).CombinedOutput(); err != nil {
+	if output, err := exec.Command("/usr/bin/hdiutil", "create", "-quiet", "-size", "2m", "-fs", "HFS+", "-layout", "NONE", "-volname", "Aims Usage", image).CombinedOutput(); err != nil {
 		t.Fatalf("create test image: %s: %v", output, err)
+	}
+	mount := t.TempDir()
+	if output, err := exec.Command("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", mount, image).CombinedOutput(); err != nil {
+		t.Fatalf("attach test image: %s: %v", output, err)
+	}
+	copied, copyErr := exec.Command("/usr/bin/ditto", bundle, filepath.Join(mount, filepath.Base(bundle))).CombinedOutput()
+	if output, err := exec.Command("/usr/bin/hdiutil", "detach", "-quiet", mount).CombinedOutput(); err != nil {
+		t.Fatalf("detach test image: %s: %v", output, err)
+	}
+	if copyErr != nil {
+		t.Fatalf("fill test image: %s: %v", copied, copyErr)
 	}
 	contents, err := os.ReadFile(image)
 	if err != nil {
