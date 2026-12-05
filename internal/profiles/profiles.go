@@ -561,6 +561,7 @@ func later(a, b time.Time) time.Time {
 func EvaluateAll(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter) []Evaluation {
 	order := cfg.Tools[a.ID()].Order
 	out := make([]Evaluation, len(order))
+	cfg.EnsureHub(a.ID()) // Evaluate would record it from every goroutine at once
 	var wg sync.WaitGroup
 	for i, n := range order {
 		wg.Add(1)
