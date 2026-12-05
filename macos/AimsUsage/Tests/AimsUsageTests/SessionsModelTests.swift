@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+import UsageCore
+
+@testable import AimsUsage
+
+private let sessionsJSON = #"""
+    {"schemaVersion":1,"generatedAt":"2026-12-06T10:00:00Z","sessions":[
+      {"pid":4242,"tool":"claude","profile":"personal","mode":"watched","started":"2026-12-06T09:00:00Z","state":"idle"},
+      {"pid":4243,"tool":"claude","profile":"work","mode":"pinned","started":"2026-12-06T09:30:00Z"}]}
+    """#
+
+private let statusJSON = #"""
+    [{"tool":"claude","title":"Claude Code","installed":true,"profiles":[
+      {"name":"personal","active":true,"pinned":false,"dir":"/p","usable":true},
+      {"name":"work","active":false,"pinned":false,"dir":"/w","usable":true},
+      {"name":"spare","active":false,"pinned":false,"dir":"/s","usable":false,"reasons":["on hold"]}]}]
+    """#
+
+@MainActor @Test func readsSessionsAndWhereWatchedOnesCanMove() async {
+    var calls: [[String]] = []
+    let model = SessionsModel { arguments in
+        calls.append(arguments)
+        return Data((arguments.first == "status" ? statusJSON : sessionsJSON).utf8)
+    }
+    await model.load(accounts: true)
+    #expect(model.sessions.map(\.pid) == [4242, 4243])
+    #expect(calls == [["sessions", "--json"], ["status", "--json"]])
+    #expect(model.targets(for: model.sessions[0]).map(\.name) == ["work", "spare"])
+    #expect(model.targets(for: model.sessions[1]).isEmpty)
+    await model.load()
+    #expect(calls.count == 3, "the accounts are read once per opening")
+}
+
+@MainActor @Test func movesOnlyWatchedSessionsByPid() async {
+    var calls: [[String]] = []
+    let model = SessionsModel { arguments in
+        calls.append(arguments)
+        if arguments.first == "move" { throw CocoaError(.fileReadUnknown) }
+        return Data((arguments.first == "status" ? statusJSON : sessionsJSON).utf8)
+    }
+    await model.load()
+    await model.move(model.sessions[1], to: "personal")
+    #expect(!calls.contains { $0.first == "move" })
+    await model.move(model.sessions[0], to: "work")
+    #expect(calls.contains(["move", "--session", "4242", "work"]))
+    #expect(model.moveErrors[4242] != nil)
+    #expect(model.moving.isEmpty)
+}
+
+@MainActor @Test func thePreviewChangesNothingAndReadsAsFresh() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let sessions = dir.appendingPathComponent("sessions.json")
+    try Data(sessionsJSON.utf8).write(to: sessions)
+    let model = SessionsModel.preview(sessions: sessions, status: nil)
+    await model.load()
+    #expect(model.readOnly && model.sessions.count == 2)
+    let started = try #require(model.sessions[0].started)
+    #expect(abs(started.timeIntervalSinceNow + 3_600) < 60)
+    await model.move(model.sessions[0], to: "work")
+    #expect(model.moveErrors.isEmpty)
+}
+
+@MainActor @Test func stateChipsSayWhatASessionDoes() {
+    let now = Date()
+    func chip(_ s: SessionStatus) -> String { SessionStateChip.label(s, now: now).0 }
+    #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .running)) == "Running")
+    #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .idle)) == "Idle")
+    #expect(
+        chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .moving, moving: .init(to: "b", why: "limit")))
+            == "Moving to b")
+    #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .waiting, waiting: .init(on: "b", at: nil))) == "Waits for b")
+    #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .waiting, waiting: .init(on: "a", at: nil))) == "Waits")
+    #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .pinned)) == "Pinned")
+    #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .unwatched)) == "Auto off")
+    #expect(SessionsSection.moveExplanation(.init(pid: 1, tool: "codex", profile: "a", mode: .watched), to: "b").contains("not sent yet is lost"))
+}
