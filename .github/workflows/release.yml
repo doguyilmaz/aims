@@ -125,6 +125,9 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cli-darwin
@@ -142,19 +145,14 @@ jobs:
         with:
           subject-path: ${{ steps.archive.outputs.path }}
       - name: Attach the app to the draft
+        id: upload
         env:
           ARCHIVE: ${{ steps.archive.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          name=$(basename "$ARCHIVE")
-          # A re-run replaces the line of an earlier archive.
-          grep -vF "  $name" "$RUNNER_TEMP/cli/checksums.txt" > dist/checksums.txt
-          (cd dist && shasum -a 256 "$name") >> dist/checksums.txt
-          gh release upload "$TAG" "$ARCHIVE" dist/checksums.txt --clobber
+        run: scripts/attach-app-release.sh "$TAG" "$ARCHIVE" "$RUNNER_TEMP/cli/checksums.txt"
       - name: Ring the tapster hub
-        if: ${{ vars.TAPSTER_DOORBELL != '' }}
+        if: ${{ steps.upload.outputs.uploaded == 'true' && vars.TAPSTER_DOORBELL != '' }}
         continue-on-error: true
         env:
           DOORBELL: ${{ vars.TAPSTER_DOORBELL }}

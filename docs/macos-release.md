@@ -4,7 +4,7 @@ Every `vMAJOR.MINOR.PATCH` tag ships the CLI and Aims Usage.app together on one 
 
 1. The `release` job in [release.yml](../.github/workflows/release.yml) runs the race tests, opens a draft with GoReleaser, attests the CLI archives and hands `checksums.txt` and the darwin archives to the next job as a workflow artifact.
 2. The `app` job on macOS, with a read-only token, verifies those archives against that `checksums.txt`, joins their `aims` binaries into a universal one, builds the app around it with `AIMS_USAGE_RELEASE=1 scripts/build-macos-app.sh` (ad hoc signed, both version keys equal to the tag) and packs `Aims-Usage-<version>.app.tar.gz`. Nothing it uses comes from the draft.
-3. The `app-attach` job attests the archive, adds it to the artifact's `checksums.txt` and uploads both to the draft. Then it rings the hub.
+3. The `app-attach` job attests the archive and, with [attach-app-release.sh](../scripts/attach-app-release.sh), adds it to the artifact's `checksums.txt` and uploads the archive, then `checksums.txt`, to the draft. Then it rings the hub. A re-run after tapster published the release changes nothing and rings no one.
 4. The hub checks the app, signs and notarizes it with its Developer ID, builds the DMG, signs the DMG and `appcast.xml` with the app's Sparkle key, publishes `Aims-Usage-<version>.dmg`, `appcast.xml` and `checksums.txt` on the same release, and writes the `aims-usage` cask.
 
 Prerelease tags get no app, and tapster publishes no prerelease of this repository.
