@@ -35,6 +35,7 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 | Check each login is the right account | Settings → Accounts → Verify |
 | Account new sessions start on | Settings → Accounts → Use for new sessions |
 | Keep an account out of automatic switching | Settings → Accounts → In rotation |
+| Spend the account that resets first | Settings → Accounts → the menu next to Verify (`aims failover strategy`) |
 | When aims switches accounts | Settings → Accounts → Every account, or an account's 5h / 7d |
 
 On Settings → Accounts, turning **In rotation** off runs `aims hold <tool> <profile>`: the account stays available for an explicit `@profile` start but is skipped by automatic choices, and its row is dimmed with an On hold badge. The 5h and 7d steppers set the usage at which an account counts as near its limit (`aims failover threshold`); a value marked global follows **Every account**, and **Use global** drops an account's own.

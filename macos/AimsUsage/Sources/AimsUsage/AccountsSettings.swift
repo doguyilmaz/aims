@@ -34,6 +34,21 @@ struct AccountsSettings: View {
                     HStack {
                         Text(tool.title)
                         Spacer()
+                        if let strategy = tool.strategy, tool.profiles.count > 1 {
+                            Picker(
+                                "Account choice",
+                                selection: Binding(
+                                    get: { strategy },
+                                    set: { value in Task { await accounts.setStrategy(tool.tool, value) } })
+                            ) {
+                                Text("In order").tag("order")
+                                Text("Reset first").tag("reset-first")
+                            }
+                            .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
+                            .disabled(accounts.readOnly || accounts.changing.contains(tool.tool))
+                            .help(
+                                "In order: the active account first, then your order. Reset first: the usable account whose weekly limit resets soonest, so quota is not lost at the reset. aims failover strategy \(tool.tool)")
+                        }
                         if !tool.profiles.isEmpty {
                             Button(accounts.verifying.contains(tool.tool) ? "Verifying…" : "Verify") {
                                 Task { await accounts.verify(tool.tool) }

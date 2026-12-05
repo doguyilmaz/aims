@@ -6,6 +6,8 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
     public let title: String
     public let installed: Bool
     public let profiles: [AccountStatus]
+    /// How aims picks among usable accounts: "order" or "reset-first". nil from an aims without strategies.
+    public let strategy: String?
 
     public var id: String { tool }
 
@@ -13,7 +15,7 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
         try aimsDecoder().decode([Self].self, from: data)
     }
 
-    private enum CodingKeys: String, CodingKey { case tool, title, installed, profiles }
+    private enum CodingKeys: String, CodingKey { case tool, title, installed, profiles, strategy }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -21,6 +23,7 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
         title = try c.decode(String.self, forKey: .title)
         installed = try c.decode(Bool.self, forKey: .installed)
         profiles = try c.decodeIfPresent([AccountStatus].self, forKey: .profiles) ?? []
+        strategy = try c.decodeIfPresent(String.self, forKey: .strategy)
     }
 }
 

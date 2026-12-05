@@ -65,3 +65,12 @@ import Testing
     #expect(accounts.contains { $0.held == true })
     #expect(accounts.contains { $0.ownThresholds.weekly != 0 })
 }
+
+@Test func strategyIsReadWhenTheCLIReportsIt() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Fixtures/status.json")
+    let tools = try ToolAccounts.decode(Data(contentsOf: fixture))
+    #expect(tools.map(\.strategy) == ["reset-first", "order"])
+    let old = try ToolAccounts.decode(Data(#"[{"tool":"claude","title":"Claude Code","installed":true}]"#.utf8))
+    #expect(old[0].strategy == nil)
+}
