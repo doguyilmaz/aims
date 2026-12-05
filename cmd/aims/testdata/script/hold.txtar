@@ -1,0 +1,86 @@
+# Setup: personal (existing login) and work, both logged in.
+exec claude auth login --email me@gmail.com
+exec aims init --yes --tools claude --integrations none
+exec aims login claude work
+
+# Holding a profile that does not exist names the tool's profiles.
+! exec aims hold claude nobody
+stderr 'no claude profile "nobody"; claude has: personal, work'
+! exec aims hold gemini work
+stderr 'unknown tool "gemini"'
+! exec aims hold claude
+stderr 'accepts 2 arg'
+
+# A held active profile: new sessions go to the next account, as when it
+# is limited. The hold is kept in the config, not with the usage marks.
+exec aims hold claude personal
+stderr 'claude/personal is on hold: aims picks it for no session until aims hold claude personal --off'
+grep '"held": true' $HOME/.aims/config.json
+! grep 'held' $HOME/.aims/state.json
+exec aims status claude
+stdout '● personal .*on hold'
+stdout 'work .*ready .*standing in for personal'
+stdout 'new sessions start on work'
+exec aims status claude --json
+stdout '"held": true'
+stdout '"held": false'
+stdout '"on hold"'
+exec aims claude
+stdout 'claude interactive as work'
+stderr 'claude: personal is on hold, so this session uses work'
+exec aims hold claude personal
+stderr 'claude/personal is already on hold'
+
+# A failed headless run is not retried on a held account.
+exec aims hold claude personal --off
+stderr 'claude/personal is back in rotation'
+exec aims hold claude work
+cp LIMITED $HOME/.claude/LIMITED
+! exec aims claude -p --output-format stream-json -- hello
+stdout 'hit your session limit'
+stderr 'claude/personal hit its usage limit; new runs will use another profile \(no other usable profile\)'
+! stderr 'retrying'
+
+# Nor is it the account a session waits for when every other one is limited.
+exec aims claude
+stdout 'claude interactive as default'
+stderr 'no account looks usable: .*work is on hold.*trying personal \(earliest known reset'
+rm $HOME/.claude/LIMITED
+exec aims clear claude
+
+# Starting it by name still uses it, with no warning.
+exec aims claude@work
+stdout 'claude interactive as work'
+! stderr 'may not work'
+
+# Choosing it with aims use says that only explicit starts use it.
+exec aims use claude work
+stderr 'claude/work is on hold: only explicit starts \(aims claude@work\) use it'
+exec aims claude
+stdout 'claude interactive as default'
+
+# Holding the last free account is allowed, with a warning; new sessions
+# then need an explicit choice.
+exec aims hold claude personal
+stderr 'every Claude Code account is on hold: new sessions need an explicit choice, e.g. aims claude@personal'
+! exec aims claude
+stderr 'every claude profile is on hold; start one by name \(aims claude@work\) or release it: aims hold claude work --off'
+exec aims status claude
+stdout 'every account is on hold'
+exec aims claude@personal
+stdout 'claude interactive as default'
+
+# --off puts it back.
+exec aims hold claude work --off
+stderr 'claude/work is back in rotation'
+exec aims hold claude work --off
+stderr 'claude/work is not on hold'
+exec aims claude
+stdout 'claude interactive as work'
+exec aims hold claude personal --off
+exec aims status claude --json
+stdout '"held": false'
+! stdout '"held": true'
+
+-- LIMITED --
+

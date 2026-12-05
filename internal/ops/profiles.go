@@ -598,6 +598,40 @@ func Failover(ctx context.Context, a tool.Adapter, from, to string, d time.Durat
 	return res, nil
 }
 
+// HoldResult says what `aims hold` changed.
+type HoldResult struct {
+	// Changed is false when the profile already was (or was not) on hold.
+	Changed bool
+	// Free is the tool's profiles that are not on hold, in order.
+	Free []string
+}
+
+// Hold takes a profile out of automatic choices (on) or puts it back. It
+// changes only the profile's config: no login, history or usage mark.
+func Hold(a tool.Adapter, name string, on bool) (HoldResult, error) {
+	var res HoldResult
+	_, err := config.Update(func(c *config.Config) error {
+		t := c.Tools[a.ID()]
+		p := t.Profiles[name]
+		switch {
+		case p == nil && len(t.Order) == 0:
+			return fmt.Errorf("no %s profile %q; %s has no profiles yet (aims login %s <name>)", a.ID(), name, a.ID(), a.ID())
+		case p == nil:
+			return fmt.Errorf("no %s profile %q; %s has: %s", a.ID(), name, a.ID(), strings.Join(t.Order, ", "))
+		case p.Purge != nil:
+			return fmt.Errorf("%s/%s has a pending purge; finish its removal first", a.ID(), name)
+		}
+		res.Changed, p.Held = p.Held != on, on
+		for _, n := range t.Order {
+			if !t.Profiles[n].Held && t.Profiles[n].Purge == nil {
+				res.Free = append(res.Free, n)
+			}
+		}
+		return nil
+	})
+	return res, err
+}
+
 // ClearMarks forgets cooldowns and login problems of one or all profiles.
 func ClearMarks(a tool.Adapter, name string) ([]string, error) {
 	cfg, err := config.Load()

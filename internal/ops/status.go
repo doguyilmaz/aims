@@ -55,6 +55,8 @@ type ProfileStatus struct {
 	// Thresholds are the usage percentages at which aims treats the
 	// profile's windows as limited.
 	Thresholds config.Thresholds `json:"thresholds"`
+	// Held: the user took the profile out of automatic choices (aims hold).
+	Held bool `json:"held"`
 }
 
 // Verified is the account the provider says a login belongs to. Match
@@ -174,7 +176,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 			Existing: p.Existing, Share: p.ShareMode(), Dir: cfg.Dir(id, ev.Name),
 			Email: ev.Account.Email, Plan: ev.Account.Plan, Method: ev.Account.Method,
 			LoggedIn: ev.Account.LoggedIn, Stale: ev.Account.Stale, Usable: ev.Usable, Reasons: ev.Reasons,
-			ReadyAt: ev.ReadyAt, LastUsed: ps.LastUsedAt, Thresholds: cfg.Thresholds(id, ev.Name),
+			ReadyAt: ev.ReadyAt, LastUsed: ps.LastUsedAt, Thresholds: cfg.Thresholds(id, ev.Name), Held: ev.Held,
 		}
 		if ps.Account != nil {
 			if row.Email == "" {

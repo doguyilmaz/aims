@@ -139,9 +139,17 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	auto := cfg.Failover.Auto && o.Profile == ""
 	name := preferred
 	if auto {
-		name = choose(ctx, o, cfg, preferred)
+		if name, err = choose(ctx, o, cfg, preferred); err != nil {
+			return Result{Code: 2}, err
+		}
 	} else if ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, name); !ev.Usable {
-		o.say(Warn, "%s profile %q may not work: %s", a.ID(), name, strings.Join(ev.Reasons, ", "))
+		why := ev.Reasons
+		if o.Profile != "" {
+			why = ev.Problems() // a hold leaves explicit starts alone
+		}
+		if len(why) > 0 {
+			o.say(Warn, "%s profile %q may not work: %s", a.ID(), name, strings.Join(why, ", "))
+		}
 	}
 
 	var input []byte
@@ -297,8 +305,9 @@ func sessionEnv(o Options, cfg *config.Config, name string) ([]string, error) {
 
 // choose picks the profile a session starts on and says why when it is not
 // the preferred one: the first usable profile in order, or, when every one is
-// limited, the one that works again first.
-func choose(ctx context.Context, o Options, cfg *config.Config, preferred string) string {
+// limited, the one that works again first. It is an error when every profile
+// is on hold.
+func choose(ctx context.Context, o Options, cfg *config.Config, preferred string) (string, error) {
 	a := o.Tool
 	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, nil)
 	if pick.Name == "" && profiles.AskFree(ctx, cfg, a, cfg.Tools[a.ID()].Order) {
@@ -306,7 +315,7 @@ func choose(ctx context.Context, o Options, cfg *config.Config, preferred string
 	}
 	switch {
 	case pick.Name == preferred:
-		return preferred
+		return preferred, nil
 	case pick.Name != "":
 		o.say(Info, "%s: %s, so this session uses %s", a.ID(), describe(cfg, a.ID(), pick.Skipped), pick.Name)
 		if a.ID() == "codex" && !o.Headless && len(o.Args) == 0 && !slices.Contains(profiles.Apart(cfg, a.ID(), pick.Name), preferred) {
@@ -315,14 +324,16 @@ func choose(ctx context.Context, o Options, cfg *config.Config, preferred string
 	case pick.Soonest != "":
 		o.say(Warn, "%s: no account looks usable: %s; trying %s (earliest known reset in %s)", a.ID(), describe(cfg, a.ID(), pick.Skipped), pick.Soonest, profiles.Duration(time.Until(pick.ReadyAt)))
 		hints(o, pick.Skipped)
-		return pick.Soonest
-	default:
-		o.say(Warn, "%s: no account looks usable: %s; trying %s anyway", a.ID(), describe(cfg, a.ID(), pick.Skipped), preferred)
+		return pick.Soonest, nil
+	case pick.Fallback != "":
+		o.say(Warn, "%s: no account looks usable: %s; trying %s anyway", a.ID(), describe(cfg, a.ID(), pick.Skipped), pick.Fallback)
 		hints(o, pick.Skipped)
-		return preferred
+		return pick.Fallback, nil
+	default:
+		return "", fmt.Errorf("every %s profile is on hold; start one by name (aims %s@%s) or release it: aims hold %s %s --off", a.ID(), a.ID(), preferred, a.ID(), preferred)
 	}
 	hints(o, pick.Skipped)
-	return pick.Name
+	return pick.Name, nil
 }
 
 // hints says how to bring back accounts that were passed over.
@@ -463,6 +474,9 @@ func describe(cfg *config.Config, id tool.ID, evs []profiles.Evaluation) string 
 		}
 		state := "can't be used"
 		switch {
+		case e.Held && len(e.Problems()) == 0:
+			parts[i] = e.Name + " is on hold"
+			continue
 		case e.Account.LoggedIn != nil && !*e.Account.LoggedIn, e.State != nil && e.State.NeedsLogin:
 			state = "needs a login"
 		case e.Busy():

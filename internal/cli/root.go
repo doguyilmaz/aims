@@ -171,12 +171,12 @@ aims               # status and next steps`,
 	if desktop.Supported() {
 		add("daily", newAppCmd())
 	}
-	add("accounts", newOrderCmd(), newUseCmd(), newAddCmd(), newLogoutCmd(), newRemoveCmd())
+	add("accounts", newOrderCmd(), newUseCmd(), newHoldCmd(), newAddCmd(), newLogoutCmd(), newRemoveCmd())
 	add("manual", newFailoverCmd(), newMoveCmd(), newClearCmd(), newRunCmd(), newEnvCmd(), newExecCmd())
 	add("maintain", newBridgeCmd(), newDoctorCmd(version), newKeepAliveCmd(), newSyncCmd(), newShellInitCmd(), newMCPCmd(version), newCleanCmd(), newWipeCmd(), newUpgradeCmd(version))
 	root.AddCommand(newStatusLineCmd(), newHookCmd())
 	// Commands that act on an account offer the setup when there is none yet.
-	needAccounts := []string{"use", "env", "failover", "clear", "order", "logout", "rm", "sync"}
+	needAccounts := []string{"use", "hold", "env", "failover", "clear", "order", "logout", "rm", "sync"}
 	// Embedded clients and usage displays must not install background services.
 	// Other entries run for a tool or set the keepalive up themselves.
 	noHeal := []string{"app", "usage", "doctor", "bridge", "exec", "history", "statusline", "hook", "mcp", "keepalive", "clean", "wipe", "setup", "init", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}

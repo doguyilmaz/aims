@@ -43,8 +43,8 @@ func TestChooseExplainsMixedLoginAndQuotaFailures(t *testing.T) {
 	limit(t, "c", 2*time.Hour)
 	var said []string
 	o.Notify = func(_ Level, text string) { said = append(said, text) }
-	if got := choose(t.Context(), o, cfg, "a"); got != "b" {
-		t.Fatalf("expected earliest reset fallback, got %s", got)
+	if got, err := choose(t.Context(), o, cfg, "a"); err != nil || got != "b" {
+		t.Fatalf("expected earliest reset fallback, got %s %v", got, err)
 	}
 	text := strings.Join(said, "\n")
 	if strings.Contains(text, "every account is limited") || !strings.Contains(text, "login expired") || !strings.Contains(text, "aims login codex a") {

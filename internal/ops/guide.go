@@ -148,8 +148,11 @@ func (t ToolStatus) Plan(auto bool) string {
 func (t ToolStatus) Outlook(auto bool) string {
 	var usable []string
 	var soonest time.Time
-	out := false
+	out, held := false, 0
 	for _, p := range t.Profiles {
+		if p.Held {
+			held++
+		}
 		switch {
 		case p.Usable:
 			usable = append(usable, p.Name)
@@ -163,6 +166,8 @@ func (t ToolStatus) Outlook(auto bool) string {
 	switch {
 	case !out || !auto && len(usable) > 0:
 		return ""
+	case held == len(t.Profiles):
+		return "every account is on hold; only an explicit start (aims " + string(t.ID) + "@<name>) uses one"
 	case len(usable) == 0 && !soonest.IsZero():
 		return "no account works now; sessions wait " + profiles.Duration(time.Until(soonest))
 	case len(usable) == 0:

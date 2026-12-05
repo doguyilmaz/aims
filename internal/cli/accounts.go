@@ -684,6 +684,50 @@ aims clear --all          # every account`,
 	return cmd
 }
 
+func newHoldCmd() *cobra.Command {
+	var off bool
+	cmd := &cobra.Command{
+		Use:   "hold <tool> <profile>",
+		Short: "Keep an account out of automatic choices",
+		Long: "A held account keeps its login, history and usage, but aims never picks it\n" +
+			"on its own: not for a new session, not at a limit, not when every account is\n" +
+			"limited. Starting it by name (aims claude@work) still works. The hold lasts\n" +
+			"until --off.",
+		Example: `aims hold claude work
+aims hold claude work --off`,
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: completeToolProfile,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := parseTool(args[0])
+			if err != nil {
+				return err
+			}
+			name := args[1]
+			res, err := ops.Hold(a, name, !off)
+			if err != nil {
+				return err
+			}
+			label := string(a.ID()) + "/" + name
+			switch {
+			case off && !res.Changed:
+				ui.Done("%s is not on hold", label)
+			case off:
+				ui.Done("%s is back in rotation", label)
+			case !res.Changed:
+				ui.Done("%s is already on hold", label)
+			default:
+				ui.Done("%s is on hold: aims picks it for no session until %s", label, ui.Kbd(ui.Err, "aims hold "+string(a.ID())+" "+name+" --off"))
+			}
+			if !off && len(res.Free) == 0 {
+				ui.Warn("every %s account is on hold: new sessions need an explicit choice, e.g. %s", a.Title(), ui.Kbd(ui.Err, "aims "+string(a.ID())+"@"+name))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&off, "off", false, "release the hold")
+	return cmd
+}
+
 // askClear lists the marked accounts, all picked, and clears the ones kept picked.
 func askClear(ctx context.Context) error {
 	report, err := loadAccounts(ctx)

@@ -396,6 +396,9 @@ func Private(p *config.Profile, l tool.Layout) func(string) bool {
 	}
 }
 
+// OnHold is the reason a held profile gives (config.Profile.Held).
+const OnHold = "on hold"
+
 // Evaluation says whether a new session can use a profile right now.
 type Evaluation struct {
 	Name    string
@@ -403,12 +406,15 @@ type Evaluation struct {
 	Reasons []string
 	// ReadyAt is when the last limit keeping the profile unusable resets.
 	// It is zero when the profile is usable, or when something without a
-	// known end (a dead login, a limit without a reset time) keeps it out.
+	// known end (a dead login, a limit without a reset time, a hold) keeps
+	// it out.
 	ReadyAt time.Time
 	Account tool.Account
 	State   *config.ProfileState
 	// Cooldown reports an effective saved mark, excluding one contradicted by newer quotas.
 	Cooldown bool
+	// Held: the user took the profile out of automatic choices.
+	Held bool
 }
 
 // Busy reports whether a short rate limit is all that keeps the profile from
@@ -417,10 +423,17 @@ func (e Evaluation) Busy() bool {
 	return len(e.Reasons) == 1 && e.State != nil && e.State.Reason == "busy" && e.State.Until.After(config.Now())
 }
 
-// Evaluate checks login, cooldown and usage for one profile.
+// Problems are the reasons other than a hold: what can stop an explicit
+// start of the profile from working.
+func (e Evaluation) Problems() []string {
+	return slices.DeleteFunc(slices.Clone(e.Reasons), func(r string) bool { return e.Held && r == OnHold })
+}
+
+// Evaluate checks hold, login, cooldown and usage for one profile.
 func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter, name string) Evaluation {
 	ps := st.Get(a.ID(), name)
-	if p := cfg.Tools[a.ID()].Profiles[name]; p != nil && p.Purge != nil {
+	p := cfg.Tools[a.ID()].Profiles[name]
+	if p != nil && p.Purge != nil {
 		return Evaluation{Name: name, State: ps, Reasons: []string{"profile purge is pending; retry aims rm --purge"}}
 	}
 	acct := a.Account(ctx, Home(cfg, a, name))
@@ -447,6 +460,10 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 	ev := Evaluation{Name: name, Account: acct, State: ps}
 	now := config.Now()
 	open := false // something keeps the profile out with no known end
+	if p != nil && p.Held {
+		ev.Held, open = true, true
+		ev.Reasons = append(ev.Reasons, OnHold)
+	}
 	switch {
 	case acct.LoggedIn != nil && !*acct.LoggedIn:
 		ev.Reasons, open = append(ev.Reasons, "not logged in"), true
@@ -577,12 +594,14 @@ func EvaluateAll(ctx context.Context, cfg *config.Config, st config.State, a too
 // Pick is the profile a session should use: the first usable one, trying
 // preferred and then the configured order, skipping exclude. Name is "" when
 // none is usable; Soonest is then the skipped profile that works again first,
-// "" when no reset time is known.
+// "" when no reset time is known, and Fallback the first one that is not on
+// hold, to try anyway, "" when every one is.
 type Pick struct {
-	Name    string
-	Skipped []Evaluation
-	Soonest string
-	ReadyAt time.Time
+	Name     string
+	Skipped  []Evaluation
+	Soonest  string
+	ReadyAt  time.Time
+	Fallback string
 }
 
 // Choose finds the profile a new session should use.
@@ -604,6 +623,9 @@ func Choose(ctx context.Context, cfg *config.Config, st config.State, a tool.Ada
 		p.Skipped = append(p.Skipped, ev)
 		if !ev.ReadyAt.IsZero() && (p.Soonest == "" || ev.ReadyAt.Before(p.ReadyAt)) {
 			p.Soonest, p.ReadyAt = n, ev.ReadyAt
+		}
+		if p.Fallback == "" && !ev.Held && t.Profiles[n].Purge == nil {
+			p.Fallback = n
 		}
 	}
 	return p
