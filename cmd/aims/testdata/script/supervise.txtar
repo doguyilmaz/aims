@@ -84,6 +84,23 @@ stdout 'claude interactive as work args=\["--resume" "s-default"\]'
 exec aims status claude
 stdout '● personal'
 
+# aims sessions lists the running session and what it does, from aims' own
+# records alone.
+env FAKE_BEFORE_TURN='test -e $WORK/sessions.json || { aims sessions --json > $WORK/sessions.json; aims sessions > $WORK/sessions.txt; }'
+exec aims claude
+stdout 'claude interactive as default args=\[\]'
+grep '"schemaVersion": 1' sessions.json
+grep '"profile": "personal"' sessions.json
+grep '"mode": "watched"' sessions.json
+grep '"state": "idle"' sessions.json
+! grep 'runDir|procStart' sessions.json
+grep 'Claude Code +personal +idle +.* · just now' sessions.txt
+exec aims sessions --json
+stdout '"sessions": \[\]'
+exec aims sessions
+stdout 'No sessions aims started are running'
+env FAKE_BEFORE_TURN=
+
 # aims failover inside the session marks the account and moves it too.
 env FAKE_BEFORE_TURN='aims failover claude --minutes 30'
 exec aims claude

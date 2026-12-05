@@ -332,19 +332,35 @@ func Tags(p ops.ProfileStatus) []string {
 // Sessions describes the sessions aims started that still run, one line
 // each: which account, whether it moves at a limit, where, since when.
 func Sessions(s *Styles, report []ops.ToolStatus) []string {
-	var rows [][4]string
+	var open []profiles.OpenSession
+	titles := map[tool.ID]string{}
 	for _, t := range report {
-		for _, o := range t.Sessions {
-			var mode string
-			switch o.Mode {
-			case profiles.Watched:
-			case profiles.Pinned:
-				mode = s.Warn.Render("pinned")
-			default:
-				mode = s.Warn.Render("auto off")
-			}
-			rows = append(rows, [4]string{t.Title, o.Profile, mode, s.Dim.Render(fsx.Brief(o.Dir) + " · " + ago(o.Started))})
+		titles[t.ID] = t.Title
+		open = append(open, t.Sessions...)
+	}
+	return SessionLines(s, open, func(id tool.ID) string { return titles[id] })
+}
+
+// SessionLines describes open sessions, one line each: the tool (by title),
+// the account, what a watched session is doing or why it does not move,
+// where, since when, and when it last did something.
+func SessionLines(s *Styles, open []profiles.OpenSession, title func(tool.ID) string) []string {
+	var rows [][4]string
+	for _, o := range open {
+		var mode string
+		switch o.Mode {
+		case profiles.Watched:
+			mode = sessionState(s, o)
+		case profiles.Pinned:
+			mode = s.Warn.Render("pinned")
+		default:
+			mode = s.Warn.Render("auto off")
 		}
+		where := fsx.Brief(o.Dir) + " · " + ago(o.Started)
+		if o.LastActivity.Sub(o.Started) >= time.Minute {
+			where += " · active " + ago(o.LastActivity)
+		}
+		rows = append(rows, [4]string{title(o.Tool), o.Profile, mode, s.Dim.Render(where)})
 	}
 	var w [3]int
 	for _, r := range rows {
@@ -361,6 +377,32 @@ func Sessions(s *Styles, report []ops.ToolStatus) []string {
 		out[i] += r[3]
 	}
 	return out
+}
+
+// sessionState is what a watched session is doing, "" when an older aims
+// did not say.
+func sessionState(s *Styles, o profiles.OpenSession) string {
+	switch o.State {
+	case profiles.Running:
+		return s.Accent.Render("running")
+	case profiles.Idle:
+		return s.Dim.Render("idle")
+	case profiles.Waiting:
+		if o.Waiting != nil && o.Waiting.On != "" {
+			at := o.Waiting.At.Local().Format("15:04")
+			if time.Until(o.Waiting.At) > 20*time.Hour {
+				at = o.Waiting.At.Local().Format("Mon 15:04")
+			}
+			return s.Warn.Render("waiting for " + o.Waiting.On + " at " + at)
+		}
+		return s.Warn.Render("waiting for a reset")
+	case profiles.Moving:
+		if o.Moving != nil && o.Moving.To != "" && o.Moving.To != o.Profile {
+			return s.Accent.Render("moving to " + o.Moving.To)
+		}
+		return s.Accent.Render("restarting")
+	}
+	return ""
 }
 
 // Tip renders a next step: what to do, then the command that does it.

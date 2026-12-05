@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
@@ -29,7 +31,51 @@ const (
 	Unwatched Mode = "unwatched"
 )
 
+// SessionState is what a watched session is doing.
+type SessionState string
+
+const (
+	// Running: a turn is under way.
+	Running SessionState = "running"
+	// Idle: the tool waits for the user.
+	Idle SessionState = "idle"
+	// Waiting: every account is limited; the conversation goes on once one
+	// resets.
+	Waiting SessionState = "waiting"
+	// Moving: aims is stopping the tool to resume the conversation on
+	// another account (or, to send a held prompt, on the same one).
+	Moving SessionState = "moving"
+)
+
+// MoveWhy says what started a move.
+type MoveWhy string
+
+const (
+	// MoveAsked: aims move asked for it.
+	MoveAsked MoveWhy = "asked"
+	// MoveHold: aims chose it (the first account works again, this one is
+	// about to run out or is on hold) and took a quiet moment or the user's
+	// held prompt to do it.
+	MoveHold MoveWhy = "hold"
+	// MoveLimit: a limit or a lost login cut a turn short, or a reset the
+	// conversation waited for came.
+	MoveLimit MoveWhy = "limit"
+)
+
+// WaitingFor is the account a waiting session goes on with, and when.
+type WaitingFor struct {
+	On string    `json:"on"`
+	At time.Time `json:"at"`
+}
+
+// MovingTo is where a moving session goes, and why.
+type MovingTo struct {
+	To  string  `json:"to"`
+	Why MoveWhy `json:"why"`
+}
+
 // OpenSession is an interactive session aims started and has not seen end.
+// It never carries what the user typed: the conversation is only named.
 type OpenSession struct {
 	PID     int       `json:"pid"`
 	Tool    tool.ID   `json:"tool"`
@@ -37,6 +83,28 @@ type OpenSession struct {
 	Mode    Mode      `json:"mode"`
 	Dir     string    `json:"dir,omitempty"`
 	Started time.Time `json:"started"`
+	// LastActivity is when the session last did something aims saw: its
+	// hooks wrote, or its state changed. Worked out on reading.
+	LastActivity time.Time `json:"lastActivity,omitzero"`
+	// State and what goes with it are known for watched sessions only.
+	State      SessionState `json:"state,omitempty"`
+	StateSince time.Time    `json:"stateSince,omitzero"`
+	Waiting    *WaitingFor  `json:"waiting,omitempty"`
+	Moving     *MovingTo    `json:"moving,omitempty"`
+	// Conversation is the tool's id of the conversation, once known.
+	Conversation string `json:"conversation,omitempty"`
+	// RunDir is the directory of the tool's current start, where aims move
+	// leaves its request (watched sessions only).
+	RunDir string `json:"-"`
+}
+
+// sessionRecord is an OpenSession as kept on disk: with where it runs, and when
+// its aims started, which tells that aims apart from a later process given
+// the same pid.
+type sessionRecord struct {
+	OpenSession
+	Run       string `json:"runDir,omitempty"`
+	ProcStart uint64 `json:"procStart,omitempty"`
 }
 
 func sessionsDir() string { return filepath.Join(config.Home(), "sessions") }
@@ -45,36 +113,143 @@ func sessionFile() string {
 	return filepath.Join(sessionsDir(), strconv.Itoa(os.Getpid())+".json")
 }
 
-// Track records the session this aims runs, again after each move.
+var selfStart = sync.OnceValue(func() uint64 {
+	t, _ := proc.StartTime(os.Getpid())
+	return t
+})
+
+// Track records the session this aims runs, again after each move and when
+// its state changes.
 func Track(s OpenSession) {
 	s.PID = os.Getpid()
-	if b, err := json.Marshal(s); err == nil {
-		_ = fsx.WriteFile(sessionFile(), b, 0o600)
+	s.LastActivity = time.Time{}
+	b, err := json.Marshal(sessionRecord{OpenSession: s, Run: s.RunDir, ProcStart: selfStart()})
+	if err != nil {
+		return
 	}
+	// The records name folders and conversations: only the user reads them.
+	dir := sessionsDir()
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	_ = os.Chmod(dir, 0o700)
+	_ = fsx.WritePrivateFile(sessionFile(), b)
 }
 
 // Untrack forgets it once it ends.
 func Untrack() { _ = os.Remove(sessionFile()) }
 
-// OpenSessions lists the sessions still running, oldest first, and forgets
-// those whose aims died without saying so.
+// Tracker publishes a watched session's record when what it says changes,
+// so a session writes a few times a turn, not on every poll.
+type Tracker struct {
+	last  OpenSession
+	wrote bool
+}
+
+// Publish records s unless it says what the last record did. StateSince
+// moves when the state changes. It reports whether it wrote.
+func (t *Tracker) Publish(s OpenSession) bool {
+	if t.wrote && t.last.State == s.State {
+		s.StateSince = t.last.StateSince
+	} else {
+		s.StateSince = config.Now()
+	}
+	if t.wrote && reflect.DeepEqual(t.last, s) {
+		return false
+	}
+	Track(s)
+	t.last, t.wrote = s, true
+	return true
+}
+
+// OpenSessions lists the sessions still running, oldest first. It forgets
+// those whose aims died without saying so, or whose pid now belongs to
+// another process, and leaves out records it cannot trust.
 func OpenSessions() []OpenSession {
 	entries, _ := os.ReadDir(sessionsDir())
 	var out []OpenSession
 	for _, e := range entries {
 		path := filepath.Join(sessionsDir(), e.Name())
 		pid, err := strconv.Atoi(strings.TrimSuffix(e.Name(), ".json"))
-		if err != nil {
+		if err != nil || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		var s OpenSession
+		var r sessionRecord
 		b, err := os.ReadFile(path)
-		if err != nil || json.Unmarshal(b, &s) != nil || s.PID != pid || !proc.Alive(pid) {
+		if err != nil || json.Unmarshal(b, &r) != nil || r.PID != pid || !proc.Alive(pid) {
 			_ = os.Remove(path)
 			continue
 		}
+		if now, ok := proc.StartTime(pid); ok && r.ProcStart != 0 && now != r.ProcStart {
+			_ = os.Remove(path) // the pid was reused
+			continue
+		}
+		s := r.OpenSession
+		s.RunDir = r.Run
+		if s.Mode == Watched && !legacy(r) && !ownsRun(s.RunDir, pid) {
+			continue
+		}
+		if s.Mode != Watched {
+			// Only a watched session's state is known.
+			s.State, s.StateSince, s.Waiting, s.Moving, s.Conversation, s.RunDir = "", time.Time{}, nil, nil, "", ""
+		}
+		s.LastActivity = lastActivity(s)
 		out = append(out, s)
 	}
 	slices.SortFunc(out, func(a, b OpenSession) int { return a.Started.Compare(b.Started) })
 	return out
+}
+
+// legacy is a record an aims from before run directories and start times
+// wrote: it is listed as before, by its pid alone, without a state.
+func legacy(r sessionRecord) bool { return r.Run == "" && r.ProcStart == 0 && r.State == "" }
+
+// ownsRun reports whether dir is the directory of one start of a run under
+// RunsDir that the aims with pid owns: the run's owner.lock holds that pid.
+func ownsRun(dir string, pid int) bool {
+	if dir == "" || !filepath.IsAbs(dir) {
+		return false
+	}
+	fi := fsx.Lstat(dir)
+	if fi == nil || !fi.IsDir() {
+		return false
+	}
+	runs := fsx.Real(RunsDir())
+	root := filepath.Dir(fsx.Real(dir))
+	if filepath.Dir(root) != runs || !strings.HasPrefix(filepath.Base(root), "run-") {
+		return false
+	}
+	lock := filepath.Join(root, "owner.lock")
+	if fi := fsx.Lstat(lock); fi == nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	b, err := os.ReadFile(lock)
+	owner, perr := strconv.Atoi(strings.TrimSpace(string(b)))
+	return err == nil && perr == nil && owner == pid
+}
+
+// lastActivity is the latest of when the session started, its state last
+// changed, and its hooks last wrote. Only the time of the hooks' file is
+// read: it holds the user's prompts.
+func lastActivity(s OpenSession) time.Time {
+	t := s.Started
+	if s.StateSince.After(t) {
+		t = s.StateSince
+	}
+	if s.RunDir != "" {
+		if fi := fsx.Lstat(filepath.Join(s.RunDir, tool.EventsFile)); fi != nil && fi.Mode().IsRegular() && fi.ModTime().After(t) {
+			t = fi.ModTime()
+		}
+	}
+	return t
+}
+
+// FindSession is the open session aims with pid runs.
+func FindSession(pid int) (OpenSession, bool) {
+	for _, s := range OpenSessions() {
+		if s.PID == pid {
+			return s, true
+		}
+	}
+	return OpenSession{}, false
 }
