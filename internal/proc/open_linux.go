@@ -104,7 +104,12 @@ func inspectDirectory(dir string, recursive bool) (held, ok bool) {
 		if os.IsNotExist(err) {
 			continue
 		}
-		if err != nil { // e.g. a non-dumpable process owned by this user
+		if err != nil {
+			// A zombie has no open files, but some kernels hide its fd
+			// folder like a non-dumpable process's.
+			if b, statErr := os.ReadFile(filepath.Join(root, "stat")); statErr == nil && exited(string(b)) {
+				continue
+			}
 			return false, false
 		}
 		for _, fd := range fds {
@@ -133,4 +138,15 @@ func Children(pid int) []int {
 		}
 	}
 	return kids
+}
+
+// exited reports whether a /proc/<pid>/stat line is of a process that has
+// exited but was not reaped yet (Z) or is being reaped (X).
+func exited(stat string) bool {
+	i := strings.LastIndexByte(stat, ')')
+	if i < 0 {
+		return false
+	}
+	state := strings.Fields(stat[i+1:])
+	return len(state) > 0 && (state[0] == "Z" || state[0] == "X")
 }
