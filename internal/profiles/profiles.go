@@ -591,11 +591,13 @@ func EvaluateAll(ctx context.Context, cfg *config.Config, st config.State, a too
 	return out
 }
 
-// Pick is the profile a session should use: the first usable one, trying
-// preferred and then the configured order, skipping exclude. Name is "" when
-// none is usable; Soonest is then the skipped profile that works again first,
-// "" when no reset time is known, and Fallback the first one that is not on
-// hold, to try anyway, "" when every one is.
+// Pick is the profile a session should use: the usable one the tool's
+// strategy puts first (see First), trying preferred and then the configured
+// order, skipping exclude. Name is "" when none is usable; Soonest is then
+// the skipped profile that works again first, "" when no reset time is
+// known, and Fallback the first one that is not on hold, to try anyway, ""
+// when every one is. Skipped lists the unusable profiles checked: under
+// StrategyOrder those before Name, under StrategyResetFirst every one.
 type Pick struct {
 	Name     string
 	Skipped  []Evaluation
@@ -607,18 +609,18 @@ type Pick struct {
 // Choose finds the profile a new session should use.
 func Choose(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter, preferred string, exclude []string) Pick {
 	t := cfg.Tools[a.ID()]
-	var candidates []string
-	for _, n := range append([]string{preferred}, t.Order...) {
-		if n != "" && t.Profiles[n] != nil && !slices.Contains(candidates, n) && !slices.Contains(exclude, n) {
-			candidates = append(candidates, n)
-		}
-	}
+	resetFirst := cfg.Strategy(a.ID()) == config.StrategyResetFirst
 	var p Pick
-	for _, n := range candidates {
+	var usable []Evaluation
+	for _, n := range candidates(t, preferred, exclude) {
 		ev := Evaluate(ctx, cfg, st, a, n)
 		if ev.Usable {
-			p.Name = n
-			return p
+			if !resetFirst {
+				p.Name = n
+				return p
+			}
+			usable = append(usable, ev)
+			continue
 		}
 		p.Skipped = append(p.Skipped, ev)
 		if !ev.ReadyAt.IsZero() && (p.Soonest == "" || ev.ReadyAt.Before(p.ReadyAt)) {
@@ -627,6 +629,9 @@ func Choose(ctx context.Context, cfg *config.Config, st config.State, a tool.Ada
 		if p.Fallback == "" && !ev.Held && t.Profiles[n].Purge == nil {
 			p.Fallback = n
 		}
+	}
+	if p.Name = First(cfg, a.ID(), usable); p.Name != "" {
+		p.Soonest, p.ReadyAt, p.Fallback = "", time.Time{}, ""
 	}
 	return p
 }

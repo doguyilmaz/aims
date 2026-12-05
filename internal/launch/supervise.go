@@ -463,7 +463,9 @@ func waitAt(pick profiles.Pick) string {
 // onStop names the profile a conversation should move to after a turn that
 // went well: the preferred one (or the one held, which `aims move` chose)
 // once it works again, or the next usable one when this one is about to
-// run out.
+// run out or is on hold. Under StrategyResetFirst only the latter: a
+// conversation is not moved off a usable account because another one now
+// resets sooner, so it does not bounce as reset times change.
 func onStop(ctx context.Context, o Options, name, held string) (next, why string) {
 	cfg, err := config.LoadIn(o.Dir)
 	if err != nil {
@@ -483,6 +485,9 @@ func onStop(ctx context.Context, o Options, name, held string) (next, why string
 			return pick.Name, name + " is on hold; this conversation moves to " + pick.Name
 		}
 		return pick.Name, name + " is about to run out; this conversation moves to " + pick.Name
+	}
+	if cfg.Strategy(o.Tool.ID()) != config.StrategyOrder && cfg.Tools[o.Tool.ID()].Profiles[name] != nil {
+		return "", "" // name was checked and is usable
 	}
 	return pick.Name, pick.Name + " works again; this conversation goes back to it"
 }

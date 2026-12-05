@@ -97,6 +97,32 @@ type Tool struct {
 	// Everywhere is the order outside it.
 	Project    string   `json:"-"`
 	Everywhere []string `json:"-"`
+	// Strategy is how aims picks among usable accounts (StrategyOrder or
+	// StrategyResetFirst); "" is StrategyOrder.
+	Strategy string `json:"strategy,omitempty"`
+}
+
+// Account choice strategies (Tool.Strategy).
+const (
+	// StrategyOrder: the preferred account, then the configured order.
+	StrategyOrder = "order"
+	// StrategyResetFirst: the usable account whose weekly window resets
+	// soonest, then the five-hour one, then the configured order.
+	StrategyResetFirst = "reset-first"
+)
+
+// Strategies are the valid values of Tool.Strategy, the default first.
+var Strategies = []string{StrategyOrder, StrategyResetFirst}
+
+// ValidStrategy reports whether s can be a Tool.Strategy ("" is the default).
+func ValidStrategy(s string) bool { return s == "" || slices.Contains(Strategies, s) }
+
+// Strategy is the tool's account choice strategy, StrategyOrder by default.
+func (c *Config) Strategy(id tool.ID) string {
+	if t := c.Tools[id]; t != nil && t.Strategy != "" {
+		return t.Strategy
+	}
+	return StrategyOrder
 }
 
 // Failover tunes automatic account switching.
@@ -257,6 +283,9 @@ func load() (*Config, error) {
 		}
 		if t == nil {
 			continue // normalize fills a missing tool
+		}
+		if !ValidStrategy(t.Strategy) {
+			return nil, fmt.Errorf("invalid %s strategy %q in config.json (expected %s)", id, t.Strategy, strings.Join(Strategies, " or "))
 		}
 		for name, p := range t.Profiles {
 			if !storedNameRe.MatchString(name) {

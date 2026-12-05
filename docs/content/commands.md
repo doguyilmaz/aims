@@ -161,6 +161,10 @@ Sets the usage at which an account counts as near its limit, per window: `--5h` 
 | `--reset` | Drop the account's own thresholds so it follows the global ones; without an account, back to 95% for every window |
 | `--json` | Without an account or other flags: print the global thresholds, `{"5h": 95, "7d": 98}` |
 
+### `aims failover strategy [tool] [order|reset-first]`
+
+Sets how a tool picks among its usable accounts, for new sessions and for a session that hits a limit: `order` (the default) takes the active account, then the order; `reset-first` takes the one whose weekly window resets soonest, then the five-hour one, then the order, and leaves a running conversation where it is until that account is about to run out. Without a value it prints each tool's strategy, or the named tool's. `--json` prints them as `{"claude": "order", "codex": "reset-first"}`. See [Strategy](../failover#strategy).
+
 ### `aims move [profile]`
 
 Run inside a session started with `aims claude` or `aims codex` (no `@profile`), for example as `!aims move work` in Claude Code. aims restarts the session on that account and resumes the conversation: right away when the session is idle, once the current turn ends otherwise. The conversation then stays there while that account works, instead of going back to the first one. Without a profile, the next usable account takes it. The model can do the same with the `aims_move` MCP tool.

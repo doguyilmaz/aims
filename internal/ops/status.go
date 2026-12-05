@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"crypto/rand"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -113,9 +114,15 @@ type ToolStatus struct {
 	// Project is the project aims runs in when it has its own order, which
 	// Active and the order of Profiles follow; Everywhere is the order of
 	// every other folder.
-	Project    string          `json:"project,omitempty"`
-	Everywhere []string        `json:"everywhere,omitempty"`
-	Profiles   []ProfileStatus `json:"profiles"`
+	Project    string   `json:"project,omitempty"`
+	Everywhere []string `json:"everywhere,omitempty"`
+	// Strategy is how aims picks among usable accounts: "order" or
+	// "reset-first" (aims failover strategy).
+	Strategy string          `json:"strategy"`
+	Profiles []ProfileStatus `json:"profiles"`
+	// Next is the profile a new session would start on now, "" when none is
+	// usable or failover is off.
+	Next string `json:"-"`
 	// Sessions are the interactive sessions aims started that still run.
 	Sessions []profiles.OpenSession `json:"sessions,omitempty"`
 }
@@ -161,7 +168,7 @@ func Status(ctx context.Context, ids []tool.ID) ([]ToolStatus, error) {
 func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter) ToolStatus {
 	id := a.ID()
 	t := cfg.Tools[id]
-	ts := ToolStatus{ID: id, Title: a.Title(), Installed: profiles.Bin(a) != "", Hub: t.Hub, Active: t.Active, Pinned: config.Pinned(id), Project: t.Project}
+	ts := ToolStatus{ID: id, Title: a.Title(), Installed: profiles.Bin(a) != "", Hub: t.Hub, Active: t.Active, Pinned: config.Pinned(id), Project: t.Project, Strategy: cfg.Strategy(id)}
 	if t.Project != "" {
 		ts.Everywhere = t.Everywhere
 	}
@@ -169,6 +176,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 	standIn, preferred := "", ""
 	if cfg.Failover.Auto {
 		standIn, preferred = nextSession(cfg, id, evs)
+		ts.Next = standIn
 	}
 	for _, ev := range evs {
 		p := t.Profiles[ev.Name]
@@ -201,7 +209,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 		if ev.Cooldown || ps.NeedsLogin {
 			row.MarkedBy, row.Detail, row.MarkedAt = ps.MarkedBy, ps.Detail, ps.MarkedAt
 		}
-		if ev.Name == standIn && standIn != preferred {
+		if ev.Name == standIn && standIn != preferred && !usable(evs, preferred) {
 			row.StandsIn = preferred
 		}
 		if acct := ev.Account; acct.Email != "" && acct.Tenant != "" {
@@ -222,20 +230,23 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 }
 
 // nextSession is the profile a new session gets, the way the launcher picks
-// it: the preferred one, else the first usable one in order. It is "" when
-// none is usable.
+// it (profiles.Choose): among the preferred one and the others in order, the
+// usable one the tool's strategy puts first. It is "" when none is usable.
 func nextSession(cfg *config.Config, id tool.ID, evs []profiles.Evaluation) (next, preferred string) {
 	preferred, _ = cfg.Preferred(id, "")
-	usable := map[string]bool{}
-	for _, ev := range evs {
-		usable[ev.Name] = ev.Usable
-	}
+	var ordered []profiles.Evaluation
 	for _, n := range append([]string{preferred}, cfg.Tools[id].Order...) {
-		if usable[n] {
-			return n, preferred
+		if i := slices.IndexFunc(evs, func(e profiles.Evaluation) bool { return e.Name == n }); i >= 0 &&
+			!slices.ContainsFunc(ordered, func(e profiles.Evaluation) bool { return e.Name == n }) {
+			ordered = append(ordered, evs[i])
 		}
 	}
-	return "", preferred
+	return profiles.First(cfg, id, ordered), preferred
+}
+
+// usable reports whether the evaluation of name says it is usable.
+func usable(evs []profiles.Evaluation, name string) bool {
+	return slices.ContainsFunc(evs, func(e profiles.Evaluation) bool { return e.Name == name && e.Usable })
 }
 
 // LoginResult is who a profile turned out to be logged in as.
