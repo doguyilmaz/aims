@@ -117,6 +117,12 @@ func TestDiskImageMustMatchReleaseChecksum(t *testing.T) {
 }
 
 func TestReleaseRejectsMismatchedMetadataAndAdHocSignatures(t *testing.T) {
+	// A real image and app; only the image's Developer ID and ticket are faked.
+	fakeTools(t, map[string]string{
+		"codesign": `case "$*" in *.dmg) exit 0;; esac; exec /usr/bin/codesign "$@"`,
+		"hdiutil":  `exec /usr/bin/hdiutil "$@"`,
+		"spctl":    `case "$*" in *.dmg) exit 0;; esac; exec /usr/sbin/spctl "$@"`,
+	})
 	bundle := fakeBundle(t, t.TempDir())
 	plist := filepath.Join(bundle, "Contents", "Info.plist")
 	if err := exec.Command("/usr/bin/plutil", "-insert", "CFBundleVersion", "-string", "0.3.0", plist).Run(); err != nil {
@@ -247,6 +253,8 @@ func TestReleasePinsTheTeamOnTheImageAndTheStagedCopy(t *testing.T) {
 		t.Fatalf("not installed: %v", err)
 	}
 	expectCalls(t, log,
+		"codesign --verify --strict -R ="+developerIDTeam+" /*/aims-app-release-*/Aims-Usage-0.3.0.dmg",
+		"spctl --assess --type open --context context:primary-signature /*/aims-app-release-*/Aims-Usage-0.3.0.dmg",
 		"hdiutil attach * /*/aims-app-release-*/Aims-Usage-0.3.0.dmg",
 		"codesign --verify --strict -R ="+releaseApp+" /*/aims-app-release-*/volume/Aims Usage.app",
 		"spctl --assess --type execute /*/aims-app-release-*/volume/Aims Usage.app",
@@ -273,5 +281,27 @@ func TestReleaseInstallsNothingWhenTheStagedCopyFailsTheRequirement(t *testing.T
 	}
 	if data, _ := os.ReadFile(log); !strings.Contains(string(data), "hdiutil detach") {
 		t.Fatalf("image not detached:\n%s", data)
+	}
+}
+
+func TestReleaseChecksTheImageBeforeMountingIt(t *testing.T) {
+	for _, tc := range []struct{ tool, want string }{
+		{"codesign", "disk image requires the Aims Usage Developer ID"},
+		{"spctl", "disk image failed Gatekeeper"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			log := fakeTools(t, map[string]string{"hdiutil": fakeAttach, tc.tool: `case "$*" in *.dmg) exit 1;; esac`})
+			release, _ := fakeRelease(t)
+			dest := filepath.Join(t.TempDir(), "Aims Usage.app")
+			if err := release.install(t.Context(), dest, io.Discard); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			if data, _ := os.ReadFile(log); strings.Contains(string(data), "hdiutil") {
+				t.Fatalf("mounted an image that failed its checks:\n%s", data)
+			}
+		})
+	}
+	if !strings.Contains(developerIDTeam, `certificate leaf[subject.OU] = "5MYT4VYJFC"`) || strings.Contains(developerIDTeam, "identifier") {
+		t.Fatalf("image requirement must pin the team and no identifier: %s", developerIDTeam)
 	}
 }

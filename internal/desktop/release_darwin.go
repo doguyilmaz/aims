@@ -179,6 +179,16 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 	if err := r.download(ctx, r.assetURL(r.dmgName()), image, digest); err != nil {
 		return err
 	}
+	// tapster notarizes and staples the disk image, not the app inside it, and
+	// hdiutil attach does not read the image's ticket. Assessing the image
+	// validates its stapled ticket and records it with the system, so the
+	// app's assessment below need not reach Apple's servers.
+	if err := exec.CommandContext(ctx, codesignTool, "--verify", "--strict", "-R", "="+developerIDTeam, image).Run(); err != nil {
+		return fmt.Errorf("release disk image requires the Aims Usage Developer ID signature: %w", err)
+	}
+	if err := exec.CommandContext(ctx, spctlTool, "--assess", "--type", "open", "--context", "context:primary-signature", image).Run(); err != nil {
+		return fmt.Errorf("release disk image failed Gatekeeper verification: %w", err)
+	}
 	mount := filepath.Join(dir, "volume")
 	if err := os.Mkdir(mount, 0700); err != nil {
 		return err
