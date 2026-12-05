@@ -153,6 +153,7 @@ In `~/.aims/config.json` (see [Configuration](../configuration)):
 | `threshold` | `95` | Usage percentage of the five-hour window, and of every window but the weekly one, that counts as "near limit". |
 | `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`, and a model's own weekly window such as `Opus 7d`). `0` or absent follows `threshold`. |
 | `cooldownMinutes` | `300` | How long a limit mark lasts when the reset time is unknown. |
+| `tools.<tool>.strategy` | `order` | How aims picks among usable accounts: `order` or `reset-first`. See [Strategy](#strategy). |
 
 ### Thresholds
 
@@ -167,6 +168,21 @@ aims failover threshold --reset                      # back to 95% for every win
 ```
 
 Thresholds are percentages from 1 to 100. The same values decide when a session moves on, the status line's red and `→`, the colours in `aims status`, `aims usage` and the dashboard, and `thresholds` in `aims status --json`: `{"5h": 95, "7d": 98}` for each account, with `ownThresholds` for an account that sets its own (`0` follows the global value). `aims failover threshold --json` prints the global ones. Other tools' windows in `aims usage` use the global ones.
+
+### Strategy
+
+Each tool picks among its usable accounts in one of two ways:
+
+- `order` (the default): the active account, then the [order](#order). A conversation that moved away goes back to the active account once it works again.
+- `reset-first`: the account whose weekly window resets soonest, then the one whose five-hour window does, then the order, to use up quota a reset would otherwise throw away. Reset times come from the last usage reading; an account without one comes after those with one. A running conversation stays on its account while that works, and moves only when it is about to run out, hits a limit or is put on hold, so it does not bounce as reset times change.
+
+```bash
+aims failover strategy                     # each tool's strategy
+aims failover strategy codex reset-first
+aims failover strategy codex order         # back to the default
+```
+
+Held, limited and logged-out accounts are never picked, and an explicit `aims claude@work` is not affected. `aims status --json` gives `strategy` for each tool; `aims failover strategy --json` prints `{"claude": "order", "codex": "reset-first"}`.
 
 ## Keeping logins alive
 
