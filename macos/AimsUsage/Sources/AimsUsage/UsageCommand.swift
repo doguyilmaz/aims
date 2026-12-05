@@ -13,6 +13,12 @@ final class UsageCommand {
     private var outputHandle: FileHandle?
     private var failure: (any Error)?
     private var shutdownContinuation: CheckedContinuation<Void, Never>?
+    private var errorURL: URL?
+    private var errorHandle: FileHandle?
+    /// Keeps what aims says on stderr as the failure's message.
+    private let reportsErrors: Bool
+
+    init(reportsErrors: Bool = false) { self.reportsErrors = reportsErrors }
 
     func cancelAndWait() async {
         guard process?.isRunning == true else { return }
@@ -62,7 +68,17 @@ final class UsageCommand {
             base: ProcessInfo.processInfo.environment, homeDirectory: home, aimsHome: configHome,
             additionalPaths: additionalPaths)
         child.standardOutput = handle
-        child.standardError = FileHandle.nullDevice
+        if reportsErrors {
+            let errors = directory.appendingPathComponent("stderr.txt")
+            guard FileManager.default.createFile(atPath: errors.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            else { throw CocoaError(.fileWriteUnknown) }
+            errorURL = errors
+            let handle = try FileHandle(forWritingTo: errors)
+            errorHandle = handle
+            child.standardError = handle
+        } else {
+            child.standardError = FileHandle.nullDevice
+        }
         child.standardInput = FileHandle.nullDevice
         child.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
@@ -94,7 +110,7 @@ final class UsageCommand {
             return
         }
         guard status == 0 else {
-            finish(.failure(UsageError.commandFailed(status)))
+            finish(.failure(UsageError.commandFailed(status, message: errorMessage())))
             return
         }
         do {
@@ -108,6 +124,19 @@ final class UsageCommand {
         } catch { finish(.failure(error)) }
     }
 
+    /// The last lines aims wrote to stderr, without its "Error: " prefix.
+    private func errorMessage() -> String? {
+        guard let errorURL, let input = try? FileHandle(forReadingFrom: errorURL) else { return nil }
+        defer { try? input.close() }
+        let text = String(decoding: (try? input.read(upToCount: 4096)) ?? Data(), as: UTF8.self)
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return nil }
+        let message = lines.suffix(3).joined(separator: "\n")
+        for prefix in ["aims: ", "Error: "] where message.hasPrefix(prefix) { return String(message.dropFirst(prefix.count)) }
+        return message
+    }
+
     private func finish(_ result: Result<Data, any Error>) {
         deadline?.cancel()
         deadline = nil
@@ -115,6 +144,9 @@ final class UsageCommand {
         outputHandle = nil
         if let outputURL { try? FileManager.default.removeItem(at: outputURL.deletingLastPathComponent()) }
         outputURL = nil
+        errorURL = nil
+        try? errorHandle?.close()
+        errorHandle = nil
         process = nil
         failure = nil
         let waiting = continuation

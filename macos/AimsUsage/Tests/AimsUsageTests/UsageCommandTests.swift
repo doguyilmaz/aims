@@ -27,3 +27,19 @@ import Testing
     #expect(
         String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "/fixture/work-aims")
 }
+
+@MainActor @Test func aFailureCarriesWhatTheCLISaidWhenAsked() async throws {
+    let script = ["-c", "echo 'aims: no claude profile \"nobody\"' >&2; exit 1"]
+    do {
+        _ = try await UsageCommand(reportsErrors: true).run(executable: URL(fileURLWithPath: "/bin/sh"), arguments: script)
+        Issue.record("the command should fail")
+    } catch {
+        #expect(error.localizedDescription == #"no claude profile "nobody""#)
+    }
+    do {
+        _ = try await UsageCommand().run(executable: URL(fileURLWithPath: "/bin/sh"), arguments: script)
+        Issue.record("the command should fail")
+    } catch {
+        #expect(error.localizedDescription.hasPrefix("aims exited with status 1"))
+    }
+}

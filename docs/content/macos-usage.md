@@ -34,6 +34,10 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 | Used or Remaining | Edge Dock → Values, or Dock options |
 | Check each login is the right account | Settings → Accounts → Verify |
 | Account new sessions start on | Settings → Accounts → Use for new sessions |
+| Keep an account out of automatic switching | Settings → Accounts → In rotation |
+| When aims switches accounts | Settings → Accounts → Every account, or an account's 5h / 7d |
+
+On Settings → Accounts, turning **In rotation** off runs `aims hold <tool> <profile>`: the account stays available for an explicit `@profile` start but is skipped by automatic choices, and its row is dimmed with an On hold badge. The 5h and 7d steppers set the usage at which an account counts as near its limit (`aims failover threshold`); a value marked global follows **Every account**, and **Use global** drops an account's own.
 
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login.
 

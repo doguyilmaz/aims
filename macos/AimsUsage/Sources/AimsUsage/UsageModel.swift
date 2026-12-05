@@ -225,6 +225,15 @@ final class UsageModel {
         return nil
     }
 
+    /// aims status --json in the preview build, or AIMS_STATUS_FIXTURE.
+    var statusFixtureURL: URL? {
+        if let path = ProcessInfo.processInfo.environment["AIMS_STATUS_FIXTURE"] { return URL(fileURLWithPath: path) }
+        if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
+            return Bundle.main.url(forResource: "status-preview", withExtension: "json")
+        }
+        return nil
+    }
+
     var menuSummary: String? {
         guard showMenuPercent else { return nil }
         return MenuSummary.value(snapshot: snapshot, now: summaryDate, globalError: error)
@@ -330,7 +339,7 @@ final class UsageModel {
     /// Runs another aims command with the paths the user chose, beside the usage reads.
     func runAims(_ arguments: [String]) async throws -> Data {
         if let commandRunner { return try await commandRunner(arguments) }
-        return try await UsageCommand().run(
+        return try await UsageCommand(reportsErrors: true).run(
             executable: executable(at: executablePath), arguments: arguments, configHome: configHome,
             additionalPaths: additionalPaths)
     }

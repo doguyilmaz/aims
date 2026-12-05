@@ -28,3 +28,40 @@ import Testing
     #expect(AccountStatus.shortPlan("Free") == "free")
     #expect(AccountStatus.shortPlan("some_plan") == "some plan")
 }
+
+@Test func readsHoldAndThresholds() throws {
+    let tools = try ToolAccounts.decode(
+        Data(
+            #"""
+            [{"tool":"claude","title":"Claude Code","installed":true,"profiles":[
+              {"name":"personal","active":true,"pinned":false,"dir":"/p","loggedIn":true,"usable":true,
+               "thresholds":{"5h":95,"7d":98},"held":false},
+              {"name":"work","active":false,"pinned":false,"dir":"/w","loggedIn":true,"usable":false,"reasons":["on hold"],
+               "thresholds":{"5h":95,"7d":80},"ownThresholds":{"5h":0,"7d":80},"held":true}]}]
+            """#.utf8))
+    let personal = tools[0].profiles[0], work = tools[0].profiles[1]
+    #expect(personal.held == false && personal.thresholds == FailoverThresholds(short: 95, weekly: 98))
+    #expect(personal.ownThresholds == FailoverThresholds(short: 0, weekly: 0))
+    #expect(work.held == true && work.thresholds?.weekly == 80 && work.ownThresholds == FailoverThresholds(short: 0, weekly: 80))
+    #expect(try FailoverThresholds.decode(Data(#"{"5h":90,"7d":98}"#.utf8)) == FailoverThresholds(short: 90, weekly: 98))
+}
+
+@Test func readsAnOlderCLIWithoutHoldOrThresholds() throws {
+    let tools = try ToolAccounts.decode(
+        Data(
+            #"""
+            [{"tool":"codex","title":"Codex","installed":true,"profiles":[
+              {"name":"personal","active":true,"pinned":false,"dir":"/p","loggedIn":true,"usable":true}]}]
+            """#.utf8))
+    let personal = tools[0].profiles[0]
+    #expect(personal.held == nil && personal.thresholds == nil)
+    #expect(personal.ownThresholds == FailoverThresholds(short: 0, weekly: 0))
+}
+
+@Test func thePreviewFixtureShowsAHeldAccountAndAnOwnThreshold() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Fixtures/status.json")
+    let accounts = try ToolAccounts.decode(Data(contentsOf: fixture)).flatMap(\.profiles)
+    #expect(accounts.contains { $0.held == true })
+    #expect(accounts.contains { $0.ownThresholds.weekly != 0 })
+}

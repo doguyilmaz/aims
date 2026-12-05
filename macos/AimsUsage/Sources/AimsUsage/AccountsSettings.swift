@@ -6,7 +6,9 @@ struct AccountsSettings: View {
     @State private var accounts: AccountsModel
 
     init(model: UsageModel) {
-        _accounts = State(initialValue: AccountsModel(run: { try await model.runAims($0) }))
+        _accounts = State(
+            initialValue: model.statusFixtureURL.map(AccountsModel.preview)
+                ?? AccountsModel(run: { try await model.runAims($0) }))
     }
 
     var body: some View {
@@ -19,6 +21,7 @@ struct AccountsSettings: View {
             } else if accounts.tools.isEmpty, accounts.error == nil {
                 Section { Text("No accounts yet. Run aims init in Terminal.").foregroundStyle(.secondary) }
             }
+            if !accounts.tools.isEmpty { GlobalThresholdsSection(accounts: accounts) }
             ForEach(accounts.tools) { tool in
                 Section {
                     if tool.profiles.isEmpty {
@@ -53,10 +56,18 @@ private struct AccountRow: View {
     let accounts: AccountsModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            details.opacity(account.held == true ? 0.55 : 1)
+            AccountRotationControls(tool: tool, account: account, accounts: accounts)
+        }.padding(.vertical, 2)
+    }
+
+    private var details: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(account.name).font(.body.weight(.semibold))
+                    if account.held == true { badge("On hold", .secondary) }
                     if account.active { badge("New sessions", .green) }
                     if account.pinned { badge("Pinned", .blue) }
                 }
@@ -74,7 +85,7 @@ private struct AccountRow: View {
             }
             Spacer()
             action
-        }.padding(.vertical, 2)
+        }
     }
 
     private var identity: String {
@@ -130,7 +141,7 @@ private struct AccountRow: View {
         }
     }
 
-    private func badge(_ text: String, _ tint: Color) -> some View {
+    private func badge(_ text: String, _ tint: some ShapeStyle) -> some View {
         Text(text).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 1)
             .background(tint.opacity(0.15), in: Capsule()).foregroundStyle(tint)
     }
