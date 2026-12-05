@@ -2,9 +2,10 @@
 
 Every `vMAJOR.MINOR.PATCH` tag ships the CLI and Aims Usage.app together on one GitHub release, through the [tapster](https://github.com/doguyilmaz/tapster) hub.
 
-1. The `release` job in [release.yml](../.github/workflows/release.yml) runs the race tests, opens a draft with GoReleaser and attests the CLI archives.
-2. The `app` job on macOS joins the draft's darwin `aims` binaries into a universal one, builds the app around it with `AIMS_USAGE_RELEASE=1 scripts/build-macos-app.sh` (ad hoc signed, both version keys equal to the tag), packs `Aims-Usage-<version>.app.tar.gz`, attests it, adds it to the draft's `checksums.txt` and uploads both. Then it rings the hub.
-3. The hub checks the app, signs and notarizes it with its Developer ID, builds the DMG, signs the DMG and `appcast.xml` with the app's Sparkle key, publishes `Aims-Usage-<version>.dmg`, `appcast.xml` and `checksums.txt` on the same release, and writes the `aims-usage` cask.
+1. The `release` job in [release.yml](../.github/workflows/release.yml) runs the race tests, opens a draft with GoReleaser, attests the CLI archives and hands `checksums.txt` and the darwin archives to the next job as a workflow artifact.
+2. The `app` job on macOS, with a read-only token, verifies those archives against that `checksums.txt`, joins their `aims` binaries into a universal one, builds the app around it with `AIMS_USAGE_RELEASE=1 scripts/build-macos-app.sh` (ad hoc signed, both version keys equal to the tag) and packs `Aims-Usage-<version>.app.tar.gz`. Nothing it uses comes from the draft.
+3. The `app-attach` job attests the archive, adds it to the artifact's `checksums.txt` and uploads both to the draft. Then it rings the hub.
+4. The hub checks the app, signs and notarizes it with its Developer ID, builds the DMG, signs the DMG and `appcast.xml` with the app's Sparkle key, publishes `Aims-Usage-<version>.dmg`, `appcast.xml` and `checksums.txt` on the same release, and writes the `aims-usage` cask.
 
 Prerelease tags get no app, and tapster publishes no prerelease of this repository.
 

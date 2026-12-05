@@ -34,23 +34,33 @@ jobs:
         if: ${{ !github.event.repository.private }}
         with:
           subject-checksums: dist/checksums.txt
+      # The app is built from these files, never from the draft, which any
+      # holder of a write token could have changed in the meantime.
+      - name: Hand the darwin CLI to the app build
+        if: ${{ !contains(github.ref_name, '-') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-darwin
+          path: |
+            dist/checksums.txt
+            dist/aims_*_darwin_arm64.tar.gz
+            dist/aims_*_darwin_amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
 
   # Aims Usage.app rides on the same draft; tapster signs, notarizes and
   # publishes it with the CLI. tapster publishes no prerelease of a repository
-  # with an app, so prerelease tags get no app.
+  # with an app, so prerelease tags get no app. The build runs the CLI it
+  # bundles, so it gets a read-only token; app-attach alone can write.
   app:
     needs: release
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     env:
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check the Sparkle public key
         env:
@@ -63,14 +73,22 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Take the CLI from the draft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-darwin
+          path: ${{ runner.temp }}/cli
+      - name: Verify and merge the darwin CLI
         run: |
           set -euo pipefail
           version=${TAG#v}
-          cd "$RUNNER_TEMP"
-          mkdir cli && cd cli
-          gh release download "$TAG" --pattern checksums.txt --pattern "aims_${version}_darwin_*.tar.gz"
-          shasum -a 256 -c --ignore-missing checksums.txt
+          cd "$RUNNER_TEMP/cli"
+          arm="aims_${version}_darwin_arm64.tar.gz" amd="aims_${version}_darwin_amd64.tar.gz"
+          awk -v a="$arm" -v b="$amd" '$2 == a || $2 == b' checksums.txt > darwin.sha256
+          if [[ $(wc -l < darwin.sha256) -ne 2 ]]; then
+            echo "::error::checksums.txt does not list exactly $arm and $amd."
+            exit 1
+          fi
+          shasum -a 256 -c darwin.sha256
           for arch in arm64 amd64; do
             mkdir "$arch"
             tar -xzf "aims_${version}_darwin_${arch}.tar.gz" -C "$arch" aims
@@ -89,14 +107,45 @@ jobs:
           archive="dist/Aims-Usage-$version.app.tar.gz"
           COPYFILE_DISABLE=1 tar -C dist -czf "$archive" "Aims Usage.app"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: ${{ steps.build.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 7
+
+  app-attach:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-darwin
+          path: ${{ runner.temp }}/cli
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: dist
+      - name: Name the app archive
+        id: archive
+        run: echo "path=dist/Aims-Usage-${TAG#v}.app.tar.gz" >> "$GITHUB_OUTPUT"
       - name: Attest the app archive for tapster
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: ${{ !github.event.repository.private }}
         with:
-          subject-path: ${{ steps.build.outputs.archive }}
+          subject-path: ${{ steps.archive.outputs.path }}
       - name: Attach the app to the draft
         env:
-          ARCHIVE: ${{ steps.build.outputs.archive }}
+          ARCHIVE: ${{ steps.archive.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           name=$(basename "$ARCHIVE")
