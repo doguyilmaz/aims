@@ -1,11 +1,11 @@
 name: Docs
 
+# The site describes the released aims, so it is published from the release tag, not main.
 on:
-  push:
-    branches: [main]
-    paths: &docs ["docs/**", "infra/legacy-domain/**", ".github/workflows/pages.yml"]
+  release:
+    types: [published]
   pull_request:
-    paths: *docs
+    paths: ["docs/**", "infra/legacy-domain/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -21,8 +21,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - id: ref
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@v4
         with:
+          ref: ${{ steps.ref.outputs.tag || github.ref }}
           fetch-depth: 0 # page dates come from git
       - uses: actions/setup-go@v5
         with:
