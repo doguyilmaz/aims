@@ -167,7 +167,7 @@ aims               # status and next steps`,
 	for _, a := range tools.All() {
 		add("daily", newToolCmd(a))
 	}
-	add("daily", newStatusCmd(), newUsageCmd())
+	add("daily", newStatusCmd(), newUsageCmd(), newHistoryCmd())
 	if desktop.Supported() {
 		add("daily", newAppCmd())
 	}
@@ -179,7 +179,7 @@ aims               # status and next steps`,
 	needAccounts := []string{"use", "env", "failover", "clear", "order", "logout", "rm", "sync"}
 	// Embedded clients and usage displays must not install background services.
 	// Other entries run for a tool or set the keepalive up themselves.
-	noHeal := []string{"app", "usage", "doctor", "bridge", "exec", "statusline", "hook", "mcp", "keepalive", "clean", "wipe", "setup", "init", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
+	noHeal := []string{"app", "usage", "doctor", "bridge", "exec", "history", "statusline", "hook", "mcp", "keepalive", "clean", "wipe", "setup", "init", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		top := cmd
 		for top.HasParent() && top.Parent() != root {
