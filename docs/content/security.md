@@ -1,6 +1,6 @@
 ---
 title: Security and privacy
-weight: 12
+weight: 14
 aliases: ["/docs/security/"]
 ---
 

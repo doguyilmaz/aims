@@ -1,6 +1,6 @@
 ---
 title: Compatibility survey
-weight: 12
+weight: 15
 ---
 
 Checked **2026-11-11** against primary documentation and upstream sources. This survey drives the generic [connection workflow](../other-apps); it is not a claim that every version of every GUI has been tested. Product names, bundled runtime versions and authentication models change independently.

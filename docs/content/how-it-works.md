@@ -1,6 +1,6 @@
 ---
 title: How it works
-weight: 11
+weight: 12
 aliases: ["/docs/how-it-works/"]
 ---
 

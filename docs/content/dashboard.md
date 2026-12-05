@@ -7,7 +7,7 @@ aliases: ["/docs/dashboard/"]
 `aims` with no arguments opens a full-screen view of every account, the sessions open now and what is left to set up. It runs in your terminal; nothing is served or opened in a browser.
 
 ```text
- aims  accounts for Claude Code and Codex                                                  v0.1.3
+ aims  accounts for Claude Code and Codex
 
  Claude Code                                                                            ~/.claude
  ▸ ● personal   me@gmail.com     pro    ready           5h ━━━━━━  38%   7d ━━━━━━  12%
