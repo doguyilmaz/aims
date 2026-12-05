@@ -32,7 +32,7 @@ AIMS_USAGE_PREVIEW=1 scripts/build-macos-app.sh
 open 'dist/Aims Usage Preview.app'
 ```
 
-Preview has a separate preferences domain, bundled illustrative data and no provider calls. `AIMS_USAGE_FIXTURE=/absolute/path/snapshot.json` selects a local fixture. It uses the same UI components and entry points as the app.
+Preview has a separate preferences domain, bundled illustrative data and no provider calls. `AIMS_USAGE_FIXTURE=/absolute/path/snapshot.json` selects a local fixture; `AIMS_STATUS_FIXTURE` and `AIMS_SESSIONS_FIXTURE` do the same for `aims status --json` and `aims sessions --json`. It uses the same UI components and entry points as the app.
 
 ## Packaging
 

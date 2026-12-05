@@ -39,6 +39,42 @@ func Move(ctx context.Context, to string) (MoveResult, error) {
 	if dir == "" || !ok || os.Getenv(profiles.NestedVar) != "" || fsx.Stat(dir) == nil || !strings.HasPrefix(fsx.Real(dir), fsx.Real(profiles.RunsDir())+string(filepath.Separator)) {
 		return MoveResult{}, ErrNotMoving
 	}
+	if _, known := tools.Parse(string(id)); !known {
+		return MoveResult{}, ErrNotMoving
+	}
+	return moveRun(ctx, dir, id, from, to)
+}
+
+// MoveSession is Move from outside the session: it asks the watched session
+// that the aims with pid runs (aims sessions) to move its conversation.
+// profiles.FindSession has checked that pid is still that aims and owns
+// the session's run directory.
+func MoveSession(ctx context.Context, pid int, to string) (MoveResult, error) {
+	s, ok := profiles.FindSession(pid)
+	if !ok {
+		return MoveResult{}, fmt.Errorf("no open aims session has pid %d (see: aims sessions)", pid)
+	}
+	res := MoveResult{Tool: s.Tool, From: s.Profile, To: to}
+	switch {
+	case s.Mode == profiles.Pinned:
+		return res, fmt.Errorf("the %s session with pid %d is pinned to %s and stays there; for auto, restart it with `aims %s`", s.Tool, pid, s.Profile, s.Tool)
+	case s.Mode != profiles.Watched:
+		return res, fmt.Errorf("aims does not watch the %s session with pid %d (auto is off, or aims cannot follow this kind of session), so it cannot move it", s.Tool, pid)
+	case s.RunDir == "":
+		return res, fmt.Errorf("the %s session with pid %d was started by an older aims: run `aims move` inside it instead", s.Tool, pid)
+	case s.State == profiles.Moving:
+		return res, fmt.Errorf("the %s session with pid %d is moving now; try again once it has restarted", s.Tool, pid)
+	}
+	if _, known := tools.Parse(string(s.Tool)); !known {
+		return res, fmt.Errorf("aims does not know the tool %q of the session with pid %d", s.Tool, pid)
+	}
+	return moveRun(ctx, s.RunDir, s.Tool, s.Profile, to)
+}
+
+// moveRun checks that the conversation on from can move to to (the next
+// usable account when ""), then leaves the request in dir, the directory
+// of the session's current start, where the session's aims picks it up.
+func moveRun(ctx context.Context, dir string, id tool.ID, from, to string) (MoveResult, error) {
 	a, known := tools.Parse(string(id))
 	if !known {
 		return MoveResult{}, ErrNotMoving

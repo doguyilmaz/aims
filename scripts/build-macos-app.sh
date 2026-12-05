@@ -162,6 +162,7 @@ plutil -lint -s "$build/Aims Usage.app/Contents/Info.plist"
 if [[ "$preview" == true ]]; then
   cp "$repo/macos/AimsUsage/Fixtures/usage.json" "$build/Aims Usage.app/Contents/Resources/usage-preview.json"
   cp "$repo/macos/AimsUsage/Fixtures/status.json" "$build/Aims Usage.app/Contents/Resources/status-preview.json"
+  cp "$repo/macos/AimsUsage/Fixtures/sessions.json" "$build/Aims Usage.app/Contents/Resources/sessions-preview.json"
 fi
 # Ad hoc signatures only, inside out, keeping the framework's versioned
 # symlinks; the tapster hub signs releases with its Developer ID.

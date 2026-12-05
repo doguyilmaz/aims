@@ -43,6 +43,12 @@ The menu icon and the Dock's overview button open the same popover. Hover a Dock
 
 If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
 
+## Sessions
+
+When a session started with `aims claude` or `aims codex` is running, the overview lists it under **Sessions**: the tool, account and folder, when it started and last did something, and a chip with its state (Running, Idle, Waits until a reset, Moving, Pinned or Auto off). The list comes from `aims sessions --json`, read when the overview opens and every 15 seconds while it shows; it asks no provider and shows nothing you typed.
+
+Each row's menu can **Reveal Folder**, **Copy Resume Command** (`aims claude --resume <id>` or `aims codex resume <id>`, once the conversation is known) and, for sessions aims moves between accounts, **Move to…** another account. Moving asks first: aims restarts the tool on that account and resumes the conversation as soon as the session is idle, and text typed but not sent yet is lost. The app cannot stop or kill a session.
+
 ## Understand the readings
 
 <figure class="usage-detail-preview"><img src="/images/aims-usage-hover.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>

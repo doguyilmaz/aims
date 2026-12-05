@@ -81,6 +81,16 @@ struct UsageDashboard: View {
                 )
                 .frame(maxWidth: .infinity).padding(.vertical, 30)
             }
+            let sessions = model.sessionsModel()
+            if !sessions.sessions.isEmpty {
+                Divider().opacity(0.4)
+                SessionsSection(sessions: sessions)
+            }
+        }
+        // Read while the dashboard shows, and not otherwise.
+        .task(id: model.overviewPresentation.isVisible) {
+            guard model.overviewPresentation.isVisible else { return }
+            await model.sessionsModel().watch()
         }
     }
 

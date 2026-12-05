@@ -84,6 +84,28 @@ stdout 'claude interactive as work args=\["--resume" "s-default"\]'
 exec aims status claude
 stdout '● personal'
 
+# aims sessions lists the running session and what it does, from aims' own
+# records; aims move --session moves it from outside the session.
+env FAKE_BEFORE_TURN='test -e $WORK/sessions.json || { aims sessions --json > $WORK/sessions.json; aims sessions > $WORK/sessions.txt; env -u AIMS_RUN -u AIMS_SESSION_PROFILE aims move --session $(basename $HOME/.aims/sessions/*.json .json) work > $WORK/moved.txt 2>&1; env -u AIMS_RUN -u AIMS_SESSION_PROFILE aims move --session 1 work > $WORK/unknown.txt 2>&1; }'
+exec aims claude
+stdout 'claude interactive as default args=\[\]'
+stderr 'claude: moving this conversation to work, as asked'
+stdout 'claude interactive as work args=\["--resume" "s-default"\]'
+grep '"schemaVersion": 1' sessions.json
+grep '"profile": "personal"' sessions.json
+grep '"mode": "watched"' sessions.json
+grep '"state": "idle"' sessions.json
+! grep 'runDir|procStart' sessions.json
+grep 'Claude Code +personal +idle +.* · just now' sessions.txt
+grep 'This conversation moves to work' moved.txt
+grep 'no open aims session has pid 1' unknown.txt
+exec aims sessions --json
+stdout '"sessions": \[\]'
+exec aims sessions
+stdout 'No sessions aims started are running'
+env FAKE_BEFORE_TURN=
+exec aims clear claude
+
 # aims failover inside the session marks the account and moves it too.
 env FAKE_BEFORE_TURN='aims failover claude --minutes 30'
 exec aims claude

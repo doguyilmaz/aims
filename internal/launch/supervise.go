@@ -86,6 +86,18 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	// it asks half as often.
 	var probed time.Time
 	probeEvery, early := waitProbe, false
+	// What the session does is published for aims sessions, only when it
+	// changes. The conversation is named by its id, never its content.
+	var tracker profiles.Tracker
+	publish := func(name, dir, session string, state profiles.SessionState, waiting *profiles.WaitingFor, moving *profiles.MovingTo) {
+		if !tool.ValidSessionID(session) {
+			session = ""
+		}
+		tracker.Publish(profiles.OpenSession{
+			Tool: a.ID(), Profile: name, Mode: profiles.Watched, Dir: workDir(o), Started: started, RunDir: dir,
+			State: state, Waiting: waiting, Moving: moving, Conversation: session,
+		})
+	}
 	for launch := 1; ; launch++ {
 		cfg, err := config.LoadIn(o.Dir)
 		if err != nil {
@@ -112,7 +124,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		if err != nil {
 			return Result{Code: 2, Profile: name}, err
 		}
-		profiles.Track(profiles.OpenSession{Tool: a.ID(), Profile: name, Mode: profiles.Watched, Dir: workDir(o), Started: started})
+		publish(name, dir, "", profiles.Idle, nil, nil)
 		env, err := sessionEnv(o, cfg, name)
 		if err != nil {
 			return Result{Code: 1, Profile: name}, err
@@ -137,6 +149,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		_, gated := sv.(tool.Hooker)
 		ticker := time.NewTicker(pollEvery)
 		var next, prompt, why, revive string
+		var moveWhy profiles.MoveWhy
 		var resume []string
 		finish := func() (Result, error) {
 			code := child.Code()
@@ -246,12 +259,22 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				tellWait(o, *wake)
 			}
 			switch {
+			case running:
+				publish(name, dir, session, profiles.Running, nil, nil)
+			case wake != nil:
+				publish(name, dir, session, profiles.Waiting, &profiles.WaitingFor{On: wake.Soonest, At: wake.ReadyAt.Add(wakeAfter)}, nil)
+			default:
+				publish(name, dir, session, profiles.Idle, nil, nil)
+			}
+			switch {
 			case next != "":
 				// A turn cut short goes on elsewhere right away.
+				moveWhy = profiles.MoveLimit
 			case heldFor != "":
 				// The hook kept the user's prompt from being sent: it goes
 				// with the conversation, or stays here if that move is off.
 				next, prompt, why = heldFor, heldPrompt, chosenWhy
+				moveWhy = profiles.MoveHold
 				if !validMove(a.ID(), name, heldFor) {
 					next, why = name, "sending your message"
 				}
@@ -262,15 +285,18 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				if asked != name {
 					next, why = asked, "moving this conversation to "+asked+", as asked"
 				}
+				moveWhy = profiles.MoveAsked
 				held, asked, chosen = asked, "", ""
 			case wake != nil && !config.Now().Before(wake.ReadyAt.Add(wakeAfter)):
 				next, prompt = wake.Soonest, continuePrompt
+				moveWhy = profiles.MoveLimit
 				why = wake.Soonest + "'s limit has reset; continuing this conversation"
 				if next != name {
 					why += " on it"
 				}
 			case chosen != "" && !running && !gated && time.Since(lastEvent) >= settle:
 				next, why = chosen, chosenWhy
+				moveWhy = profiles.MoveHold
 			}
 			// With hooks, a move aims chose waits for the user's next
 			// prompt, which the hook holds and the move takes along.
@@ -322,6 +348,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			break watch
 		}
 		ticker.Stop()
+		publish(name, dir, session, profiles.Moving, nil, &profiles.MovingTo{To: next, Why: moveWhy})
 		child.Stop(stopGrace)
 		o.tell(Info, "%s: %s", a.ID(), why)
 		if t, ok := sv.(tool.FolderTruster); ok {

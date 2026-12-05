@@ -1,0 +1,5 @@
+{"schemaVersion":1,"generatedAt":"2026-11-12T00:00:00Z","sessions":[
+  {"pid":41001,"tool":"claude","profile":"personal","mode":"watched","dir":"~/src/aims","started":"2026-11-11T22:00:00Z","lastActivity":"2026-11-11T23:57:00Z","state":"running","stateSince":"2026-11-11T23:57:00Z","conversation":"0f3c9d2e-5b7a-4c1e-9a8d-2b6f4e1c7a90"},
+  {"pid":41002,"tool":"codex","profile":"personal","mode":"watched","dir":"~/src/website","started":"2026-11-11T20:15:00Z","lastActivity":"2026-11-11T23:20:00Z","state":"waiting","stateSince":"2026-11-11T23:20:00Z","waiting":{"on":"personal","at":"2026-11-12T00:42:00Z"},"conversation":"019a6f2b-8c3d-7e41-a5b6-c7d8e9f01234"},
+  {"pid":41003,"tool":"claude","profile":"work","mode":"pinned","dir":"~/work/api","started":"2026-11-11T23:30:00Z","lastActivity":"2026-11-11T23:30:00Z"}
+]}

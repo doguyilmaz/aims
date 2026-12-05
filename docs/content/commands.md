@@ -42,7 +42,7 @@ What is going on, in a few lines. Alias: `aims ls`.
 
 - **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`, `on hold`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
 - **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`).
-- **Open sessions:** the sessions aims started that still run, with their account, folder and age; `pinned` or `auto off` when they will not move at a limit.
+- **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
 - **Next:** what is left to set up, each with the command that does it. Empty once aims is fully set up. It can say:
   - an account is not logged in, is logged in to the same account as another, or has out-of-date details: `aims login <tool> <profile>`
   - a tool has one account, so there is nothing to move to: `aims login <tool> <name>`
@@ -58,6 +58,14 @@ What is going on, in a few lines. Alias: `aims ls`.
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
 | `--verify` | Ask Claude and Codex which account each login belongs to and whether that is the email aims shows. Free; changes nothing. |
 | `--json` | Everything, as JSON: emails, every usage window, marks and who set them, and `held` for an account on hold |
+
+### `aims sessions`
+
+The sessions started with `aims claude` or `aims codex` that still run, one line each: pid, tool, account, what it does, folder, age and last activity. A session aims moves between accounts is `running` (a turn is under way), `idle`, `waiting for <account> at <time>` (every account is limited) or `moving to <account>`; others are `pinned` or `auto off`. It reads only aims' own records in `~/.aims/sessions`: no provider is asked, and nothing you typed is shown. Records of sessions whose aims died, or whose pid now belongs to another process, are dropped.
+
+| Flag | |
+| --- | --- |
+| `--json` | `{"schemaVersion":1,"generatedAt":…,"sessions":[…]}`; each session has `pid`, `tool`, `profile`, `mode` (`watched`, `pinned`, `unwatched`), `dir`, `started`, `lastActivity`, and for watched sessions `state`, `stateSince`, `waiting` (`on`, `at`), `moving` (`to`, `why`: `asked`, `hold`, `limit`) and `conversation` (the tool's id of the conversation) |
 
 ### `aims history [search]`
 
@@ -169,6 +177,8 @@ Sets how a tool picks among its usable accounts, for new sessions and for a sess
 ### `aims move [profile]`
 
 Run inside a session started with `aims claude` or `aims codex` (no `@profile`), for example as `!aims move work` in Claude Code. aims restarts the session on that account and resumes the conversation: right away when the session is idle, once the current turn ends otherwise. The conversation then stays there while that account works, instead of going back to the first one. Without a profile, the next usable account takes it. The model can do the same with the `aims_move` MCP tool.
+
+From anywhere else, `aims move --session <pid> [profile]` moves the session `aims sessions` lists with that pid. It works for sessions aims moves only (not `pinned` or `auto off` ones), runs the same checks (the account exists, shares the conversation's history and can be used now), and restarts the tool once it is idle: text typed into it but not sent yet is lost.
 
 ### `aims clear [tool] [profile]`
 

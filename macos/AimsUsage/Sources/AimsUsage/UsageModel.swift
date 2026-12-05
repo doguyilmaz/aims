@@ -274,9 +274,33 @@ final class UsageModel {
         return nil
     }
 
+    /// aims sessions --json in the preview build, or AIMS_SESSIONS_FIXTURE.
+    var sessionsFixtureURL: URL? {
+        if let path = ProcessInfo.processInfo.environment["AIMS_SESSIONS_FIXTURE"] { return URL(fileURLWithPath: path) }
+        if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
+            return Bundle.main.url(forResource: "sessions-preview", withExtension: "json")
+        }
+        return nil
+    }
+
     var menuSummary: String? {
         guard showMenuPercent else { return nil }
         return MenuSummary.value(snapshot: snapshot, now: summaryDate, globalError: error, hidden: hiddenProviders)
+    }
+
+    @ObservationIgnored private var sessions: SessionsModel?
+
+    /// The open sessions the dashboard lists, made on first use.
+    func sessionsModel() -> SessionsModel {
+        if let sessions { return sessions }
+        let made =
+            sessionsFixtureURL.map { SessionsModel.preview(sessions: $0, status: statusFixtureURL) }
+            ?? SessionsModel { [weak self] arguments in
+                guard let self else { throw CancellationError() }
+                return try await self.runAims(arguments)
+            }
+        sessions = made
+        return made
     }
 
     func run() async {
