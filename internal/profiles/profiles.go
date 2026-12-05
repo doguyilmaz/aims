@@ -453,7 +453,7 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 	case ps.NeedsLogin:
 		ev.Reasons, open = append(ev.Reasons, "login expired"), true
 	}
-	ev.Cooldown = CooldownActive(cfg, ps, now)
+	ev.Cooldown = CooldownActive(cfg, a.ID(), name, ps, now)
 	if ev.Cooldown {
 		reason := ps.Reason
 		switch {
@@ -467,7 +467,7 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 	}
 	if ps.Usage != nil {
 		for _, w := range ps.Usage.Windows {
-			if windowLimited(cfg, w) && (w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
+			if windowLimited(cfg, a.ID(), name, w) && (w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
 				r := windowLimitText(w)
 				if w.ResetsAt.IsZero() {
 					open = true
@@ -490,7 +490,7 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 			if live := a.Account(ctx, Home(cfg, a, n)); live.Email != "" && !sameLogin(config.Account{Email: live.Email, Tenant: live.Tenant}, id) {
 				continue
 			}
-			if r, until := sameAccount(cfg, other, now); r != "" {
+			if r, until := sameAccount(cfg, a.ID(), n, other, now); r != "" {
 				ev.Reasons = append(ev.Reasons, "same account as "+n+", "+r)
 				ev.ReadyAt = later(ev.ReadyAt, until)
 				open = open || until.IsZero()
@@ -522,8 +522,8 @@ func identity(acct tool.Account, ps *config.ProfileState) config.Account {
 // login of the same account: the plan's limits, which the account shares,
 // and not a short rate limit or a dead login, which are the login's own.
 // An explicit provider limit remains authoritative when its percentage is absent.
-func windowLimited(cfg *config.Config, w tool.Window) bool {
-	return w.Limited || !w.PercentUnknown && w.Percent >= cfg.Failover.Threshold
+func windowLimited(cfg *config.Config, id tool.ID, name string, w tool.Window) bool {
+	return w.Limited || !w.PercentUnknown && w.Percent >= cfg.ThresholdFor(id, name, w.Label)
 }
 
 func windowLimitText(w tool.Window) string {
@@ -533,16 +533,16 @@ func windowLimitText(w tool.Window) string {
 	return fmt.Sprintf("%s at %.0f%%", w.Label, w.Percent)
 }
 
-func sameAccount(cfg *config.Config, ps *config.ProfileState, now time.Time) (reason string, until time.Time) {
-	if CooldownActive(cfg, ps, now) && ps.Reason != "busy" {
+func sameAccount(cfg *config.Config, id tool.ID, name string, ps *config.ProfileState, now time.Time) (reason string, until time.Time) {
+	if CooldownActive(cfg, id, name, ps, now) && ps.Reason != "busy" {
 		reason, until = "limited for "+Duration(ps.Until.Sub(now)), ps.Until
 	}
 	if ps.Usage != nil {
 		for _, w := range ps.Usage.Windows {
-			if windowLimited(cfg, w) && w.ResetsAt.IsZero() {
+			if windowLimited(cfg, id, name, w) && w.ResetsAt.IsZero() {
 				return windowLimitText(w), time.Time{}
 			}
-			if windowLimited(cfg, w) && w.ResetsAt.After(now) && w.ResetsAt.After(until) {
+			if windowLimited(cfg, id, name, w) && w.ResetsAt.After(now) && w.ResetsAt.After(until) {
 				reason, until = windowLimitText(w)+" for "+Duration(w.ResetsAt.Sub(now)), w.ResetsAt
 			}
 		}
@@ -639,7 +639,7 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 			}
 			if ps.Usage != nil {
 				for _, w := range ps.Usage.Windows {
-					if (l.Window == "" || w.Label == l.Window) && windowLimited(cfg, w) && w.ResetsAt.After(now) && (until.IsZero() || w.ResetsAt.Before(until)) {
+					if (l.Window == "" || w.Label == l.Window) && windowLimited(cfg, id, name, w) && w.ResetsAt.After(now) && (until.IsZero() || w.ResetsAt.Before(until)) {
 						until = w.ResetsAt
 					}
 				}
@@ -693,14 +693,14 @@ func Clear(id tool.ID, name string, snapshots ...*config.Config) error {
 // LimitWindow says which usage window a limit the provider reported is for:
 // the one its message names, else the one the usage report shows used up
 // (the weekly one when both are). "" when neither tells.
-func LimitWindow(cfg *config.Config, detail string, windows []tool.Window) string {
+func LimitWindow(cfg *config.Config, id tool.ID, name, detail string, windows []tool.Window) string {
 	if w := tool.LimitWindow(detail); w != "" {
 		return w
 	}
 	now := config.Now()
 	found := ""
 	for _, w := range windows {
-		if !windowLimited(cfg, w) || (!w.ResetsAt.IsZero() && !w.ResetsAt.After(now)) {
+		if !windowLimited(cfg, id, name, w) || (!w.ResetsAt.IsZero() && !w.ResetsAt.After(now)) {
 			continue
 		}
 		if !w.Short() {
@@ -957,7 +957,7 @@ func record(cfg *config.Config, a tool.Adapter, name string, p tool.Probe) tool.
 	case tool.ProbeLimit:
 		resets := tool.ResetTime(p.Detail, config.Now())
 		for _, w := range p.Windows {
-			if windowLimited(cfg, w) && w.ResetsAt.After(resets) {
+			if windowLimited(cfg, id, name, w) && w.ResetsAt.After(resets) {
 				resets = w.ResetsAt
 			}
 		}
@@ -965,7 +965,7 @@ func record(cfg *config.Config, a tool.Adapter, name string, p tool.Probe) tool.
 		if u := config.LoadStateFor(cfg).Get(id, name).Usage; len(windows) == 0 && u != nil {
 			windows = u.Windows
 		}
-		_ = MarkLimited(cfg, id, name, Limit{ResetsAt: resets, Window: LimitWindow(cfg, p.Detail, windows), By: "a live check", Detail: p.Detail})
+		_ = MarkLimited(cfg, id, name, Limit{ResetsAt: resets, Window: LimitWindow(cfg, id, name, p.Detail, windows), By: "a live check", Detail: p.Detail})
 	}
 	return p
 }

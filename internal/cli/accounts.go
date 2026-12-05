@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -403,7 +404,119 @@ aims failover codex --to work --minutes 90`,
 	cmd.Flags().IntVar(&minutes, "minutes", 0, "rest period when the reset time is unknown")
 	cmd.Flags().StringVar(&reason, "reason", "", "limit (default) or login")
 	cmd.Flags().BoolVar(&resume, "resume", false, "continue the last conversation on the new account")
+	cmd.AddCommand(newFailoverThresholdCmd())
 	return cmd
+}
+
+func newFailoverThresholdCmd() *cobra.Command {
+	var short, weekly float64
+	var reset bool
+	cmd := &cobra.Command{
+		Use:   "threshold [tool profile]",
+		Short: "Set how full a usage window gets before aims switches accounts",
+		Long: "aims treats an account as limited once a usage window reaches its threshold:\n" +
+			"--5h for the five-hour window and every other one, --7d for the weekly one.\n" +
+			"Without an account this sets the thresholds of every account; with one, that\n" +
+			"account's own, which it keeps when the global ones change. Without flags it\n" +
+			"prints the thresholds in effect.",
+		Example: `aims failover threshold
+aims failover threshold --5h 90 --7d 98
+aims failover threshold claude work --7d 80
+aims failover threshold claude work --reset`,
+		Args:              cobra.MaximumNArgs(2),
+		ValidArgsFunction: completeToolProfile,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				return errors.New("which account? e.g. aims failover threshold " + args[0] + " work")
+			}
+			var a tool.Adapter
+			name := ""
+			if len(args) == 2 {
+				var err error
+				if a, err = parseTool(args[0]); err != nil {
+					return err
+				}
+				name = args[1]
+			}
+			set5, set7 := cmd.Flags().Changed("5h"), cmd.Flags().Changed("7d")
+			if reset && (set5 || set7) {
+				return errors.New("--reset cannot be combined with --5h or --7d")
+			}
+			for _, f := range []struct {
+				name string
+				set  bool
+				v    float64
+			}{{"5h", set5, short}, {"7d", set7, weekly}} {
+				if f.set && !config.ValidThreshold(f.v) {
+					return fmt.Errorf("--%s must be between 1 and 100", f.name)
+				}
+			}
+			var cfg *config.Config
+			var err error
+			if set5 || set7 || reset {
+				cfg, err = config.Update(func(c *config.Config) error {
+					if a == nil {
+						if reset {
+							c.Failover.Threshold, c.Failover.WeeklyThreshold = config.DefaultThreshold, 0
+						}
+						if set5 {
+							c.Failover.Threshold = short
+						}
+						if set7 {
+							c.Failover.WeeklyThreshold = weekly
+						}
+						return nil
+					}
+					p, err := c.Profile(a.ID(), name)
+					if err != nil {
+						return err
+					}
+					if reset {
+						p.Threshold, p.WeeklyThreshold = 0, 0
+					}
+					if set5 {
+						p.Threshold = short
+					}
+					if set7 {
+						p.WeeklyThreshold = weekly
+					}
+					return nil
+				})
+			} else {
+				cfg, err = config.Load()
+				if err == nil && a != nil {
+					_, err = cfg.Profile(a.ID(), name)
+				}
+			}
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if a != nil {
+				fmt.Fprintln(out, thresholdLine(string(a.ID())+"/"+name, cfg.Thresholds(a.ID(), name)))
+				return nil
+			}
+			fmt.Fprintln(out, thresholdLine("every account", cfg.Thresholds("", "")))
+			for _, t := range tools.All() {
+				for _, n := range cfg.Tools[t.ID()].Order {
+					if p := cfg.Tools[t.ID()].Profiles[n]; p.Threshold != 0 || p.WeeklyThreshold != 0 {
+						fmt.Fprintln(out, thresholdLine(string(t.ID())+"/"+n, cfg.Thresholds(t.ID(), n)))
+					}
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().Float64Var(&short, "5h", 0, "`percent` (1-100) for the five-hour window and every other but the weekly one")
+	cmd.Flags().Float64Var(&weekly, "7d", 0, "`percent` (1-100) for the weekly window")
+	cmd.Flags().BoolVar(&reset, "reset", false, "drop the account's own thresholds, or restore the global default of 95%")
+	return cmd
+}
+
+// thresholdLine is "claude/work  5h 90%  7d 95%".
+func thresholdLine(who string, t config.Thresholds) string {
+	pct := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" }
+	return who + "  5h " + pct(t.Short) + "  7d " + pct(t.Weekly)
 }
 
 // failoverTool is the tool `aims failover` acts on when none is named: the

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -392,6 +393,26 @@ func (w Window) Short() bool { return ShortWindow(w.Label) }
 func ShortWindow(label string) bool {
 	d, err := time.ParseDuration(label)
 	return err == nil && d > 0 && d < 24*time.Hour
+}
+
+// WeeklyWindow reports whether a window label names a weekly window: "7d",
+// or one a model has of its own, such as "Opus 7d".
+func WeeklyWindow(label string) bool {
+	f := strings.Fields(strings.ToLower(label))
+	if len(f) == 0 {
+		return false
+	}
+	l := f[len(f)-1]
+	switch l {
+	case "week", "weekly", "1w":
+		return true
+	}
+	if n, ok := strings.CutSuffix(l, "d"); ok {
+		days, err := strconv.Atoi(n)
+		return err == nil && days == 7
+	}
+	d, err := time.ParseDuration(l)
+	return err == nil && d == 7*24*time.Hour
 }
 
 // ProbeStatus is the outcome of a Probe.

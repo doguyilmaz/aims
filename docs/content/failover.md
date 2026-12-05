@@ -14,7 +14,7 @@ Plans have usage windows (five hours, a week) and logins expire. aims keeps trac
 | **Busy** for 2 minutes | a run that failed on a short rate limit (HTTP 429, "too many requests") | at that time |
 | **Login expired** | a run that failed on a login error; `aims failover --reason login`; a live check | `aims login`, a run that succeeds, or `aims clear` |
 | **Not logged in** | the account's folder has no login | `aims login` |
-| **Near limit** | the last usage report has a window at or over the threshold (95% by default); `aims status` shows it as `limited` with the time left | when that window resets |
+| **Near limit** | the last usage report has a window at or over its [threshold](#thresholds) (95% by default); `aims status` shows it as `limited` with the time left | when that window resets |
 
 ## What aims does
 
@@ -140,6 +140,7 @@ In `~/.aims/config.json` (see [Configuration](../configuration)):
   "failover": {
     "auto": true,
     "threshold": 95,
+    "weeklyThreshold": 98,
     "cooldownMinutes": 300
   }
 }
@@ -148,8 +149,23 @@ In `~/.aims/config.json` (see [Configuration](../configuration)):
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `auto` | `true` | Pick another account when the preferred one is unusable. With `false`, aims warns but starts the preferred one. |
-| `threshold` | `95` | Usage percentage of a window that counts as "near limit". |
+| `threshold` | `95` | Usage percentage of the five-hour window, and of every window but the weekly one, that counts as "near limit". |
+| `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`, and a model's own weekly window such as `Opus 7d`). `0` or absent follows `threshold`. |
 | `cooldownMinutes` | `300` | How long a limit mark lasts when the reset time is unknown. |
+
+### Thresholds
+
+The five-hour window and the weekly one can stop at different points: a five-hour window that fills comes back in hours, a weekly one in days, so you might let the first run to 95% and leave the weekly one at 98%, or move a weekly window on sooner to keep some of it for later. An account can also have its own, in `threshold` and `weeklyThreshold` on [its profile](../configuration#profiles); each one it does not set follows the global value.
+
+```bash
+aims failover threshold                              # the thresholds in effect
+aims failover threshold --5h 95 --7d 98              # every account
+aims failover threshold claude work --7d 80          # work's own weekly threshold
+aims failover threshold claude work --reset          # work follows the global ones again
+aims failover threshold --reset                      # back to 95% for every window
+```
+
+Thresholds are percentages from 1 to 100. The same values decide when a session moves on, the status line's red and `→`, the colours in `aims status`, `aims usage` and the dashboard, and `thresholds` in `aims status --json`: `{"5h": 95, "7d": 98}` for each account. Other tools' windows in `aims usage` use the global ones.
 
 ## Keeping logins alive
 

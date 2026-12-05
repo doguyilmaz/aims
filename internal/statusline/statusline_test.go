@@ -45,6 +45,13 @@ func TestRender(t *testing.T) {
 	if got := render(cfg, "work", []tool.Window{w("5h", 97, time.Hour)}, nil, profiles.Watched, "", func() string { return "" }, now, false); got != "work ▰▰▰▰▰  97% ↻1h · auto" {
 		t.Errorf("no other account: %q", got)
 	}
+	// The account's own weekly threshold moves the session sooner.
+	own := &config.Config{Failover: config.Failover{Threshold: 95}, Tools: map[tool.ID]*config.Tool{
+		"claude": {Profiles: map[string]*config.Profile{"work": {WeeklyThreshold: 60}}},
+	}}
+	if got := render(own, "work", []tool.Window{w("5h", 11, time.Hour), w("7d", 61, 48*time.Hour)}, nil, profiles.Watched, "personal", next, now, false); got != "work ▰▱▱▱▱  11% · 7d 61% → personal" {
+		t.Errorf("own weekly threshold: %q", got)
+	}
 }
 
 // A fresh reading after a banked reset must agree with the launcher and

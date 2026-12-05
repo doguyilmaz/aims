@@ -11,7 +11,7 @@ import (
 // successful quota reading can contradict only an automatic plan-limit mark for
 // that exact window. Explicit holds and short request-rate limits remain active.
 // It does not report login validity.
-func CooldownActive(cfg *config.Config, ps *config.ProfileState, now time.Time) bool {
+func CooldownActive(cfg *config.Config, id tool.ID, name string, ps *config.ProfileState, now time.Time) bool {
 	if ps == nil || !ps.Until.After(now) {
 		return false
 	}
@@ -25,7 +25,7 @@ func CooldownActive(cfg *config.Config, ps *config.ProfileState, now time.Time) 
 		return true
 	}
 	for _, w := range ps.Usage.Windows {
-		if w.Label == ps.Window && !w.PercentUnknown && !windowLimited(cfg, w) &&
+		if w.Label == ps.Window && !w.PercentUnknown && !windowLimited(cfg, id, name, w) &&
 			(w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
 			return false
 		}

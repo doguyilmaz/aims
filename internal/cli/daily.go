@@ -248,7 +248,7 @@ aims usage agy`,
 			if ui.IsTerminal(os.Stdout) {
 				width = ui.Width()
 			}
-			fmt.Fprint(out, ui.RenderUsage(ui.NewStyles(out), report, ms, cfg.Failover.Threshold, width))
+			fmt.Fprint(out, ui.RenderUsage(ui.NewStyles(out), report, ms, cfg.Thresholds("", ""), width))
 			snapshot, err := usage.Load(filter)
 			if err != nil {
 				return err

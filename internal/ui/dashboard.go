@@ -81,7 +81,7 @@ type row struct {
 type dashboard struct {
 	ctx       context.Context
 	version   string
-	threshold float64
+	threshold config.Thresholds
 	report    []ops.ToolStatus
 	rows      []row
 	cursor    int
@@ -142,7 +142,7 @@ func RunDashboard(ctx context.Context, version string) (*Launch, error) {
 	h.Styles.ShortDesc, h.Styles.FullDesc = Out.Dim, Out.Dim
 	h.Styles.ShortSeparator, h.Styles.FullSeparator = Out.Dim, Out.Dim
 	m := &dashboard{
-		ctx: ctx, version: version, threshold: cfg.Failover.Threshold,
+		ctx: ctx, version: version, threshold: cfg.Thresholds("", ""),
 		spin: sp, help: h, checking: map[string]bool{}, self: self, project: config.Here(),
 	}
 	m.setReport(report)
@@ -459,7 +459,7 @@ func (m *dashboard) View() string {
 			if m.checking[string(t.ID)+"/"+p.Name] {
 				state = m.spin.View() + s.Dim.Render(" checking")
 			}
-			b.WriteString(cursor + mark + l.Row(s, p, name, state, m.threshold) + "\n")
+			b.WriteString(cursor + mark + l.Row(s, p, name, state) + "\n")
 			i++
 		}
 		if t.Project != "" {
@@ -555,7 +555,7 @@ func (m *dashboard) card(sel selection, width int) string {
 		lines = append(lines, label("marked")+s.Dim.Render(why))
 	}
 	for _, w := range p.Usage {
-		line := label(w.Label) + Bar(s, w.Percent, m.threshold, 24) + fmt.Sprintf(" %3.0f%%", w.Percent)
+		line := label(w.Label) + Bar(s, w.Percent, p.Thresholds.For(w.Label), 24) + fmt.Sprintf(" %3.0f%%", w.Percent)
 		if w.ResetsAt.After(time.Now()) {
 			line += s.Dim.Render("  resets in " + profiles.Duration(time.Until(w.ResetsAt)))
 		}

@@ -144,18 +144,18 @@ func render(cfg *config.Config, name string, windows []tool.Window, ps *config.P
 		}
 		return c + s + reset
 	}
-	level := func(pct float64) string {
+	level := func(w tool.Window) string {
 		switch {
-		case pct >= cfg.Failover.Threshold:
+		case w.Percent >= cfg.ThresholdFor(claude.ID, name, w.Label):
 			return red
-		case pct >= 70:
+		case w.Percent >= 70:
 			return yellow
 		}
 		return green
 	}
 	parts := []string{paint(bold, name)}
 	limited := false
-	if profiles.CooldownActive(cfg, ps, now) {
+	if profiles.CooldownActive(cfg, claude.ID, name, ps, now) {
 		limited = true
 		duration := profiles.Duration(ps.Until.Sub(now))
 		mark := paint(red, "limited") + paint(dim, " ↻"+duration)
@@ -175,7 +175,7 @@ func render(cfg *config.Config, name string, windows []tool.Window, ps *config.P
 			tail = append(tail, text)
 			continue
 		}
-		c := level(w.Percent)
+		c := level(w)
 		var p string
 		if w.Label == "5h" {
 			cells := int(w.Percent/20 + 0.5)
@@ -187,7 +187,7 @@ func render(cfg *config.Config, name string, windows []tool.Window, ps *config.P
 		if w.Percent >= 70 && w.ResetsAt.After(now) {
 			p += paint(dim, " ↻"+profiles.Duration(w.ResetsAt.Sub(now)))
 		}
-		if w.Percent >= cfg.Failover.Threshold {
+		if w.Percent >= cfg.ThresholdFor(claude.ID, name, w.Label) {
 			limited = true
 		}
 		if w.Label == "5h" {

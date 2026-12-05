@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/profiles"
@@ -24,6 +25,7 @@ const barCells = 6
 type usageRow struct {
 	name, plan, detail string
 	windows            []tool.Window
+	thresholds         config.Thresholds
 	// slots are labels shown as a dash when the row has no such window.
 	slots []string
 }
@@ -35,8 +37,9 @@ type usageSection struct {
 
 // RenderUsage is the output of `aims usage`: every window of every account
 // and of the other tools, with when it resets, in columns that line up
-// across all of them. Windows wrap onto further lines past width.
-func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshold float64, width int) string {
+// across all of them. Windows wrap onto further lines past width. The other
+// tools' windows are coloured by the global thresholds th.
+func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th config.Thresholds, width int) string {
 	var secs []usageSection
 	for _, t := range report {
 		if len(t.Profiles) == 0 {
@@ -71,9 +74,9 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 			if p.UsageError != "" {
 				detail += " · last check: " + p.UsageError + "; previous reading retained"
 			}
-			sec.rows = append(sec.rows, usageRow{name: p.Name, plan: ShortPlan(p.Plan), detail: detail, windows: p.Usage, slots: usageSlots})
+			sec.rows = append(sec.rows, usageRow{name: p.Name, plan: ShortPlan(p.Plan), detail: detail, windows: p.Usage, thresholds: p.Thresholds, slots: usageSlots})
 			for _, g := range p.UsageGroups {
-				sec.rows = append(sec.rows, usageRow{name: p.Name + " · " + g.Name, windows: g.Windows})
+				sec.rows = append(sec.rows, usageRow{name: p.Name + " · " + g.Name, windows: g.Windows, thresholds: p.Thresholds})
 			}
 		}
 		secs = append(secs, sec)
@@ -94,7 +97,7 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 		}
 		sec := usageSection{head: head}
 		for _, r := range m.Rows {
-			sec.rows = append(sec.rows, usageRow{name: r.Name, detail: r.Detail, windows: r.Windows})
+			sec.rows = append(sec.rows, usageRow{name: r.Name, detail: r.Detail, windows: r.Windows, thresholds: th})
 		}
 		secs = append(secs, sec)
 	}
@@ -111,7 +114,7 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 			}
 		}
 	}
-	cell := func(w tool.Window, known bool) string {
+	cell := func(w tool.Window, known bool, th config.Thresholds) string {
 		known = known && !w.PercentUnknown && (w.ResetsAt.IsZero() || w.ResetsAt.After(now))
 		pct := "   –"
 		if known {
@@ -121,7 +124,7 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 		if !known {
 			barPercent = 0
 		}
-		out := s.Dim.Render(Pad(w.Label, labelW)) + " " + Bar(s, barPercent, threshold, barCells) + " " + pct
+		out := s.Dim.Render(Pad(w.Label, labelW)) + " " + Bar(s, barPercent, th.For(w.Label), barCells) + " " + pct
 		if resetW > 0 {
 			out += "  " + s.Dim.Render(Pad(resets(w, now), resetW))
 		}
@@ -153,7 +156,7 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, threshol
 			}
 			var cells []string
 			for _, w := range r.cells() {
-				cells = append(cells, cell(w, r.has(w.Label)))
+				cells = append(cells, cell(w, r.has(w.Label), r.thresholds))
 			}
 			if r.detail != "" && width == 0 {
 				cells = append(cells, s.Dim.Render(r.detail))

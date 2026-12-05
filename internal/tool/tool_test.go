@@ -38,6 +38,11 @@ func TestWindows(t *testing.T) {
 			t.Errorf("Short(%q) = %v", label, got)
 		}
 	}
+	for label, weekly := range map[string]bool{"7d": true, "Sonnet 7d": true, "Opus 7d": true, "168h": true, "weekly": true, "5h": false, "1d": false, "17d": false, "month": false, "plan": false, "": false} {
+		if got := WeeklyWindow(label); got != weekly {
+			t.Errorf("WeeklyWindow(%q) = %v", label, got)
+		}
+	}
 	cases := map[string]string{
 		"You've hit your session limit · resets 1:10am (Europe/Istanbul)": "5h",
 		"5-hour limit reached ∙ resets 3pm":                               "5h",

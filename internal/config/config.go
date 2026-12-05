@@ -6,6 +6,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,10 @@ type Profile struct {
 	Exclude []string `json:"exclude,omitempty"`
 	// Env is extra environment for this profile, e.g. an API key account.
 	Env map[string]string `json:"env,omitempty"`
+	// Threshold and WeeklyThreshold override Failover's for this account;
+	// 0 inherits each.
+	Threshold       float64 `json:"threshold,omitempty"`
+	WeeklyThreshold float64 `json:"weeklyThreshold,omitempty"`
 }
 
 // PurgeState is a durable removal checkpoint, kept with the original profile
@@ -97,11 +102,53 @@ type Failover struct {
 	Auto bool `json:"auto"`
 	// CooldownMinutes applies when a limit's reset time is unknown.
 	CooldownMinutes int `json:"cooldownMinutes"`
-	// Threshold is the usage percentage treated as "limited".
+	// Threshold is the usage percentage treated as "limited" in the
+	// five-hour window and every other window but the weekly one.
 	Threshold float64 `json:"threshold"`
+	// WeeklyThreshold is Threshold for the weekly window; 0 is Threshold.
+	WeeklyThreshold float64 `json:"weeklyThreshold,omitempty"`
 	// TrustHooks runs Codex's hooks without its review on the restarts aims
 	// makes itself.
 	TrustHooks bool `json:"trustHooks,omitempty"`
+}
+
+// DefaultThreshold is Failover.Threshold when the config sets none.
+const DefaultThreshold = 95
+
+// ValidThreshold reports whether v can be a threshold.
+func ValidThreshold(v float64) bool { return v >= 1 && v <= 100 }
+
+// Thresholds are the usage percentages at which a window counts as limited:
+// Weekly for the weekly window, Short for every other.
+type Thresholds struct {
+	Short  float64 `json:"5h"`
+	Weekly float64 `json:"7d"`
+}
+
+// For is the threshold of the window labelled window.
+func (t Thresholds) For(window string) float64 {
+	if tool.WeeklyWindow(window) {
+		return t.Weekly
+	}
+	return t.Short
+}
+
+// Thresholds are a profile's effective thresholds: each the profile's own
+// when it sets one, else the global one. "" or an unknown profile gets the
+// global ones.
+func (c *Config) Thresholds(id tool.ID, profile string) Thresholds {
+	t := Thresholds{Short: c.Failover.Threshold, Weekly: cmp.Or(c.Failover.WeeklyThreshold, c.Failover.Threshold)}
+	if tc := c.Tools[id]; tc != nil && tc.Profiles[profile] != nil {
+		p := tc.Profiles[profile]
+		t.Short, t.Weekly = cmp.Or(p.Threshold, t.Short), cmp.Or(p.WeeklyThreshold, t.Weekly)
+	}
+	return t
+}
+
+// ThresholdFor is the usage percentage at which window counts as limited
+// for a profile.
+func (c *Config) ThresholdFor(id tool.ID, profile, window string) float64 {
+	return c.Thresholds(id, profile).For(window)
 }
 
 // Config is ~/.aims/config.json.
@@ -185,7 +232,7 @@ func LoadIn(dir string) (*Config, error) {
 }
 
 func load() (*Config, error) {
-	c := &Config{Version: 1, Failover: Failover{Auto: true, CooldownMinutes: 300, Threshold: 95}}
+	c := &Config{Version: 1, Failover: Failover{Auto: true, CooldownMinutes: 300, Threshold: DefaultThreshold}}
 	data, err := os.ReadFile(configPath())
 	switch {
 	case err == nil:
@@ -229,7 +276,10 @@ func (c *Config) normalize() {
 		c.Failover.CooldownMinutes = 300
 	}
 	if c.Failover.Threshold <= 0 || c.Failover.Threshold > 100 {
-		c.Failover.Threshold = 95
+		c.Failover.Threshold = DefaultThreshold
+	}
+	if !ValidThreshold(c.Failover.WeeklyThreshold) {
+		c.Failover.WeeklyThreshold = 0
 	}
 	for _, id := range tools.IDs() {
 		t := c.Tools[id]
@@ -242,7 +292,14 @@ func (c *Config) normalize() {
 		}
 		for n, p := range t.Profiles {
 			if p == nil {
-				t.Profiles[n] = &Profile{}
+				p = &Profile{}
+				t.Profiles[n] = p
+			}
+			if !ValidThreshold(p.Threshold) {
+				p.Threshold = 0
+			}
+			if !ValidThreshold(p.WeeklyThreshold) {
+				p.WeeklyThreshold = 0
 			}
 		}
 		order := make([]string, 0, len(t.Profiles))
