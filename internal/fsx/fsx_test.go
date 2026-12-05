@@ -213,6 +213,9 @@ func TestWithLockDoesNotWriteOnTimeout(t *testing.T) {
 		t.Fatalf("first lock: %v", err)
 	}
 	defer unlock()
+	wait := LockWait
+	LockWait = 100 * time.Millisecond
+	t.Cleanup(func() { LockWait = wait })
 	called := false
 	err = WithLock(path, func() error { called = true; return nil })
 	if err == nil || called {
