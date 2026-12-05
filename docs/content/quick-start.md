@@ -48,7 +48,9 @@ The setup walks you through a few questions and does the work as it goes:
 ◆  Log in to Claude Code as work now?
 │  The browser signs in whichever claude.ai account it is already logged
 │  into. Use a private window, or pre-fill the address:
-│  aims login claude <profile> -- --email you@company.com
+│  aims login claude <profile> -- --email you@company.com. Never switch
+│  accounts with /logout in Claude Code: it ends that profile's login for
+│  good.
 │
 │                    Yes     No
 ```

@@ -37,6 +37,8 @@ aims login claude work -- --email me@company.com
 aims login codex work -- --device-auth      # a code you enter in any browser
 ```
 
+Never switch accounts with `/logout` inside Claude Code. It ends that profile's login for good, so its next session needs `aims login` again. Add or replace an account with `aims login` instead.
+
 ### "account details are out of date"
 
 Claude Code keeps the account's details next to the login and does not always rewrite them when the login changes. When they name another kind of plan than the login, aims stops trusting them, so the profile is not taken for another account and does not share its limits. Logging in again rewrites them: `aims login claude work`.
