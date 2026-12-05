@@ -75,7 +75,8 @@ func (*Adapter) Commands() tool.Commands {
 		Logout: []string{"auth", "logout"},
 		Resume: []string{"--continue"},
 		LoginTip: "The browser signs in whichever claude.ai account it is already logged into. " +
-			"Use a private window, or pre-fill the address: aims login claude <profile> -- --email you@company.com",
+			"Use a private window, or pre-fill the address: aims login claude <profile> -- --email you@company.com. " +
+			"Never switch accounts with /logout in Claude Code: it ends that profile's login for good.",
 	}
 }
 
