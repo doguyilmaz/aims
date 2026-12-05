@@ -22,6 +22,13 @@ import (
 // from the network can point installation at another repository.
 const releasesURL = "https://github.com/doguyilmaz/aims/releases"
 
+// Code signed with the owner's Developer ID Application certificate, the one
+// tapster signs with. Any other team's Developer ID is refused.
+const developerIDTeam = `anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "5MYT4VYJFC"`
+
+// releaseApp is the requirement every packaged Aims Usage must satisfy.
+const releaseApp = developerIDTeam + ` and identifier "` + BundleID + `"`
+
 var appVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 type usageRelease struct {
@@ -178,7 +185,7 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 	}
 	attachCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if output, err := exec.CommandContext(attachCtx, "/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, image).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(attachCtx, hdiutilTool, "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, image).CombinedOutput(); err != nil {
 		return fmt.Errorf("mounting the Aims Usage disk image: %s: %w", bytes.TrimSpace(output), err)
 	}
 	defer detach(mount)
@@ -190,14 +197,13 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 	if version.Marketing != r.Version || version.Build != r.Version {
 		return fmt.Errorf("disk image metadata does not match Aims Usage %s", r.Version)
 	}
-	const developerID = "=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
-	if err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--strict", "-R", developerID, bundle).Run(); err != nil {
-		return fmt.Errorf("release app requires a Developer ID Application signature: %w", err)
+	if err := exec.CommandContext(ctx, codesignTool, "--verify", "--strict", "-R", "="+releaseApp, bundle).Run(); err != nil {
+		return fmt.Errorf("release app requires the Aims Usage Developer ID Application signature: %w", err)
 	}
-	if err := exec.CommandContext(ctx, "/usr/sbin/spctl", "--assess", "--type", "execute", bundle).Run(); err != nil {
+	if err := exec.CommandContext(ctx, spctlTool, "--assess", "--type", "execute", bundle).Run(); err != nil {
 		return fmt.Errorf("release app failed Gatekeeper verification: %w", err)
 	}
-	return installBundle(ctx, bundle, destination)
+	return installBundle(ctx, bundle, destination, releaseApp)
 }
 
 // detach always runs, even after the caller's context ends, and forces the
@@ -205,7 +211,7 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 func detach(mount string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if exec.CommandContext(ctx, "/usr/bin/hdiutil", "detach", "-quiet", mount).Run() != nil {
-		_ = exec.CommandContext(ctx, "/usr/bin/hdiutil", "detach", "-quiet", "-force", mount).Run()
+	if exec.CommandContext(ctx, hdiutilTool, "detach", "-quiet", mount).Run() != nil {
+		_ = exec.CommandContext(ctx, hdiutilTool, "detach", "-quiet", "-force", mount).Run()
 	}
 }

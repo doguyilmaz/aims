@@ -16,6 +16,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// System tools, replaced by tests.
+var (
+	codesignTool = "/usr/bin/codesign"
+	hdiutilTool  = "/usr/bin/hdiutil"
+	spctlTool    = "/usr/sbin/spctl"
+)
+
 func binaryPlistXML(data []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -36,7 +43,7 @@ func Install(ctx context.Context, cliVersion, from string, build bool, out, stde
 		if _, err := os.Stat(from); os.IsNotExist(err) {
 			return fmt.Errorf("local bundle %q was not found. Run aims app install, or pass the full path to an existing Aims Usage.app", from)
 		}
-		return installBundle(ctx, from, destination)
+		return installBundle(ctx, from, destination, "")
 	}
 	if !build {
 		release, err := releaseFor(ctx, releasesURL, cliVersion)
@@ -96,10 +103,12 @@ func Install(ctx context.Context, cliVersion, from string, build bool, out, stde
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("building Aims Usage: %w", err)
 	}
-	return installBundle(ctx, filepath.Join(dir, "dist", "Aims Usage.app"), destination)
+	return installBundle(ctx, filepath.Join(dir, "dist", "Aims Usage.app"), destination, "")
 }
 
-func installBundle(ctx context.Context, from, destination string) error {
+// installBundle copies the app into place. A non-empty requirement is checked
+// on the staged copy, the bytes that are actually installed.
+func installBundle(ctx context.Context, from, destination, requirement string) error {
 	from, err := filepath.Abs(from)
 	if err != nil {
 		return err
@@ -112,7 +121,7 @@ func installBundle(ctx context.Context, from, destination string) error {
 		return err
 	}
 	if filepath.Clean(from) == filepath.Clean(destination) {
-		return verifyBundle(ctx, from)
+		return verifyBundle(ctx, from, requirement)
 	}
 	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
 		return fmt.Errorf("kept existing app at %s; use its updater or move it explicitly before installing another copy", destination)
@@ -132,17 +141,21 @@ func installBundle(ctx context.Context, from, destination string) error {
 	if _, err := readBundle(bundle); err != nil {
 		return err
 	}
-	if err := verifyBundle(ctx, bundle); err != nil {
+	if err := verifyBundle(ctx, bundle, requirement); err != nil {
 		return err
 	}
 	// RENAME_EXCL also protects an app created after our preflight.
 	return unix.RenamexNp(bundle, destination, unix.RENAME_EXCL)
 }
 
-func verifyBundle(ctx context.Context, bundle string) error {
+func verifyBundle(ctx context.Context, bundle, requirement string) error {
 	verifyCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(verifyCtx, "/usr/bin/codesign", "--verify", "--deep", "--strict", bundle).Run(); err != nil {
+	args := []string{"--verify", "--deep", "--strict"}
+	if requirement != "" {
+		args = append(args, "-R", "="+requirement)
+	}
+	if err := exec.CommandContext(verifyCtx, codesignTool, append(args, bundle)...).Run(); err != nil {
 		return fmt.Errorf("app signature verification failed; nothing installed: %w", err)
 	}
 	return nil
@@ -178,7 +191,7 @@ func LinkCLI(bundle string) (string, error) {
 	if filepath.Dir(bundle) != filepath.Join(home, "Applications") && filepath.Dir(bundle) != "/Applications" {
 		return "", fmt.Errorf("move Aims Usage.app to Applications before adding its terminal command")
 	}
-	if err := verifyBundle(context.Background(), bundle); err != nil {
+	if err := verifyBundle(context.Background(), bundle, ""); err != nil {
 		return "", err
 	}
 	return linkCLI(bundle, filepath.Dir(s.LinkPath))

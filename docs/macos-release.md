@@ -34,4 +34,4 @@ Set `AIMS_USAGE_PUBLIC_ED_KEY` (Settings → Secrets and variables → Actions �
 
 ## Installing
 
-`aims app install` downloads `Aims-Usage-<version>.dmg` from the release of the running CLI's version (the latest release for a development CLI), checks it against that release's `checksums.txt`, and installs the app only if it carries a Developer ID signature that Gatekeeper accepts. `--build` builds the bundled source instead; `--from` copies a local app.
+`aims app install` downloads `Aims-Usage-<version>.dmg` from the release of the running CLI's version (the latest release for a development CLI), checks it against that release's `checksums.txt`, and installs the app only if it carries a Developer ID signature of team `5MYT4VYJFC` with the identifier `com.doguyilmaz.aims.usage`, checked on the mounted image and again on the copy about to be installed, and Gatekeeper accepts it. `--build` builds the bundled source instead; `--from` copies a local app.
