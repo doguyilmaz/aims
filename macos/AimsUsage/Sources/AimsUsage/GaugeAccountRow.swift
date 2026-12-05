@@ -8,9 +8,8 @@ struct GaugeAccountRow: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let stale =
-                refreshFailed || row.isStale(at: context.date)
-                || row.error != nil || provider.error != nil
+            let state = ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: context.date)
+            let note = state.note(now: context.date)
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(ProviderStyle.accountName(row))
@@ -19,14 +18,12 @@ struct GaugeAccountRow: View {
                     HStack(spacing: 4) {
                         if row.bankedResets != nil {
                             UsageReadingDetails(provider: provider, row: row, labelStyle: .compactBanked)
-                        } else if let plan = ProviderStyle.planLabel(row.plan) {
+                        } else if note == nil, let plan = ProviderStyle.planLabel(row.plan) {
                             Text(plan).lineLimit(1).help(plan)
                         }
-                        if stale {
-                            Image(systemName: "clock").help(
-                                row.error ?? provider.error ?? "Cached reading; refresh for current usage"
-                            )
-                            .accessibilityLabel("Cached reading")
+                        if let note {
+                            Text(note).lineLimit(1).help(
+                                [row.error ?? provider.error, state.detail].compactMap { $0 }.joined(separator: " · "))
                         }
                         UsageReadingDetails(provider: provider, row: row)
                     }.font(.system(size: 10)).foregroundStyle(.secondary)
@@ -38,7 +35,8 @@ struct GaugeAccountRow: View {
                     ) {
                         ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
                             GaugeMetric(
-                                window: window, tint: ProviderStyle.tint(provider.id), stale: stale, now: context.date)
+                                reading: WindowReading(window: window, state: state, now: context.date),
+                                tint: ProviderStyle.tint(provider.id), now: context.date)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 } else {

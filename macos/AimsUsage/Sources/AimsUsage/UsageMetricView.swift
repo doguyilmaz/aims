@@ -2,42 +2,28 @@ import SwiftUI
 import UsageCore
 
 struct UsageMetricView: View {
-    let window: UsageWindow
+    let reading: WindowReading
     let style: UsageDisplayStyle
     let tint: Color
-    let stale: Bool
     let now: Date
     @Environment(\.controlSize) private var controlSize
     private var isMini: Bool { controlSize == .mini }
 
-    private var expired: Bool { window.needsRefresh(at: now) }
-    private var accent: Color {
-        if stale || expired { return tint.opacity(0.5) }
-        if window.limited == true || (window.validPercent ?? 0) >= 95 { return .red }
-        if (window.validPercent ?? 0) >= 85 { return .orange }
-        return tint
-    }
+    private var window: UsageWindow { reading.window }
     private var value: String {
-        window.periodPercent(at: now).map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) }
-            ?? (!expired && window.limited == true ? "Blocked" : "—")
+        reading.percent.map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) }
+            ?? (reading.blocked ? "Blocked" : "—")
     }
-    private var reset: String {
-        guard let date = window.resetsAt else { return "Not reported" }
-        if expired { return "Reset passed" }
-        return ResetPresentation.countdown(to: date, now: now).replacingOccurrences(of: "in ", with: "")
-    }
-    private var label: String {
-        window.label == "month" ? "Monthly" : window.label == "budget" ? "Budget" : window.label
-    }
+    private var label: String { WindowText.label(window) }
 
     var body: some View {
         Group {
             if style == .gauges {
                 VStack(spacing: 2) {
-                    UsageGauge(window: window, tint: tint, stale: stale || expired, size: 44, expired: expired)
+                    UsageGauge(reading: reading, tint: tint, size: 44)
                     Text(label).font(.system(size: 11, weight: .medium)).lineLimit(1).frame(height: 13)
-                    Text(!expired && window.validPercent == nil && window.limited == true ? "Blocked" : reset)
-                        .font(.system(size: 11)).foregroundStyle(expired ? .orange : .secondary)
+                    Text(reading.blocked && reading.percent == nil ? "Blocked" : WindowText.reset(reading, now: now))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
                         .monospacedDigit().lineLimit(1).frame(height: 13)
                 }
             } else {
@@ -46,34 +32,61 @@ struct UsageMetricView: View {
                         Text(label).foregroundStyle(.secondary).lineLimit(isMini ? 1 : nil).help(label)
                         Spacer(minLength: 0)
                         Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
+                            .foregroundStyle(reading.dimmed ? .secondary : .primary)
                     }.font(.system(size: isMini ? 11 : 12))
                     GeometryReader { geometry in
                         Capsule().fill(tint.opacity(0.12))
                             .overlay(alignment: .leading) {
-                                Capsule().fill(accent).frame(
-                                    width: geometry.size.width
-                                        * min(1, max(0, (window.periodPercent(at: now) ?? 0) / 100)))
+                                Capsule().fill(UsagePalette.accent(reading, tint: tint)).frame(
+                                    width: geometry.size.width * min(1, max(0, (reading.percent ?? 0) / 100)))
                             }
                     }.frame(height: isMini ? 3 : 4).accessibilityHidden(true)
-                    Text(expired ? "Reset passed" : window.resetsAt == nil ? "Not reported" : "Reset \(reset)")
-                        .font(.system(size: isMini ? 10 : 11)).monospacedDigit()
-                        .foregroundStyle(expired ? .orange : .secondary).lineLimit(1)
+                    Text(
+                        reading.isReset || window.resetsAt == nil
+                            ? WindowText.reset(reading, now: now) : "Reset \(WindowText.reset(reading, now: now))"
+                    )
+                    .font(.system(size: isMini ? 10 : 11)).monospacedDigit()
+                    .foregroundStyle(.secondary).lineLimit(1)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(
-            window.resetsAt.map {
-                let date = $0.formatted(date: .complete, time: .complete)
-                return expired
-                    ? "Previous period: \(window.validPercent.map { String(format: "%.0f%% used", $0) } ?? "usage unavailable"). Reset \(date). Waiting for a new provider reading."
-                    : "Resets \(date)"
-            }
-                ?? "The provider hasn't reported a reset time for this window."
-        )
+        .help(WindowText.help(reading, label: nil))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(label), \(expired ? "previous period, " : "")\(window.validPercent.map { String(format: "%.0f percent used", $0) } ?? (window.limited == true ? "blocked, percentage unavailable" : "usage unavailable")), \(expired ? "reset passed, waiting for a new reading" : window.resetsAt == nil ? "reset not reported" : "reset in \(reset)")\(stale ? ", cached reading" : "")"
-        )
+        .accessibilityLabel(WindowText.accessibility(reading, label: label, now: now))
+    }
+}
+
+/// The words around a window, shared by the compact and gauge metrics.
+enum WindowText {
+    static func label(_ window: UsageWindow) -> String {
+        window.label == "month" ? "Monthly" : window.label == "budget" ? "Budget" : window.label
+    }
+
+    static func reset(_ reading: WindowReading, now: Date) -> String {
+        guard let date = reading.window.resetsAt else { return "Not reported" }
+        if reading.isReset { return "Reset passed" }
+        return ResetPresentation.countdown(to: date, now: now).replacingOccurrences(of: "in ", with: "")
+    }
+
+    static func help(_ reading: WindowReading, label: String?) -> String {
+        guard let resetsAt = reading.window.resetsAt else {
+            return "The provider hasn't reported a reset time for this window."
+        }
+        let date = resetsAt.formatted(date: .complete, time: .complete)
+        if reading.isReset { return "Reset \(date). Waiting for a new provider reading." }
+        return [label.map { "\($0) · Resets \(date)" } ?? "Resets \(date)", reading.state.detail]
+            .compactMap { $0 }.joined(separator: ". ")
+    }
+
+    static func accessibility(_ reading: WindowReading, label: String, now: Date) -> String {
+        let usage =
+            reading.isReset
+            ? "reset passed, waiting for a new reading"
+            : reading.percent.map { String(format: "%.0f percent used", $0) }
+                ?? (reading.blocked ? "blocked, percentage unavailable" : "usage unavailable")
+        let reset =
+            reading.isReset ? "" : reading.window.resetsAt == nil ? ", reset not reported" : ", reset in \(Self.reset(reading, now: now))"
+        return "\(label), \(usage)\(reset)\(reading.state.note(now: now).map { ", " + $0 } ?? "")"
     }
 }

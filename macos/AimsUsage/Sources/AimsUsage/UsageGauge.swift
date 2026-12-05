@@ -2,21 +2,14 @@ import SwiftUI
 import UsageCore
 
 struct UsageGauge: View {
-    let window: UsageWindow?
+    let reading: WindowReading
     let tint: Color
-    let stale: Bool
     let size: CGFloat
-    var expired = false
 
-    private var percent: Double? { expired ? nil : window?.validPercent }
-    private var accent: Color {
-        if stale { return tint.opacity(0.5) }
-        if window?.limited == true || (percent ?? 0) >= 95 { return .red }
-        if (percent ?? 0) >= 85 { return .orange }
-        return tint
-    }
+    private var percent: Double? { reading.percent }
+    private var accent: Color { UsagePalette.accent(reading, tint: tint) }
     private var value: String {
-        guard let percent else { return !expired && window?.limited == true ? "!" : "—" }
+        guard let percent else { return reading.blocked ? "!" : "—" }
         return percent >= 1_000 ? "999+" : String(format: "%.0f", percent)
     }
     var body: some View {
@@ -34,7 +27,7 @@ struct UsageGauge: View {
         .frame(width: size, height: size)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(window?.label ?? "Usage"), \(percent.map { String(format: "%.0f percent used", $0) } ?? (window?.limited == true ? "blocked, percentage unavailable" : "usage unavailable"))\(stale ? ", cached reading" : "")"
+            "\(reading.window.label), \(percent.map { String(format: "%.0f percent used", $0) } ?? (reading.blocked ? "blocked, percentage unavailable" : "usage unavailable"))\(reading.state.isCurrent ? "" : ", last known reading")"
         )
     }
 }

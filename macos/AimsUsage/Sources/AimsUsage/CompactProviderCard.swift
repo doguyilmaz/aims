@@ -29,6 +29,8 @@ struct CompactProviderCard: View {
                         .lineLimit(2).help(notice)
                 }
                 ForEach(provider.rows) { row in
+                    let state = ReadingState(
+                        row: row, provider: provider, refreshFailed: refreshFailed, now: context.date)
                     HStack(spacing: isMini ? 8 : 12) {
                         VStack(alignment: .leading, spacing: isMini ? 2 : 4) {
                             HStack(spacing: 4) {
@@ -43,13 +45,10 @@ struct CompactProviderCard: View {
                                     Text(issue.label).fontWeight(.medium)
                                         .foregroundStyle(issue == .signIn ? Color.red : .blue)
                                         .help(row.error ?? provider.error ?? issue.label)
-                                } else if refreshFailed || row.isStale(at: context.date) || row.error != nil
-                                    || provider.error != nil
-                                {
-                                    Text("Cached")
-                                        .help(
-                                            row.error ?? provider.error
-                                                ?? "Last known reading; refresh for current usage")
+                                } else if let note = state.note(now: context.date) {
+                                    Text(note).help(
+                                        [row.error ?? provider.error, state.detail].compactMap { $0 }
+                                            .joined(separator: " · "))
                                 } else if let plan = ProviderStyle.planLabel(row.plan) {
                                     Text(plan)
                                 }
@@ -68,10 +67,8 @@ struct CompactProviderCard: View {
                             ) {
                                 ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
                                     UsageMetricView(
-                                        window: window, style: .compact, tint: ProviderStyle.tint(provider.id),
-                                        stale: refreshFailed || row.isStale(at: context.date) || row.error != nil
-                                            || provider.error != nil,
-                                        now: context.date)
+                                        reading: WindowReading(window: window, state: state, now: context.date),
+                                        style: .compact, tint: ProviderStyle.tint(provider.id), now: context.date)
                                 }
                             }.frame(maxWidth: .infinity)
                         } else {
