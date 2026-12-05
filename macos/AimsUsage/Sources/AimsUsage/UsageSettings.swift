@@ -105,7 +105,7 @@ struct UsageSettings: View {
                         "Use compact overlay indicators. Turn off to follow macOS scrollbar appearance and visibility.")
             }
             Section {
-                Toggle("Refresh providers every 5 minutes", isOn: $model.automaticRefresh)
+                Toggle("Refresh providers automatically", isOn: $model.automaticRefresh)
             } header: {
                 Text("Refresh")
             } footer: {
