@@ -124,8 +124,13 @@ func Record(readings ...Reading) error {
 	if err != nil {
 		return err // never overwrite damaged or newer-format data
 	}
+	changed := false
 	for _, r := range readings {
-		h.add(r)
+		changed = h.add(r) || changed
+	}
+	// The status line reports every few seconds; most readings repeat the hour's peak.
+	if !changed {
+		return nil
 	}
 	h.prune(currentFence(), config.Now())
 	return write(h)
@@ -142,9 +147,11 @@ func windowKey(w tool.Window) string {
 	return w.Label
 }
 
-func (h *history) add(r Reading) {
+// add reports whether the reading changed what is stored.
+func (h *history) add(r Reading) (changed bool) {
 	s := h.Series[r.Key]
 	if s == nil || s.Generation != r.Generation || s.AccountRevision != r.Revision {
+		changed = true
 		s = &series{Generation: r.Generation, AccountRevision: r.Revision, Windows: map[string]*window{}}
 		h.Series[r.Key] = s
 	}
@@ -173,12 +180,14 @@ func (h *history) add(r Reading) {
 		}
 		if n == 0 || at/3600 != hw.Points[n-1].At/3600 || resetChanged(hw.Reset, reset) {
 			hw.Points = append(hw.Points, Point{At: at, Pct: pct})
-		} else {
-			last := &hw.Points[n-1]
-			last.At, last.Pct = at, max(last.Pct, pct)
+			changed = true
+		} else if last := &hw.Points[n-1]; pct > last.Pct {
+			last.At, last.Pct = at, pct
+			changed = true
 		}
 		hw.Reset = reset
 	}
+	return changed
 }
 
 func resetChanged(prior, current int64) bool {

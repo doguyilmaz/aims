@@ -60,15 +60,20 @@ func add(t *testing.T, at time.Time, pct float64, reset time.Time) {
 	}
 }
 
-func TestSameHourKeepsOnePointWithTheLatestTimeAndPeak(t *testing.T) {
+func TestSameHourKeepsOnePointAtItsPeak(t *testing.T) {
 	sandbox(t)
 	reset := base.Add(5 * time.Hour)
 	add(t, base.Add(5*time.Minute), 10, reset)
 	add(t, base.Add(20*time.Minute), 30, reset)
 	add(t, base.Add(40*time.Minute), 25, reset)
 	got := points(t, "claude/personal", "5h")
-	if len(got) != 1 || got[0] != (Point{At: base.Add(40 * time.Minute).Unix(), Pct: 30}) {
+	if len(got) != 1 || got[0] != (Point{At: base.Add(20 * time.Minute).Unix(), Pct: 30}) {
 		t.Fatalf("hour bucket = %+v", got)
+	}
+	before, _ := os.Stat(Path())
+	add(t, base.Add(50*time.Minute), 30, reset)
+	if after, _ := os.Stat(Path()); !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("a reading that changes nothing rewrote the file")
 	}
 	add(t, base.Add(70*time.Minute), 35, reset)
 	if got := points(t, "claude/personal", "5h"); len(got) != 2 || got[1].Pct != 35 {
