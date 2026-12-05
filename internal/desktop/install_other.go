@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-func Install(context.Context, string, bool, io.Writer, io.Writer) error {
+func Install(context.Context, string, string, bool, io.Writer, io.Writer) error {
 	return fmt.Errorf("Aims Usage requires macOS")
 }
 func Open(context.Context) error     { return fmt.Errorf("Aims Usage requires macOS") }

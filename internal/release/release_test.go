@@ -105,7 +105,7 @@ func TestCheckerCachesADay(t *testing.T) {
 }
 
 func TestStableReleaseNamespace(t *testing.T) {
-	for _, tag := range []string{"v1", "v1.2", "usage-v1.2.3-4", "v1.2.3-rc.1", "v01.2.3"} {
+	for _, tag := range []string{"v1", "v1.2", "1.2.3", "v1.2.3-rc.1", "v01.2.3"} {
 		if stableTag(tag) {
 			t.Errorf("invalid stable CLI tag %q", tag)
 		}

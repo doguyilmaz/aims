@@ -24,7 +24,7 @@ func TestBinaryBundleMetadata(t *testing.T) {
 func TestInvalidSignatureLeavesNoAppOrStagingFiles(t *testing.T) {
 	source := fakeBundle(t, t.TempDir())
 	dir := t.TempDir()
-	if err := installBundle(context.Background(), source, filepath.Join(dir, "Aims Usage.app")); err == nil {
+	if err := installBundle(context.Background(), source, filepath.Join(dir, "Aims Usage.app"), ""); err == nil {
 		t.Fatal("accepted unsigned fixture")
 	}
 	entries, err := os.ReadDir(dir)
@@ -55,7 +55,7 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := installBundle(context.Background(), from, dest); err == nil {
+		if err := installBundle(context.Background(), from, dest, ""); err == nil {
 			t.Fatal("replaced existing app")
 		}
 		data, _ := os.ReadFile(filepath.Join(kept, "keep"))
@@ -66,7 +66,7 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 }
 
 func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
-	err := Install(t.Context(), filepath.Join(t.TempDir(), "missing.app"), false, io.Discard, io.Discard)
+	err := Install(t.Context(), "0.3.0", filepath.Join(t.TempDir(), "missing.app"), false, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "aims app install") {
 		t.Fatalf("missing bundle: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestMissingLocalBundleExplainsSourceInstall(t *testing.T) {
 func TestExplicitBuildWithoutToolchain(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	err := Install(t.Context(), "", true, io.Discard, io.Discard)
+	err := Install(t.Context(), "0.3.0", "", true, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "Swift 6.2.0") {
 		t.Fatalf("missing toolchain: %v", err)
 	}

@@ -28,7 +28,7 @@ Aims Usage is a native macOS menu-bar app with an optional Edge Dock. Choose you
 
 {{< usage-preview >}}
 
-*Illustrative preview data. The app is a source preview; public signed downloads and automatic updates are not active yet.*
+*Illustrative preview data.*
 
 [Set up the macOS app →](macos-usage)
 

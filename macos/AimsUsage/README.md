@@ -17,12 +17,13 @@ The builder ad hoc signs a development app, bundles the matching aims CLI and re
 
 | Input | Default / purpose |
 | --- | --- |
-| `AIMS_USAGE_VERSION` | `0.3.0` (SemVer) |
-| `AIMS_USAGE_BUILD_NUMBER` | `2` (positive integer) |
+| `AIMS_USAGE_VERSION` | Optional check that the app version equals the CLI's MAJOR.MINOR.PATCH |
 | `AIMS_CLI_VERSION` | `0.4.7-dev` |
 | `AIMS_USAGE_CLI_BINARY` | Optional prebuilt CLI for this Mac |
 | `AIMS_USAGE_UNIVERSAL=1` | Build Apple Silicon and Intel |
 | `AIMS_USAGE_SOURCE_REVISION` | Override the automatic Git/dirty label |
+| `AIMS_USAGE_PUBLIC_ED_KEY` | Sparkle public key; adds the update feed |
+| `AIMS_USAGE_RELEASE=1` | Release archive: requires the key, a plain version and a universal build |
 
 ## Fixture preview
 
@@ -37,6 +38,6 @@ Preview has a separate preferences domain, bundled illustrative data and no prov
 
 The app ships one application icon. Provider marks come from the pinned [Lobe assets](../../packaging/provider-marks); Sparkle 2.10.1 and its notices are [bundled](../../packaging/sparkle). No icon package is downloaded at runtime.
 
-Development builds have no updater feed. Signed universal builds, notarization, appcast generation and the separate Homebrew cask are described in [release preparation](../../docs/macos-release.md). Production activation is a separate step.
+Development builds have no updater feed. Every `v*` tag also ships the app through tapster, see [macOS release](../../docs/macos-release.md).
 
 Documentation previews use illustrative fixture data and PNG alpha at 2× scale. Their opaque material matches Reduce Transparency, keeping exported views independent of the desktop behind them. No live account data is used.
