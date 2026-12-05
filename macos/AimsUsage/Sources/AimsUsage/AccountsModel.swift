@@ -9,10 +9,23 @@ final class AccountsModel {
     private(set) var loaded = false
     private(set) var verifying: Set<String> = []
     private(set) var switching: String?
+    /// The thresholds of every account; nil from a CLI without aims failover threshold --json.
+    private(set) var globalThresholds: FailoverThresholds?
+    /// Accounts ("tool/name", or Self.global) with a command running.
+    private(set) var changing: Set<String> = []
+    /// What the last failed change of each account (or Self.global) said.
+    private(set) var changeErrors: [String: String] = [:]
     var error: String?
+    /// The preview build: nothing can be changed.
+    let readOnly: Bool
     private let run: @MainActor ([String]) async throws -> Data
 
-    init(run: @escaping @MainActor ([String]) async throws -> Data) { self.run = run }
+    static let global = "every account"
+
+    init(readOnly: Bool = false, run: @escaping @MainActor ([String]) async throws -> Data) {
+        self.readOnly = readOnly
+        self.run = run
+    }
 
     func load() async {
         do {
@@ -25,6 +38,7 @@ final class AccountsModel {
         } catch {
             self.error = error.localizedDescription
         }
+        globalThresholds = try? FailoverThresholds.decode(try await run(["failover", "threshold", "--json"]))
         loaded = true
     }
 
@@ -57,6 +71,61 @@ final class AccountsModel {
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Puts an account back in rotation, or takes it out (aims hold).
+    func setInRotation(_ tool: String, _ name: String, _ inRotation: Bool) async {
+        await change("\(tool)/\(name)", ["hold", tool, name] + (inRotation ? ["--off"] : []))
+    }
+
+    /// Sets an account's own threshold of one window.
+    func setThreshold(_ tool: String, _ name: String, _ window: ThresholdWindow, _ percent: Int) async {
+        await change("\(tool)/\(name)", ["failover", "threshold", tool, name, window.flag, String(percent)])
+    }
+
+    /// Drops an account's own thresholds so it follows every account's.
+    func useGlobalThresholds(_ tool: String, _ name: String) async {
+        await change("\(tool)/\(name)", ["failover", "threshold", tool, name, "--reset"])
+    }
+
+    /// Sets the thresholds of every account without its own.
+    func setGlobalThresholds(_ thresholds: FailoverThresholds) async {
+        await change(
+            Self.global,
+            ["failover", "threshold", "--5h", String(Int(thresholds.short)), "--7d", String(Int(thresholds.weekly))])
+    }
+
+    private func change(_ key: String, _ arguments: [String]) async {
+        guard !readOnly, !changing.contains(key) else { return }
+        changing.insert(key)
+        defer { changing.remove(key) }
+        do {
+            _ = try await run(arguments)
+            changeErrors[key] = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            changeErrors[key] = error.localizedDescription
+        }
+        await load()
+    }
+}
+
+enum ThresholdWindow {
+    case short, weekly
+
+    var flag: String { self == .short ? "--5h" : "--7d" }
+    var label: String { self == .short ? "5h" : "7d" }
+}
+
+extension AccountsModel {
+    /// Reads a fixture instead of aims: the preview build's accounts.
+    static func preview(_ status: URL) -> AccountsModel {
+        AccountsModel(readOnly: true) { arguments in
+            if arguments == ["failover", "threshold", "--json"] { return Data(#"{"5h":95,"7d":95}"#.utf8) }
+            guard arguments.first == "status" else { throw CocoaError(.featureUnsupported) }
+            return try Data(contentsOf: status)
         }
     }
 }

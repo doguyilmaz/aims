@@ -42,12 +42,18 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
     public let sameAs: String?
     public let needsLogin: Bool
     public let verified: VerifiedAccount?
+    /// Out of automatic choices (aims hold); nil from a CLI without aims hold.
+    public let held: Bool?
+    /// The usage at which each window counts as limited; nil from a CLI without them.
+    public let thresholds: FailoverThresholds?
+    /// The account's own thresholds; a 0 window follows the global one.
+    public let ownThresholds: FailoverThresholds
 
     public var id: String { name }
 
     private enum CodingKeys: String, CodingKey {
         case name, active, pinned, dir, email, plan, method, loggedIn, stale, usable, reasons, readyAt, lastUsed, sameAs,
-            needsLogin, verified
+            needsLogin, verified, held, thresholds, ownThresholds
     }
 
     public init(from decoder: any Decoder) throws {
@@ -68,7 +74,30 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
         sameAs = try c.decodeIfPresent(String.self, forKey: .sameAs)
         needsLogin = try c.decodeIfPresent(Bool.self, forKey: .needsLogin) ?? false
         verified = try c.decodeIfPresent(VerifiedAccount.self, forKey: .verified)
+        held = try c.decodeIfPresent(Bool.self, forKey: .held)
+        thresholds = try c.decodeIfPresent(FailoverThresholds.self, forKey: .thresholds)
+        ownThresholds = try c.decodeIfPresent(FailoverThresholds.self, forKey: .ownThresholds) ?? .init(short: 0, weekly: 0)
     }
+}
+
+/// Usage percentages at which aims treats a window as limited: weekly for the
+/// weekly window, short for the five-hour one and every other.
+public struct FailoverThresholds: Decodable, Sendable, Equatable {
+    public let short: Double
+    public let weekly: Double
+
+    public init(short: Double, weekly: Double) {
+        self.short = short
+        self.weekly = weekly
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case short = "5h"
+        case weekly = "7d"
+    }
+
+    /// aims failover threshold --json.
+    public static func decode(_ data: Data) throws -> Self { try JSONDecoder().decode(Self.self, from: data) }
 }
 
 /// What the provider said about a login (aims status --verify).

@@ -159,6 +159,7 @@ Sets the usage at which an account counts as near its limit, per window: `--5h` 
 | `--5h` | Percentage, 1 to 100, for the five-hour window and every non-weekly one |
 | `--7d` | Percentage, 1 to 100, for the weekly window |
 | `--reset` | Drop the account's own thresholds so it follows the global ones; without an account, back to 95% for every window |
+| `--json` | Without an account or other flags: print the global thresholds, `{"5h": 95, "7d": 98}` |
 
 ### `aims move [profile]`
 
