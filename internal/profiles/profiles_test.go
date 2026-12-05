@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -432,6 +433,14 @@ func TestDuration(t *testing.T) {
 // version of a file is lost.
 func TestConcurrentSyncKeepsEveryVersion(t *testing.T) {
 	cfg, a := setup(t)
+	// Nothing has these folders open; a stand-in lsof says so without real lsof's wait.
+	if runtime.GOOS != "windows" {
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "lsof"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	hub := cfg.EnsureHub("codex")
 	past := time.Now().Add(-time.Hour)
 	for round := range 20 {
