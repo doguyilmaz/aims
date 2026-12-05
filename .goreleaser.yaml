@@ -45,12 +45,19 @@ checksum:
   name_template: checksums.txt
 
 changelog:
+  use: github
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^ci:"
+      - '^(docs|test|ci|chore|refactor|style)(\(.+\))?!?:'
+  # Commits that match no group are left out of the notes.
+  groups:
+    - title: Features
+      regexp: '^feat(\(.+\))?!?:'
+      order: 0
+    - title: Fixes
+      regexp: '^fix(\(.+\))?!?:'
+      order: 1
 
 release:
   github:
