@@ -5,6 +5,7 @@ package profiles
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -811,6 +812,20 @@ func readProbe(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 		return tool.Probe{Status: tool.ProbeError, Detail: err.Error()}
 	}
 	return p
+}
+
+// Identify asks the provider which account the login of name belongs to. ok
+// is false when the tool cannot say so at no cost.
+func Identify(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (id tool.Identity, ok bool, err error) {
+	asker, ok := a.(tool.Identifier)
+	if !ok {
+		return tool.Identity{}, false, nil
+	}
+	if p := cfg.Tools[a.ID()].Profiles[name]; p != nil && p.Purge != nil {
+		return tool.Identity{}, true, errors.New("profile purge is pending; retry aims rm --purge")
+	}
+	id, err = asker.Identity(ctx, Home(cfg, a, name))
+	return id, true, err
 }
 
 // Live asks the provider and reconciles its usage, limit and login marks.

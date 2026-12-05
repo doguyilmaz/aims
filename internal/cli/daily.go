@@ -27,13 +27,14 @@ import (
 )
 
 func newStatusCmd() *cobra.Command {
-	var live, asJSON bool
+	var live, verify, asJSON bool
 	cmd := &cobra.Command{
 		Use:     "status [tool]",
 		Aliases: []string{"ls"},
 		Short:   "Show accounts, open sessions and next steps",
 		Example: `aims status
 aims status codex --live
+aims status --verify
 aims status --json`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeTools,
@@ -51,10 +52,11 @@ aims status --json`,
 					return err
 				}
 			}
-			return printStatus(cmd.Context(), cmd, ids, asJSON)
+			return printStatus(cmd.Context(), cmd, ids, asJSON, verify)
 		},
 	}
 	cmd.Flags().BoolVar(&live, "live", false, "ask the providers (Codex: free account API; Claude: a one-word prompt; other tools: their usage commands)")
+	cmd.Flags().BoolVar(&verify, "verify", false, "ask Claude and Codex which account each login belongs to (free; changes nothing)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }
@@ -117,10 +119,15 @@ func suffix(s string) string {
 	return " (" + s + ")"
 }
 
-func printStatus(ctx context.Context, cmd *cobra.Command, ids []tool.ID, asJSON bool) error {
+func printStatus(ctx context.Context, cmd *cobra.Command, ids []tool.ID, asJSON, verify bool) error {
 	report, err := ops.Status(ctx, ids)
 	if err != nil {
 		return err
+	}
+	if verify {
+		if err := ops.Verify(ctx, report); err != nil {
+			return err
+		}
 	}
 	out := cmd.OutOrStdout()
 	if asJSON {

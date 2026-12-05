@@ -48,6 +48,51 @@ type ProfileStatus struct {
 	StandsIn string `json:"standsIn,omitempty"`
 	// SameAs names an earlier profile logged in to the same account.
 	SameAs string `json:"sameAs,omitempty"`
+	// Relogin is NeedsLogin for JSON readers: the profile has to log in again.
+	Relogin bool `json:"needsLogin,omitempty"`
+	// Verified is what the provider said about the login (aims status --verify).
+	Verified *Verified `json:"verified,omitempty"`
+}
+
+// Verified is the account the provider says a login belongs to. Match
+// reports whether its email is the one aims shows; Error says why the
+// provider did not answer.
+type Verified struct {
+	Email string `json:"email,omitempty"`
+	Plan  string `json:"plan,omitempty"`
+	Match bool   `json:"match"`
+	Error string `json:"error,omitempty"`
+}
+
+// Verify asks each provider that can tell at no cost which account each
+// login of the report belongs to. It changes no state.
+func Verify(ctx context.Context, report []ToolStatus) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	for i := range report {
+		a := tools.Get(report[i].ID)
+		for j := range report[i].Profiles {
+			p := &report[i].Profiles[j]
+			if p.LoggedIn != nil && !*p.LoggedIn {
+				continue
+			}
+			wg.Go(func() {
+				id, ok, err := profiles.Identify(ctx, cfg, a, p.Name)
+				switch {
+				case !ok:
+				case err != nil:
+					p.Verified = &Verified{Error: err.Error()}
+				default:
+					p.Verified = &Verified{Email: id.Email, Plan: id.Plan, Match: strings.EqualFold(id.Email, p.Email)}
+				}
+			})
+		}
+	}
+	wg.Wait()
+	return ctx.Err()
 }
 
 // ToolStatus is one tool in `aims status`.
@@ -162,6 +207,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 				}
 			}
 		}
+		row.Relogin = row.NeedsLogin()
 		ts.Profiles = append(ts.Profiles, row)
 	}
 	return ts
