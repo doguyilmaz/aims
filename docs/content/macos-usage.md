@@ -32,6 +32,8 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 | Screen, edge, size and position | Settings → Edge Dock |
 | Hide the Dock until needed | Edge Dock → Automatically hide |
 | Used or Remaining | Edge Dock → Values, or Dock options |
+| Check each login is the right account | Settings → Accounts → Verify |
+| Account new sessions start on | Settings → Accounts → Use for new sessions |
 
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login.
 

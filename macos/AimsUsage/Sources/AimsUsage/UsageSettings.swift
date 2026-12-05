@@ -87,6 +87,7 @@ struct UsageSettings: View {
         case .general: generalSettings
         case .providers: ProviderSettings(model: model)
         case .dock: EdgeDockSettings(model: model)
+        case .accounts: AccountsSettings(model: model)
         }
     }
 

@@ -327,6 +327,14 @@ final class UsageModel {
         }
     }
 
+    /// Runs another aims command with the paths the user chose, beside the usage reads.
+    func runAims(_ arguments: [String]) async throws -> Data {
+        if let commandRunner { return try await commandRunner(arguments) }
+        return try await UsageCommand().run(
+            executable: executable(at: executablePath), arguments: arguments, configHome: configHome,
+            additionalPaths: additionalPaths)
+    }
+
     private func runCommand(_ arguments: [String], configHome: String, additionalPaths: String, executablePath: String)
         async throws -> Data
     {
