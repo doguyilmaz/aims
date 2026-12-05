@@ -102,7 +102,7 @@ aims init --yes --current personal --second work --share settings`,
 	f.StringVar(&o.current, "current", o.current, "name for the login you already have")
 	f.StringVar(&o.second, "second", o.second, "name for your other account")
 	f.StringVar(&o.share, "share", o.share, "what accounts share: all, settings or none")
-	f.StringVar(&o.integrations, "integrations", o.integrations, "skill, mcp, statusline, shell, keepalive (comma-separated), all or none")
+	f.StringVar(&o.integrations, "integrations", o.integrations, "skill, mcp, statusline, shell, keepalive, trusthooks (comma-separated), all or none")
 	return cmd
 }
 
