@@ -39,7 +39,7 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 
 On Settings → Accounts, turning **In rotation** off runs `aims hold <tool> <profile>`: the account stays available for an explicit `@profile` start but is skipped by automatic choices, and its row is dimmed with an On hold badge. The 5h and 7d steppers set the usage at which an account counts as near its limit (`aims failover threshold`); a value marked global follows **Every account**, and **Use global** drops an account's own.
 
-The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login.
+The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
 
 If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
 

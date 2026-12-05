@@ -7,7 +7,7 @@ struct ProviderSettings: View {
     var body: some View {
         Form {
             Section {
-                let providers = model.displayProviders
+                let providers = model.orderedProviders
                 if providers.isEmpty {
                     Text("Providers appear after usage has loaded.").foregroundStyle(.secondary)
                 }
@@ -19,8 +19,18 @@ struct ProviderSettings: View {
                                 "chevron.down", provider: provider, to: index + 2,
                                 disabled: index == providers.count - 1)
                         }
-                        ProviderMark(id: provider.id, size: 20)
+                        Toggle(
+                            "Show \(ProviderStyle.title(provider))",
+                            isOn: Binding(
+                                get: { !model.isProviderHidden(provider.id) },
+                                set: { model.setProvider(provider.id, hidden: !$0) })
+                        )
+                        .labelsHidden().controlSize(.mini)
+                        .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
+                        let hidden = model.isProviderHidden(provider.id)
+                        ProviderMark(id: provider.id, size: 20).opacity(hidden ? 0.4 : 1)
                         Text(ProviderStyle.title(provider)).frame(minWidth: 96, alignment: .leading)
+                            .foregroundStyle(hidden ? .secondary : .primary)
                         Spacer()
                         if model.dockAccount(for: provider.id).canChoose(in: provider) {
                             accountPicker(provider).settingsPickerSizing(width: 140)
@@ -31,10 +41,10 @@ struct ProviderSettings: View {
                     }
                 }
             } header: {
-                Text("Order & Edge Dock reading")
+                Text("Order, visibility & Edge Dock reading")
             } footer: {
                 Text(
-                    "The menu, overview and Edge Dock follow this order. Automatic shows the most constrained current window; an account shows only that account's usage."
+                    "The menu, overview and Edge Dock follow this order and hide providers you switch off; aims still reads them. Automatic shows the most constrained current window; an account shows only that account's usage."
                 )
             }
         }.formStyle(.grouped)
@@ -44,7 +54,7 @@ struct ProviderSettings: View {
         -> some View
     {
         Button {
-            guard let source = model.displayProviders.firstIndex(where: { $0.id == provider.id }) else { return }
+            guard let source = model.orderedProviders.firstIndex(where: { $0.id == provider.id }) else { return }
             model.moveProviders(from: IndexSet(integer: source), to: destination)
         } label: {
             Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 11)

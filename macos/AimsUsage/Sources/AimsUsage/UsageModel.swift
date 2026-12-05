@@ -13,10 +13,31 @@ final class UsageModel {
             presentationDidChange?()
         }
     }
-    var displayProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
+    /// Providers the user hid from the menu, overview and Edge Dock. Display-only: aims still fetches them.
+    var hiddenProviders = Set(UserDefaults.standard.stringArray(forKey: "hiddenProviders") ?? []) {
+        didSet {
+            UserDefaults.standard.set(hiddenProviders.sorted(), forKey: "hiddenProviders")
+            presentationDidChange?()
+        }
+    }
+    /// Every reported provider in the user's order, hidden ones included (Settings → Providers).
+    var orderedProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
+    var displayProviders: [UsageProvider] {
+        snapshot?.displayProviders(order: providerOrder, hidden: hiddenProviders) ?? []
+    }
+    /// True when usage loaded with providers but the user hid all of them.
+    var allProvidersHidden: Bool { displayProviders.isEmpty && !orderedProviders.isEmpty }
+    /// Settings section to show the next time the Settings window appears.
+    var requestedSettingsSection: UsageSettingsSection?
+
+    func isProviderHidden(_ id: String) -> Bool { hiddenProviders.contains(id) }
+
+    func setProvider(_ id: String, hidden: Bool) {
+        if hidden { hiddenProviders.insert(id) } else { hiddenProviders.remove(id) }
+    }
 
     func moveProviders(from source: IndexSet, to destination: Int) {
-        var ids = displayProviders.map(\.id)
+        var ids = orderedProviders.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
         providerOrder = ids
     }
@@ -242,7 +263,7 @@ final class UsageModel {
 
     var menuSummary: String? {
         guard showMenuPercent else { return nil }
-        return MenuSummary.value(snapshot: snapshot, now: summaryDate, globalError: error)
+        return MenuSummary.value(snapshot: snapshot, now: summaryDate, globalError: error, hidden: hiddenProviders)
     }
 
     func run() async {

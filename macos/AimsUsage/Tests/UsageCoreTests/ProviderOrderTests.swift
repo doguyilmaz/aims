@@ -25,3 +25,18 @@ import Testing
         snapshot.displayProviders(order: ["grok", "removed", "codex"]).map(\.id)
             == ["grok", "codex", "claude", "kiro", "agy", "opencode"])
 }
+
+@Test func hiddenProvidersLeaveTheDisplayAndTheRestKeepTheirOrder() throws {
+    let ids = ["claude", "codex", "kiro", "grok", "agy", "opencode"]
+    let providers = ids.map { #"{"id":""# + $0 + #"","name":""# + $0 + #"","installed":true,"rows":[]}"# }
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            (#"{"schemaVersion":1,"generatedAt":"2026-11-12T00:00:00Z","providers":["#
+                + providers.joined(separator: ",") + "]}").utf8))
+    #expect(
+        snapshot.displayProviders(order: ["grok", "codex"], hidden: ["codex", "kiro", "removed"]).map(\.id)
+            == ["grok", "claude", "agy", "opencode"])
+    #expect(snapshot.displayProviders(order: [], hidden: ["unknown"]).map(\.id) == ids)
+    #expect(snapshot.displayProviders(order: ["agy"], hidden: Set(ids)).isEmpty)
+    #expect(snapshot.providers.map(\.id) == ids)
+}

@@ -69,12 +69,20 @@ struct UsageSettings: View {
         .background(UsageScrollStyle())
         .background(SettingsWindowStyle())
         .environment(\.usageSlimScrollbars, model.slimScrollbars)
+        .onChange(of: model.requestedSettingsSection) { showRequestedSection() }
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
+            showRequestedSection()
             executablePath = model.executablePath
             configHome = model.configHome
             additionalPaths = model.additionalPaths
         }
+    }
+
+    private func showRequestedSection() {
+        guard let requested = model.requestedSettingsSection else { return }
+        section = requested
+        model.requestedSettingsSection = nil
     }
 
     private var sourceRevision: String {

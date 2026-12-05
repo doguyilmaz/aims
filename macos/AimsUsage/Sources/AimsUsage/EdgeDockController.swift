@@ -122,17 +122,17 @@ final class EdgeDockController: NSObject {
             configurePeekContent()
         }
         let dockFrame = EdgeDockLayout.frame(
-            in: frame, providerCount: model.snapshot?.providers.count ?? 0,
+            in: frame, providerCount: model.displayProviders.count,
             side: model.edgeDockSide, size: model.edgeDockSize, position: model.edgeDockPosition)
         dock.setFrame(dockFrame, display: true)
         handle?.setFrame(
             EdgeDockLayout.handleFrame(
                 for: dockFrame, side: model.edgeDockSide, marker: model.edgeDockMarkerStyle,
                 size: model.edgeDockSize), display: true)
-        if let id = model.dockProvider, model.snapshot?.providers.contains(where: { $0.id == id }) != true {
+        if let id = model.dockProvider, !model.displayProviders.contains(where: { $0.id == id }) {
             dismissPeek()
         }
-        if let id = options.providerID, model.snapshot?.providers.contains(where: { $0.id == id }) != true {
+        if let id = options.providerID, !model.displayProviders.contains(where: { $0.id == id }) {
             options.close()
         }
         positionPeek()
