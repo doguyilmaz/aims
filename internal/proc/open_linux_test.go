@@ -1,6 +1,13 @@
 package proc
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
 
 func TestIncompleteInspectionRetriesWithoutAssumingIdle(t *testing.T) {
 	type result struct{ held, known bool }
@@ -29,5 +36,43 @@ func TestIncompleteInspectionRetriesWithoutAssumingIdle(t *testing.T) {
 				t.Fatalf("inspection did not respect its retry bound: %d calls", calls)
 			}
 		})
+	}
+}
+
+func TestExitedReadsTheStateAfterTheCommand(t *testing.T) {
+	for stat, want := range map[string]bool{
+		"9698 (sleep) Z 1 9690 9690 0 -1": true,
+		"42 (a) b) X 1 42 42 0 -1":        true,
+		"7 (sleep) S 1 7 7 0 -1":          false,
+		"8 (Z (odd)) R 1 8 8 0 -1":        false,
+		"garbage":                         false,
+	} {
+		if got := exited(stat); got != want {
+			t.Errorf("exited(%q) = %v, want %v", stat, got, want)
+		}
+	}
+}
+
+func TestAZombieDoesNotMakeInspectionUnknown(t *testing.T) {
+	dir := t.TempDir()
+	if _, known := Holding(dir); !known {
+		t.Skip("cannot tell which files are open here")
+	}
+	child := exec.Command("true")
+	if err := child.Start(); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = child.Wait() })
+	stat := filepath.Join("/proc", strconv.Itoa(child.Process.Pid), "stat")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if b, err := os.ReadFile(stat); err == nil && exited(string(b)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the child did not exit")
+		}
+	}
+	if held, known := Holding(dir); held || !known {
+		t.Fatalf("a zombie changed the inspection: held=%v known=%v", held, known)
 	}
 }
