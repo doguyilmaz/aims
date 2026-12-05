@@ -34,7 +34,7 @@ aims tells the 5-hour limit from the weekly one by the provider's message ("sess
 
 A limit mark lasts until the reset time the provider gave ("resets 5pm", "try again in 2 hours") or the last usage report shows, and for 5 hours when neither says. `aims failover --minutes 90` sets it yourself.
 
-After a banked reset, a newer successful quota reading below the threshold for the same window overrides an older automatic plan-limit mark when choosing an account. The stored mark is kept; manual marks, short request-rate limits, unknown windows/percentages and login errors remain authoritative. A quota refresh can succeed while an old login-error mark still blocks CLI routing: it does not verify native model access. If that account already works in its provider CLI, `aims clear claude work` removes only its saved marks, keeping login files, quota readings and conversations.
+After a banked reset, a newer successful quota reading below the threshold for the same window overrides an older automatic plan-limit mark when choosing an account. The stored mark is kept; manual failover marks, short request-rate limits, unknown windows/percentages and login errors remain authoritative. A quota refresh can succeed while an old login-error mark still blocks CLI routing: it does not verify native model access. If that account already works in its provider CLI, `aims clear claude work` removes only its saved marks, keeping login files, quota readings and conversations.
 
 Every mark remembers who set it and the provider's message. The dashboard's card and `aims status --json` show it, and the line aims prints when it skips an account names it, with the command that removes it:
 
@@ -60,7 +60,7 @@ A headless run (`claude -p`, `codex exec`, or the `aims_run` MCP tool) that fail
 
 Output analysis keeps at most 1 MiB per line. A longer line is still passed through unchanged, but aims skips its analysis and does not automatically repeat that attempt. Analysis resumes after the newline, so later status messages remain readable without treating fragments of a large event as separate events.
 
-When it does not repeat a run, aims says so, and the next run goes to another account. Output of a failed attempt is held back for a few seconds, so a repeated run prints only the second attempt's answer. A run that succeeds clears the marks it started with, provided the account registration, login identity and marks have not changed while it ran. A later failure or manual hold from another session is preserved.
+When it does not repeat a run, aims says so, and the next run goes to another account. Output of a failed attempt is held back for a few seconds, so a repeated run prints only the second attempt's answer. A run that succeeds clears the marks it started with, provided the account registration, login identity and marks have not changed while it ran. A later failure or manual failover mark from another session is preserved.
 
 Errors are read only from the tool's own error output and final status, never from the model's answer or your prompt, so a prompt about rate limits does not trigger a failover.
 

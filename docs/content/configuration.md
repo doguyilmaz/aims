@@ -1,6 +1,6 @@
 ---
 title: Configuration
-weight: 10
+weight: 11
 aliases: ["/docs/configuration/"]
 ---
 

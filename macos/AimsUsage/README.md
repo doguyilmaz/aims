@@ -18,7 +18,7 @@ The builder ad hoc signs a development app, bundles the matching aims CLI and re
 | Input | Default / purpose |
 | --- | --- |
 | `AIMS_USAGE_VERSION` | Optional check that the app version equals the CLI's MAJOR.MINOR.PATCH |
-| `AIMS_CLI_VERSION` | `0.4.7-dev` |
+| `AIMS_CLI_VERSION` | Latest release tag, with `+local.<revision>` unless HEAD is that tag and clean (`0.0.0-dev` without tags); with `AIMS_USAGE_CLI_BINARY`, that binary's version |
 | `AIMS_USAGE_CLI_BINARY` | Optional prebuilt CLI for this Mac |
 | `AIMS_USAGE_UNIVERSAL=1` | Build Apple Silicon and Intel |
 | `AIMS_USAGE_SOURCE_REVISION` | Override the automatic Git/dirty label |

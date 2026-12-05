@@ -5,8 +5,14 @@
 <h1 align="center">aims</h1>
 
 <p align="center">
-  Personal and work accounts, without repeated logins.<br>
-  Claude Code and Codex in your terminal. AI usage in your macOS menu bar and Edge Dock.
+  Several Claude Code and Codex accounts on one machine.<br>
+  At a limit, your session keeps going on the next account and comes back, with one shared history.
+</p>
+
+<p align="center">
+  <a href="https://github.com/doguyilmaz/aims/releases/latest"><img src="https://img.shields.io/github/v/release/doguyilmaz/aims" alt="Latest release"></a>
+  <a href="https://github.com/doguyilmaz/aims/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/doguyilmaz/aims/ci.yml?branch=main&label=CI" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/doguyilmaz/aims" alt="MIT license"></a>
 </p>
 
 <p align="center">
@@ -15,17 +21,18 @@
   <a href="https://aims.doguyilmaz.com/macos-usage">macOS app</a>
 </p>
 
-<p align="center">
-  <img src="docs/static/images/aims-usage-overview.png" width="264" height="480" alt="Aims Usage overview showing provider quotas and resets">
-  &nbsp;&nbsp;&nbsp;
-  <img src="docs/static/images/aims-usage-edge-dock.png" width="65" height="480" alt="The optional Edge Dock with six provider indicators">
-</p>
+<p align="center"><sub>Accounts and failover: Claude Code · Codex. Usage: also Antigravity · Kiro · Grok · OpenCode.</sub></p>
 
-<p align="center"><sub>Illustrative preview data.</sub></p>
+## What it does
 
-- **Keep accounts separate.** Each account has its own login. Share history and settings, or keep them private.
-- **Keep sessions moving.** Supervised Claude/Codex sessions can continue on another account at a limit and return when the preferred account recovers.
-- **See your limits.** Claude, Codex, Antigravity, Kiro, Grok and OpenCode, with reset times, banked resets and reminders before they expire.
+- **Sessions keep going.** At a limit, a supervised Claude Code or Codex session continues on the next account and returns once the first one recovers. With shared history, the conversation picks up where it left off.
+- **Separate logins.** Each account logs in once, into its own folder. Share history and settings, or keep them private.
+- **Your thresholds.** Switch before a window is full: `aims failover threshold --5h 90 --7d 98`, or per account with `aims failover threshold claude work --7d 80` (95% by default).
+- **Pin or hold.** `aims claude@work` keeps one session on work. `aims hold claude work` keeps an account out of automatic choices; starting it by name still works.
+- **Inside the tools.** `aims setup` adds a skill and an MCP server so Claude Code and Codex can check and switch accounts themselves, plus a Claude Code status line with account and plan usage.
+- **Logins that last.** `aims keepalive on` renews logins hourly before an unused account loses them.
+- **Editors and SDKs.** `aims bridge install` creates dedicated CLI launchers so other coding apps run on your aims accounts; `aims bridge` shows what they share.
+- **See your limits.** `aims usage` shows quotas, reset times and banked resets, in the terminal, the macOS menu bar and the Edge Dock.
 
 ## Get started
 
@@ -44,28 +51,37 @@ The setup connects your accounts and offers shell integration. Without it, use `
 ```sh
 aims                       # interactive dashboard
 aims usage                 # quotas and resets
-aims claude@work           # pin one session to work
+aims failover threshold    # thresholds in effect
 aims doctor --check        # inspect setup and recovery needs
 ```
 
 ## Aims Usage for macOS
 
-One app: a menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires.
+<p align="center">
+  <img src="docs/static/images/aims-usage-overview.png" width="264" height="480" alt="Aims Usage overview showing provider quotas and resets">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/static/images/aims-usage-edge-dock.png" width="65" height="480" alt="The optional Edge Dock with six provider indicators">
+</p>
 
-`aims app` opens Aims Usage or offers to install the signed app from your CLI's release (`brew install --cask doguyilmaz/tap/aims-usage` also works). Sparkle keeps it updated. The app includes a CLI and reads your existing accounts; display choices do not switch CLI logins.
+<p align="center"><sub>Illustrative preview data.</sub></p>
+
+A menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires. `aims app` opens it or installs the signed app from your CLI's release; Sparkle keeps it updated. Display choices do not switch CLI logins.
 
 [Build and set up the app →](https://aims.doguyilmaz.com/macos-usage)
+
+## FAQ
+
+**How do I switch accounts in Claude Code?** Not with `/logout`: it ends that profile's login for good. Use `aims login` to add or replace an account, and let aims pick or pin one.
+
+**Is this allowed?** aims means **AI multi-session**. It runs your own accounts through the official tools; it does not pool or resell access. Keep each account within its provider’s terms. Unaffiliated with the providers.
 
 ## Go further
 
 [Quick start](https://aims.doguyilmaz.com/quick-start) ·
+[Failover](https://aims.doguyilmaz.com/failover) ·
 [Sharing](https://aims.doguyilmaz.com/sharing) ·
 [Editors and SDKs](https://aims.doguyilmaz.com/other-apps) ·
 [Recovery](https://aims.doguyilmaz.com/troubleshooting) ·
 [Commands](https://aims.doguyilmaz.com/commands)
 
-For contributors: [how it works](https://aims.doguyilmaz.com/how-it-works), [macOS development](macos/AimsUsage/README.md) and [releases](docs/macos-release.md).
-
-## Fair use and license
-
-aims means **AI multi-session**. It runs your own accounts through the official tools; it does not pool or resell access. Keep each account within its provider’s terms. Unaffiliated with the providers. [MIT](LICENSE).
+For contributors: [how it works](https://aims.doguyilmaz.com/how-it-works), [macOS development](macos/AimsUsage/README.md) and [releases](docs/macos-release.md). License: [MIT](LICENSE).

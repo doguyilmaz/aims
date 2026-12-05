@@ -1,6 +1,6 @@
 ---
 title: Commands
-weight: 9
+weight: 10
 aliases: ["/docs/commands/"]
 ---
 

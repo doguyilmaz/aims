@@ -1,6 +1,6 @@
 ---
 title: Other coding apps
-weight: 12
+weight: 13
 ---
 
 aims can share CLI accounts and conversation files with editors, desktop apps and orchestrators. Three things need to agree: the login home, the shared transcript path, and the app's own conversation list. Pointing two apps at the same history does not make them use the same login or automatically populate both lists.
