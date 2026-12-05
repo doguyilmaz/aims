@@ -47,6 +47,9 @@ type Profile struct {
 	// 0 inherits each.
 	Threshold       float64 `json:"threshold,omitempty"`
 	WeeklyThreshold float64 `json:"weeklyThreshold,omitempty"`
+	// Held keeps the profile out of automatic choices until released
+	// (aims hold --off); only an explicit start uses it.
+	Held bool `json:"held,omitempty"`
 }
 
 // PurgeState is a durable removal checkpoint, kept with the original profile

@@ -143,11 +143,13 @@ func newDoctorCmd(version string) *cobra.Command {
 					case ev.Account.LoggedIn != nil && !*ev.Account.LoggedIn:
 						bad("%s: not logged in", label)
 						fix1("aims login " + string(id) + " " + name)
-					case !ev.Usable:
-						bad("%s: %s", label, strings.Join(ev.Reasons, ", "))
-						if strings.Contains(strings.Join(ev.Reasons, ","), "login") {
+					case len(ev.Problems()) > 0:
+						bad("%s: %s", label, strings.Join(ev.Problems(), ", "))
+						if strings.Contains(strings.Join(ev.Problems(), ","), "login") {
 							fix1("aims login " + string(id) + " " + name)
 						}
+					case ev.Held:
+						ok("%s %s", label, s.Dim.Render(profiles.OnHold))
 					default:
 						ok("%s", label)
 					}

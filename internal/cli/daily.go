@@ -323,6 +323,7 @@ aims use --global work   # every folder without an order of its own`,
 			for _, c := range changed {
 				titles = append(titles, c.Title())
 				warnPinned(c, name)
+				warnHeld(c, name)
 			}
 			ui.Done("%s", ui.OrderSummary(strings.Join(titles, " and "), key, []string{name}, ui.Err.Bold))
 			afterScope(changed, key, "aims use --global "+name)
@@ -376,6 +377,13 @@ func afterScope(changed []tool.Adapter, key, globalCmd string) {
 func warnPinned(a tool.Adapter, active string) {
 	if pin := config.Pinned(a.ID()); pin != "" && pin != active {
 		ui.Warn("this terminal is pinned to %s %q; %s to follow the active profile", a.ID(), pin, ui.Kbd(ui.Err, `eval "$(aims env --reset)"`))
+	}
+}
+
+// warnHeld says when new sessions will not start on the profile just chosen.
+func warnHeld(a tool.Adapter, name string) {
+	if cfg, err := config.Load(); err == nil && cfg.Tools[a.ID()].Profiles[name] != nil && cfg.Tools[a.ID()].Profiles[name].Held {
+		ui.Warn("%s/%s is on hold: only explicit starts (%s) use it", a.ID(), name, ui.Kbd(ui.Err, "aims "+string(a.ID())+"@"+name))
 	}
 }
 

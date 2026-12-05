@@ -116,7 +116,7 @@ const (
 func segment(ctx context.Context, cfg *config.Config, name string, windows []tool.Window) string {
 	other := ""
 	for _, n := range cfg.Tools[claude.ID].Order {
-		if n != name {
+		if p := cfg.Tools[claude.ID].Profiles[n]; n != name && (p == nil || !p.Held) {
 			other = n
 			break
 		}

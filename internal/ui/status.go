@@ -48,6 +48,8 @@ func what(key string) string {
 // State is the one-word state of a profile and its style.
 func State(s *Styles, p ops.ProfileStatus) string {
 	switch {
+	case p.Held:
+		return s.Dim.Render("on hold")
 	case p.LoggedIn != nil && !*p.LoggedIn:
 		return s.Bad.Render("not logged in")
 	case p.Usable && p.LoggedIn == nil:

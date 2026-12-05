@@ -40,8 +40,8 @@ aims login codex work -- --device-auth
 
 What is going on, in a few lines. Alias: `aims ls`.
 
-- **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
-- **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`).
+- **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`, `on hold`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
+- **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`).
 - **Open sessions:** the sessions aims started that still run, with their account, folder and age; `pinned` or `auto off` when they will not move at a limit.
 - **Next:** what is left to set up, each with the command that does it. Empty once aims is fully set up. It can say:
   - an account is not logged in, is logged in to the same account as another, or has out-of-date details: `aims login <tool> <profile>`
@@ -57,7 +57,7 @@ What is going on, in a few lines. Alias: `aims ls`.
 | --- | --- |
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
 | `--verify` | Ask Claude and Codex which account each login belongs to and whether that is the email aims shows. Free; changes nothing. |
-| `--json` | Everything, as JSON: emails, every usage window, marks and who set them |
+| `--json` | Everything, as JSON: emails, every usage window, marks and who set them, and `held` for an account on hold |
 
 ### `aims history [search]`
 
@@ -89,7 +89,7 @@ The TUI's **m** shortcut and `init --app` / `setup --app` lead to this installat
 
 ### `aims use [tool] <profile>`
 
-Makes a profile the account new sessions start on in this project, and puts it first in the project's failover order. A project is the git repository you are in, or the folder itself outside one; its order is kept in `~/.aims/config.json`, never in the project. aims says what changed and what other folders use. Without a tool, every tool that has a profile with that name switches.
+Makes a profile the account new sessions start on in this project, and puts it first in the project's failover order. A project is the git repository you are in, or the folder itself outside one; its order is kept in `~/.aims/config.json`, never in the project. aims says what changed and what other folders use. Without a tool, every tool that has a profile with that name switches. For a profile [on hold](#aims-hold-tool-profile), aims warns that only explicit starts use it.
 
 | Flag | |
 | --- | --- |
@@ -166,7 +166,15 @@ Run inside a session started with `aims claude` or `aims codex` (no `@profile`),
 
 ### `aims clear [tool] [profile]`
 
-Removes limit and login marks. Without arguments, aims lists the marked accounts, all picked, and clears the ones you keep picked. A script names the account, or passes `--all` to clear every mark.
+Removes limit and login marks. Without arguments, aims lists the marked accounts, all picked, and clears the ones you keep picked. A script names the account, or passes `--all` to clear every mark. It does not release a hold.
+
+### `aims hold <tool> <profile>`
+
+Takes an account out of rotation without logging it out: aims never picks it on its own, for a new session, a repeated headless run, a supervised move or as the account that resets first. If it is the active account, new sessions use the next usable one. `aims <tool>@<profile>` still starts on it. The hold has no end date and is kept in `~/.aims/config.json`; logins, history and marks are untouched. A profile that does not exist is an error that lists the tool's profiles. Holding the last account not on hold is allowed, with a warning that new sessions then need `@profile`. See [Holding an account](../failover#holding-an-account).
+
+| Flag | |
+| --- | --- |
+| `--off` | Release the hold |
 
 ### `aims order [tool] [profile]...`
 

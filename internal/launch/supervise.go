@@ -477,7 +477,11 @@ func onStop(ctx context.Context, o Options, name, held string) (next, why string
 	switch {
 	case pick.Name == "" || pick.Name == name:
 		return "", ""
-	case slices.ContainsFunc(pick.Skipped, func(e profiles.Evaluation) bool { return e.Name == name }):
+	}
+	if i := slices.IndexFunc(pick.Skipped, func(e profiles.Evaluation) bool { return e.Name == name }); i >= 0 {
+		if e := pick.Skipped[i]; e.Held && len(e.Problems()) == 0 {
+			return pick.Name, name + " is on hold; this conversation moves to " + pick.Name
+		}
 		return pick.Name, name + " is about to run out; this conversation moves to " + pick.Name
 	}
 	return pick.Name, pick.Name + " works again; this conversation goes back to it"

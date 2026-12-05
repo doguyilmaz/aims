@@ -38,3 +38,16 @@ func TestVerifiedSaysWhatTheProviderReported(t *testing.T) {
 		}
 	}
 }
+
+func TestStateOnHold(t *testing.T) {
+	s := NewStyles(io.Discard)
+	yes := true
+	for _, p := range []ops.ProfileStatus{
+		{Held: true, Reasons: []string{"on hold"}, LoggedIn: &yes},
+		{Held: true, Reasons: []string{"on hold", "5h at 99% for 1h"}, LoggedIn: &yes},
+	} {
+		if got := State(s, p); got != "on hold" {
+			t.Errorf("State(%+v) = %q", p, got)
+		}
+	}
+}
