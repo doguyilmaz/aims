@@ -57,6 +57,14 @@ type Status struct {
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
 
+// A refresh of every tool (the app's timer, keepalive) asks each one at most
+// this often; naming a tool asks it now. Antigravity puts accounts that read
+// often behind a Google verification, so frequent reads are not free.
+const (
+	bulkInterval  = 15 * time.Minute
+	waitOnTheUser = time.Hour
+)
+
 var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
 
 // binOf finds the tool's CLI; AIMS_<ID>_BIN names another one.
@@ -100,8 +108,12 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	var mu sync.Mutex
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
+	previous := loadReadings()
 	for _, m := range all {
 		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
+			continue
+		}
+		if len(ids) == 0 && !due(observedReading(previous[m.ID()]), config.Now()) {
 			continue
 		}
 		bin := binOf(m.ID(), m.Bin())
@@ -143,6 +155,16 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 
 // Older caches overwrote At on failure. That observation time cannot be
 // recovered, so retain the numbers with unknown age instead of inventing one.
+// due reports whether a refresh of every tool should ask this one again. A
+// reading that waits on the user (sign in, verify) is asked less often.
+func due(last Reading, now time.Time) bool {
+	wait := bulkInterval
+	if kind, _ := ErrorKind(last.Error); kind == KindSignIn {
+		wait = waitOnTheUser
+	}
+	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= wait
+}
+
 func observedReading(r Reading) Reading {
 	if r.Error != "" && r.AttemptedAt.IsZero() {
 		r.AttemptedAt = r.At
@@ -165,6 +187,7 @@ func ErrorKind(msg string) (kind string, ok bool) {
 	kind, ok = map[string]string{
 		GrokSignedOut:        KindSignIn,
 		AgySignedOut:         KindSignIn,
+		AgyVerify:            KindSignIn,
 		KiroSignedOut:        KindSignIn,
 		KiroLoginExpired:     KindSignIn,
 		AgyTooOld:            KindUpdate,

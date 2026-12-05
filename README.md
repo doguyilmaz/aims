@@ -25,7 +25,7 @@
 
 - **Keep accounts separate.** Each account has its own login. Share history and settings, or keep them private.
 - **Keep sessions moving.** Supervised Claude/Codex sessions can continue on another account at a limit and return when the preferred account recovers.
-- **See your limits.** Claude, Codex, Kiro, Grok and OpenCode budgets, with reported reset times and banked resets.
+- **See your limits.** Claude, Codex, Antigravity, Kiro, Grok and OpenCode, with reset times, banked resets and reminders before they expire.
 
 ## Get started
 
@@ -50,7 +50,7 @@ aims doctor --check        # inspect setup and recovery needs
 
 ## Aims Usage for macOS
 
-One app: a menu-bar overview and an optional Edge Dock. Choose Compact or Gauges; place the Dock on either edge of your chosen display. Pick the account, allowance and Used/Remaining percentage for each indicator.
+One app: a menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires.
 
 With a CLI built from this revision, `aims app` opens Aims Usage or offers to install it. Normal installation downloads the packaged app. Until the first package is published, developers can use `aims app install --build` with Swift 6.2.0 or newer. Signed public downloads, the separate Homebrew app cask and automatic updates are not active yet. The app includes a CLI and reads your existing accounts; display choices do not switch CLI logins.
 

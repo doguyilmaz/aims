@@ -27,6 +27,7 @@ const agyReadTimeout = 20 * time.Second
 const (
 	AgySignedOut = "Antigravity is signed out. Run agy to sign in."
 	AgyTooOld    = "Update Antigravity (agy update) to 1.5.22 or newer to show its limits."
+	AgyVerify    = "Google asks you to verify this account for Antigravity. Open agy to verify it."
 )
 
 func (agy) Read(ctx context.Context, bin string) Reading {
@@ -42,7 +43,11 @@ func (agy) Read(ctx context.Context, bin string) Reading {
 	out, err := run(ctx, bin, "usage", "--json")
 	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-			if strings.Contains(strings.ToLower(firstLine(exit.Stderr)), "sign in") {
+			stderr := strings.ToLower(string(exit.Stderr))
+			switch {
+			case strings.Contains(stderr, "verify your account"):
+				return Reading{Error: AgyVerify}
+			case strings.Contains(strings.ToLower(firstLine(exit.Stderr)), "sign in"):
 				return Reading{Error: AgySignedOut}
 			}
 			if msg := strings.TrimPrefix(firstLine(exit.Stderr), "Error: "); msg != "" {

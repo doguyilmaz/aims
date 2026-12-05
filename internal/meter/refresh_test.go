@@ -168,3 +168,35 @@ func TestDelayedCommitRetainsNewerObservation(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshOfEveryToolSparesRecentlyAskedOnes(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	originalMeters, originalClock := all, config.Now
+	t.Cleanup(func() { all, config.Now = originalMeters, originalClock })
+	now := time.Now().UTC()
+	config.Now = func() time.Time { return now }
+	calls := map[string]*int{"recent": new(int), "stale": new(int), "verify": new(int)}
+	all = nil
+	for id, n := range calls {
+		all = append(all, fixtureMeter{id: id, calls: n})
+	}
+	if err := fsx.WriteJSON(path(), map[string]Reading{
+		"recent": {AttemptedAt: now.Add(-5 * time.Minute)},
+		"stale":  {AttemptedAt: now.Add(-20 * time.Minute)},
+		"verify": {Error: AgyVerify, AttemptedAt: now.Add(-30 * time.Minute)},
+	}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if *calls["recent"] != 0 || *calls["stale"] != 1 || *calls["verify"] != 0 {
+		t.Fatalf("every-tool refresh asked recent=%d stale=%d verify=%d", *calls["recent"], *calls["stale"], *calls["verify"])
+	}
+	if _, err := Refresh(t.Context(), "verify"); err != nil {
+		t.Fatal(err)
+	}
+	if *calls["verify"] != 1 {
+		t.Fatal("naming a tool did not ask it")
+	}
+}

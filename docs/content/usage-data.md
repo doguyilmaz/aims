@@ -20,7 +20,7 @@ This is the technical reference. For setup and everyday controls, use the [macOS
 
 `agy usage` reads the quota without starting a conversation. When Antigravity is signed out or offline it reports an error instead of opening a sign-in page; sign in by running `agy`. Older versions lack the command, and aims asks you to update instead of running them.
 
-Grok's plan usage can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. Reading it starts Grok's background service when it is not running. On Grok versions without `grok usage`, use the [Grok Usage dashboard](https://grok.com/dashboard/usage). If Kiro's access has expired, open the native CLI to renew it before refreshing.
+Grok's plan usage can provide a reset time without a usage percentage. Aims displays the reported reset and marks the percentage as unknown. Reading it starts Grok's background service when it is not running. On Grok versions without `grok usage`, use the [Grok Usage dashboard](https://grok.com/dashboard/usage). If Kiro's access has expired, open the native CLI to renew it before refreshing. The automatic refresh asks Antigravity, Kiro, Grok and OpenCode at most every 15 minutes, and hourly while one waits for you to sign in or verify the account; refreshing one provider asks it right away.
 
 `aims usage --refresh` and the app's automatic five-minute refresh do not send a model prompt. Claude reads the exact profile's existing OAuth access through aims and requests Anthropic's usage API with a bounded timeout and response size. It never follows redirects, renews a token, writes credentials or falls back to a paid probe. If access has expired or is rejected, use that account in Claude Code and retry Refresh; API/token overrides do not fall back to an unrelated subscription login. The menu app receives only the credential-free usage snapshot. Native status-line reports continue to update the cache independently.
 
@@ -63,7 +63,7 @@ The development app and standalone aims may be different versions. Older aims ca
 
 ## Application updates
 
-Aims Usage includes pinned Sparkle 2.10.1 support. Signed release builds with a configured HTTPS update feed and public verification key offer **Check for Updates…** in More and Settings → Updates & About. Automatic checks are opt-in, and automatic installation and system profiling default to off. The menu, Edge Dock and bundled aims update together. A custom aims executable or the provider CLIs still update through their own installers.
+Aims Usage includes pinned Sparkle 2.10.1 support. Signed release builds with a configured HTTPS update feed and public verification key offer **Check for Updates…** in More and Settings → General. Automatic checks are opt-in, and automatic installation and system profiling default to off. The menu, Edge Dock and bundled aims update together. A custom aims executable or the provider CLIs still update through their own installers.
 
 The prepared Homebrew cask is named `aims-usage`, declares Sparkle updates and installs `Aims Usage.app`. The app cask has no separate binary link or profile/login cleanup; an existing CLI keeps its installer ownership. The release preparation workflow retains the signed ZIP, appcast, cask and CLI install record for review without publishing them.
 
