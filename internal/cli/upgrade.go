@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -79,7 +80,7 @@ func newUpgradeCmd(version string) *cobra.Command {
 						ui.Warn("%s failed (%v); upgrading anyway", strings.Join(s, " "), err)
 						continue
 					}
-					return err
+					return errors.Join(err, upgradeApp(cmd, latest, check, true))
 				}
 			}
 			ui.Done("upgraded")
@@ -146,11 +147,29 @@ func (n *updateNotice) finish(version string) {
 	}
 }
 
+// updateApp is replaced by tests.
+var updateApp = desktop.Update
+
+// ownRelease is version without its "v" when it names a stable release, the
+// one an app can be updated to.
+func ownRelease(version string) string {
+	if !releaseTag.MatchString(version) || strings.Contains(version, "-") {
+		return ""
+	}
+	return strings.TrimPrefix(version, "v")
+}
+
 // upgradeApp replaces an Aims Usage older than latest. A release app can
 // update itself, but a copy from before the app had an updater, or one whose
 // checks are off, falls behind the CLI. quiet leaves out an app with nothing
 // to do.
 func upgradeApp(cmd *cobra.Command, latest string, check, quiet bool) error {
+	if own := ownRelease(appVersion); own != "" && release.Compare(latest, own) < 0 {
+		if app, outdated := desktop.Outdated(own); outdated {
+			ui.Warn("no newer release found; updating Aims Usage %s to %s, the release of this aims", app.Version, own)
+			latest = own
+		}
+	}
 	if latest == "" {
 		return nil
 	}
@@ -172,7 +191,7 @@ func upgradeApp(cmd *cobra.Command, latest string, check, quiet bool) error {
 	// Ctrl-C cancels the update instead of killing aims, so it still
 	// unmounts the disk image and removes its staging files.
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-	replaced, err := desktop.Update(ctx, latest, cmd.ErrOrStderr())
+	replaced, err := updateApp(ctx, latest, cmd.ErrOrStderr())
 	interrupted := ctx.Err() != nil && cmd.Context().Err() == nil
 	stop()
 	if interrupted {

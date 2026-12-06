@@ -1,10 +1,15 @@
 package cli
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/doguyilmaz/aims/internal/desktop"
 )
@@ -64,5 +69,45 @@ func TestNoticeNamesAnAppOlderThanTheCLI(t *testing.T) {
 		n.finish("v0.9.1")
 	}); got != "" {
 		t.Errorf("current app: %q", got)
+	}
+}
+
+func replace[T any](t *testing.T, v *T, with T) {
+	t.Helper()
+	saved := *v
+	*v = with
+	t.Cleanup(func() { *v = saved })
+}
+
+func TestUpgradeAppFallsBackToTheCLIReleaseWithoutALookup(t *testing.T) {
+	installedApp(t, "0.9.1")
+	replace(t, &appVersion, "v0.10.1")
+	var asked []string
+	replace(t, &updateApp, func(_ context.Context, version string, _ io.Writer) (desktop.Replaced, error) {
+		asked = append(asked, version)
+		return desktop.Replaced{Version: "0.9.1", Kept: "/trash/old.app"}, nil
+	})
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	for _, latest := range []string{"", "v0.9.1"} {
+		asked = nil
+		var err error
+		got := stderrOf(t, func() { err = upgradeApp(cmd, latest, false, true) })
+		if err != nil || !slices.Equal(asked, []string{"0.10.1"}) {
+			t.Fatalf("latest %q: asked %v: %v", latest, asked, err)
+		}
+		if !strings.Contains(got, "no newer release found; updating Aims Usage 0.9.1 to 0.10.1") || !strings.Contains(got, "Aims Usage 0.10.1 installed") {
+			t.Fatalf("latest %q: %q", latest, got)
+		}
+	}
+	asked = nil
+	stderrOf(t, func() { _ = upgradeApp(cmd, "v0.10.2", false, true) })
+	if !slices.Equal(asked, []string{"v0.10.2"}) {
+		t.Fatalf("newer release: asked %v", asked)
+	}
+	installedApp(t, "0.10.1")
+	asked = nil
+	if got := stderrOf(t, func() { _ = upgradeApp(cmd, "", false, true) }); got != "" || len(asked) != 0 {
+		t.Fatalf("current app: %q %v", got, asked)
 	}
 }
