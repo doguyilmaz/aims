@@ -18,6 +18,7 @@ struct EdgeDockView: View {
             } else if model.snapshot != nil {
                 let providers = model.displayProviders
                 let deadlines = model.snapshot?.resetDeadlines ?? []
+                let fits = CGFloat(providers.count) * size.rowStride - 4 <= maximumHeight - size.chromeHeight - 4
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in
@@ -66,12 +67,9 @@ struct EdgeDockView: View {
                         max(0, CGFloat(providers.count) * size.rowStride - 4),
                         max(0, maximumHeight - size.chromeHeight - 4))
                 )
-                .scrollDisabled(
-                    CGFloat(providers.count) * size.rowStride - 4
-                        <= maximumHeight - size.chromeHeight - 4
-                )
+                .scrollDisabled(fits)
                 .scrollIndicators(.hidden)
-                .scrollClipDisabled(true)
+                .scrollClipDisabled(fits)
             } else if let error = model.error {
                 Button(action: openOverview) {
                     VStack(spacing: 6) {
