@@ -94,22 +94,31 @@ import Testing
             ),
             ("no-reading", try provider(#"{"id":"work","name":"work",\#(current)}"#), .all, .standard, []),
         ]
+    // Offscreen renders draw the Dock's glass as clear; these are the glass's on-screen colours.
+    let themes: [(suffix: String, appearance: NSAppearance.Name, scheme: ColorScheme, panel: Color)] = [
+        ("", .aqua, .light, Color(white: 0.97)),
+        ("-dark", .darkAqua, .dark, Color(white: 0.17)),
+    ]
     for render in renders {
         let summary = DockSummary(
             provider: render.provider, now: now, account: render.account, deadlines: render.deadlines)
-        let view = EdgeDockRing(provider: render.provider, summary: summary, account: render.account, size: render.size)
+        for theme in themes {
+            let view = EdgeDockRing(
+                provider: render.provider, summary: summary, account: render.account, size: render.size
+            )
             .frame(width: render.size.width - 10, height: render.size.rowStride - 4)
             .padding(4)
-            .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 12))
-            .environment(\.colorScheme, .light)
-        // ImageRenderer draws template images as solid squares; AppKit draws them as the app does.
-        let host = NSHostingView(rootView: view)
-        host.appearance = NSAppearance(named: .aqua)
-        host.frame = CGRect(origin: .zero, size: host.fittingSize)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: output.appending(path: "\(render.name).png"))
+            .background(theme.panel, in: RoundedRectangle(cornerRadius: 12))
+            .environment(\.colorScheme, theme.scheme)
+            // ImageRenderer draws template images as solid squares; AppKit draws them as the app does.
+            let host = NSHostingView(rootView: view)
+            host.appearance = NSAppearance(named: theme.appearance)
+            host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: output.appending(path: "\(render.name)\(theme.suffix).png"))
+        }
     }
 }
