@@ -94,3 +94,22 @@ import UsageCore
         DockSummary(provider: provider, now: snapshot.generatedAt, focus: .window("5h"), account: .account("personal"))
             .value == "—")
 }
+
+@Test @MainActor func focusedAccountShowsOnlyItsOwnLimitReset() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-12-03T00:00:00Z","providers":[{"id":"codex","name":"Codex","installed":true,"rows":[
+              {"id":"personal","name":"personal","observedAt":"2026-12-03T00:00:00Z","windows":[{"label":"5h","pct":15,"resetsAt":"2026-12-03T03:00:00Z"},{"label":"7d","pct":35,"resetsAt":"2026-12-08T20:00:00Z"}],
+               "bankedResets":{"available":1,"credits":[{"id":"a","kind":"full","status":"available","title":"Full reset (Weekly + 5 hr)","expiresAt":"2026-12-09T08:00:00Z"}]}},
+              {"id":"work","name":"work","observedAt":"2026-12-03T00:00:00Z","windows":[{"label":"5h","pct":20,"resetsAt":"2026-12-03T02:00:00Z"},{"label":"7d","pct":100,"resetsAt":"2026-12-07T00:00:00Z"}]}]}]}
+            """#.utf8))
+    let codex = snapshot.providers[0]
+    let now = snapshot.generatedAt
+    let deadlines = snapshot.resetDeadlines
+    let personal = DockSummary(provider: codex, now: now, account: .account("personal"), deadlines: deadlines)
+    #expect(personal.deadline == nil && personal.deadlineNote == nil)
+    let work = DockSummary(provider: codex, now: now, account: .account("work"), deadlines: deadlines)
+    #expect(work.deadline?.limit == true)
+    #expect(DockResetBadge(deadline: try #require(work.deadline), now: now, mini: false).text == "4d")
+}
