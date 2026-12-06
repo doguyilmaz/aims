@@ -71,6 +71,7 @@ struct EdgeDockView: View {
                         <= maximumHeight - size.chromeHeight - 4
                 )
                 .scrollIndicators(.hidden)
+                .scrollClipDisabled(true)
             } else if let error = model.error {
                 Button(action: openOverview) {
                     VStack(spacing: 6) {
