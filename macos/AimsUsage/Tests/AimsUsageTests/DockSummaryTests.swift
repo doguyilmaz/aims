@@ -184,6 +184,8 @@ private let codexAtWeeklyLimit = #"""
     }
     #expect(tone(7 * 86_400) == nil)
     #expect(tone(7 * 86_400 - 60) == .warning)
+    #expect(tone(5 * 86_400) == .warning)
+    #expect(tone(5 * 86_400 + 2 * 3_600) == .warning)
     #expect(tone(3 * 86_400) == .warning)
     #expect(tone(3 * 86_400 - 60) == .critical)
     #expect(tone(3_600) == .critical)
@@ -193,6 +195,20 @@ private let codexAtWeeklyLimit = #"""
     #expect(tone(9 * 86_400, custom) == .warning)
     #expect(tone(4 * 86_400, custom) == .warning)
     #expect(tone(4 * 86_400 - 60, custom) == .critical)
+}
+
+@Test @MainActor func unsetResetThresholdPreferencesFallBackToSevenAndThreeDays() throws {
+    let suite = "aims-reset-thresholds-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    #expect(DockResetThresholds.remembered(in: defaults) == .standard)
+    defaults.set(9, forKey: "edgeDockResetYellowDays")
+    defaults.set(2, forKey: "edgeDockResetRedDays")
+    let stored = DockResetThresholds.remembered(in: defaults)
+    #expect(stored.yellowDays == 9 && stored.redDays == 2)
+    defaults.set("nope", forKey: "edgeDockResetYellowDays")
+    defaults.set(4.5, forKey: "edgeDockResetRedDays")
+    #expect(DockResetThresholds.remembered(in: defaults) == .standard)
 }
 
 @Test @MainActor func resetThresholdsStayWholeDaysWithinRangeAndRedNoLaterThanYellow() {

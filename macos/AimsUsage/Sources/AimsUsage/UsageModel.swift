@@ -75,12 +75,7 @@ final class UsageModel {
     {
         didSet { UserDefaults.standard.set(edgeDockAccountFocus, forKey: "edgeDockAccountFocus") }
     }
-    var edgeDockResetThresholds = DockResetThresholds(
-        yellowDays: UserDefaults.standard.object(forKey: "edgeDockResetYellowDays") as? Int
-            ?? DockResetThresholds.standard.yellowDays,
-        redDays: UserDefaults.standard.object(forKey: "edgeDockResetRedDays") as? Int
-            ?? DockResetThresholds.standard.redDays
-    ) {
+    var edgeDockResetThresholds = DockResetThresholds.remembered(in: .standard) {
         didSet {
             UserDefaults.standard.set(edgeDockResetThresholds.yellowDays, forKey: "edgeDockResetYellowDays")
             UserDefaults.standard.set(edgeDockResetThresholds.redDays, forKey: "edgeDockResetRedDays")
