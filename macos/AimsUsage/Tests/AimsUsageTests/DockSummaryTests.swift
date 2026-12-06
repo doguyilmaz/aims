@@ -182,20 +182,21 @@ private let codexAtWeeklyLimit = #"""
                     date: now.addingTimeInterval(seconds), banked: true)
             ], providerID: "codex", account: .all, now: now, thresholds: thresholds)?.tone
     }
-    #expect(tone(7 * 86_400 + 3_600) == nil)
-    #expect(tone(7 * 86_400) == .warning)
-    #expect(tone(2 * 86_400 + 60) == .warning)
-    #expect(tone(2 * 86_400) == .critical)
+    #expect(tone(7 * 86_400) == nil)
+    #expect(tone(7 * 86_400 - 60) == .warning)
+    #expect(tone(3 * 86_400) == .warning)
+    #expect(tone(3 * 86_400 - 60) == .critical)
     #expect(tone(3_600) == .critical)
     #expect(tone(-60) == nil)
     let custom = DockResetThresholds(yellowDays: 10, redDays: 4)
     #expect(tone(11 * 86_400, custom) == nil)
     #expect(tone(9 * 86_400, custom) == .warning)
-    #expect(tone(4 * 86_400, custom) == .critical)
+    #expect(tone(4 * 86_400, custom) == .warning)
+    #expect(tone(4 * 86_400 - 60, custom) == .critical)
 }
 
 @Test @MainActor func resetThresholdsStayWholeDaysWithinRangeAndRedNoLaterThanYellow() {
-    #expect(DockResetThresholds.standard == DockResetThresholds(yellowDays: 7, redDays: 2))
+    #expect(DockResetThresholds.standard == DockResetThresholds(yellowDays: 7, redDays: 3))
     let low = DockResetThresholds(yellowDays: 0, redDays: -3)
     #expect(low.yellowDays == 1 && low.redDays == 1)
     let high = DockResetThresholds(yellowDays: 45, redDays: 40)

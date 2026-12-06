@@ -1,11 +1,11 @@
 import Foundation
 import UsageCore
 
-/// How many days before a banked reset expires, or a reminder is due, the
-/// ring turns it yellow and then red.
+/// The ring turns a banked reset or reminder yellow, then red, once less
+/// than this many days are left.
 struct DockResetThresholds: Equatable {
     static let days = 1...30
-    static let standard = DockResetThresholds(yellowDays: 7, redDays: 2)
+    static let standard = DockResetThresholds(yellowDays: 7, redDays: 3)
     let yellowDays: Int
     let redDays: Int
 
@@ -33,9 +33,9 @@ struct DockResetAlert: Equatable {
             }).min(by: { $0.date < $1.date })
         else { return nil }
         let left = deadline.date.timeIntervalSince(now)
-        if left <= Double(thresholds.redDays) * 86_400 {
+        if left < Double(thresholds.redDays) * 86_400 {
             tone = .critical
-        } else if left <= Double(thresholds.yellowDays) * 86_400 {
+        } else if left < Double(thresholds.yellowDays) * 86_400 {
             tone = .warning
         } else {
             return nil

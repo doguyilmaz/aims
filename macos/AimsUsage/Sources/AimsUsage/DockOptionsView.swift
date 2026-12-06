@@ -138,7 +138,7 @@ struct DockOptionsView: View {
 
     private func resetThresholdStepper(title: String, days: Binding<Int>, range: ClosedRange<Int>) -> some View {
         Stepper(value: days, in: range) {
-            Text("\(title) within \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")")
+            Text("\(title) under \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")")
         }
         .font(.system(size: 13)).padding(.horizontal, 8).padding(.vertical, 3)
         .help("Flag a banked reset or reminder on the Dock once it is this close")
