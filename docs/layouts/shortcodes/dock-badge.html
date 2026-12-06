@@ -1,0 +1,3 @@
+{{- $src := printf "images/dock-badges/%s" (.Get 0) -}}
+{{- $attrs := printf `width="%v" height="%v" alt="%s" loading="lazy" decoding="async"` (.Get 2 | default 62) (.Get 3 | default 68) (.Get 1 | htmlEscape) | safeHTMLAttr -}}
+<img class="hx:block hx:dark:hidden" src="{{ printf "%s.png" $src | relURL }}" {{ $attrs }}><img class="hx:hidden hx:dark:block" src="{{ printf "%s-dark.png" $src | relURL }}" {{ $attrs }}>

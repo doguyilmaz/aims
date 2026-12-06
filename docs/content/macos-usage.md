@@ -71,20 +71,20 @@ A reset icon sits at the top left of an indicator, the account letter at the top
 
 | Badge | Colour | Meaning | What to do |
 | --- | --- | --- | --- |
-| <img src="/images/dock-badges/normal.png" width="62" height="68" alt="Ring with a percentage" loading="lazy" decoding="async"> | Provider colour | Current usage of the chosen window, used or remaining. | Nothing. |
-| <img src="/images/dock-badges/reset-credit-yellow.png" width="62" height="68" alt="Yellow banked reset icon at the top left" loading="lazy" decoding="async"> | Yellow | A banked reset credit expires in less than the yellow threshold (7 days by default). | Use the credit before it expires. Hover for the account and expiry. |
-| <img src="/images/dock-badges/reset-credit-red.png" width="62" height="68" alt="Red banked reset icon at the top left" loading="lazy" decoding="async"> | Red | A banked reset credit expires in less than the red threshold (3 days by default). | Use it soon or it is lost. |
-| <img src="/images/dock-badges/reminder-yellow.png" width="62" height="68" alt="Yellow bell at the top left" loading="lazy" decoding="async"> | Yellow | A custom reset reminder is due in less than the yellow threshold. | Check the reminder in More. |
-| <img src="/images/dock-badges/reminder-red.png" width="62" height="68" alt="Red bell at the top left" loading="lazy" decoding="async"> | Red | A custom reset reminder is due in less than the red threshold. | Act on it or remove it in More. |
-| <img src="/images/dock-badges/account.png" width="62" height="68" alt="Letter W at the top right" loading="lazy" decoding="async"> | Provider colour ring | The indicator shows one account, marked by its first letter, instead of all accounts. | Right-click to choose another account or All. |
-| <img src="/images/dock-badges/sign-in.png" width="62" height="68" alt="Red person badge at the bottom right" loading="lazy" decoding="async"> | Red | An account's login expired. | Sign in again in the provider's CLI, then Refresh. |
-| <img src="/images/dock-badges/update.png" width="62" height="68" alt="Blue arrow badge at the bottom right" loading="lazy" decoding="async"> | Blue | The provider CLI is too old to report usage. | Update the provider CLI. |
-| <img src="/images/dock-badges/unsupported.png" width="62" height="68" alt="Grey minus badge at the bottom right" loading="lazy" decoding="async"> | Grey | The provider does not report usage for this account, and there is no value to show. | Nothing to fix; choose another account or window if one reports. |
-| <img src="/images/dock-badges/failed.png" width="62" height="68" alt="Orange exclamation badge at the bottom right" loading="lazy" decoding="async"> | Orange | The last read failed. A last known value is dimmed. | Hover for the error, then Refresh. |
-| <img src="/images/dock-badges/cached.png" width="62" height="68" alt="Yellow clock badge, dimmed ring" loading="lazy" decoding="async"> | Yellow badge, dimmed ring | No current reading; the dimmed ring and grey value are the last known usage. | Refresh, or wait for the next scheduled read. |
-| <img src="/images/dock-badges/blocked.png" width="62" height="68" alt="Full ring with Blocked in orange" loading="lazy" decoding="async"> | Orange text | An account in this indicator is at its limit. | Hover for when it resets, or switch accounts. |
-| <img src="/images/dock-badges/blocked-mini.png" width="42" height="48" alt="Mini ring with an orange exclamation mark" loading="lazy" decoding="async"> | Orange text | Blocked, at the Mini size. | As for Blocked. |
-| <img src="/images/dock-badges/no-reading.png" width="62" height="68" alt="Empty ring with a dash" loading="lazy" decoding="async"> | Empty ring | No usage reported for the chosen window and account. | Hover for the reason, or pick another window in Dock options. |
+| {{< dock-badge normal "Ring with a percentage" >}} | Provider colour | Current usage of the chosen window, used or remaining. | Nothing. |
+| {{< dock-badge reset-credit-yellow "Yellow banked reset icon at the top left" >}} | Yellow | A banked reset credit expires in less than the yellow threshold (7 days by default). | Use the credit before it expires. Hover for the account and expiry. |
+| {{< dock-badge reset-credit-red "Red banked reset icon at the top left" >}} | Red | A banked reset credit expires in less than the red threshold (3 days by default). | Use it soon or it is lost. |
+| {{< dock-badge reminder-yellow "Yellow bell at the top left" >}} | Yellow | A custom reset reminder is due in less than the yellow threshold. | Check the reminder in More. |
+| {{< dock-badge reminder-red "Red bell at the top left" >}} | Red | A custom reset reminder is due in less than the red threshold. | Act on it or remove it in More. |
+| {{< dock-badge account "Letter W at the top right" >}} | Provider colour ring | The indicator shows one account, marked by its first letter, instead of all accounts. | Right-click to choose another account or All. |
+| {{< dock-badge sign-in "Red person badge at the bottom right" >}} | Red | An account's login expired. | Sign in again in the provider's CLI, then Refresh. |
+| {{< dock-badge update "Blue arrow badge at the bottom right" >}} | Blue | The provider CLI is too old to report usage. | Update the provider CLI. |
+| {{< dock-badge unsupported "Grey minus badge at the bottom right" >}} | Grey | The provider does not report usage for this account, and there is no value to show. | Nothing to fix; choose another account or window if one reports. |
+| {{< dock-badge failed "Orange exclamation badge at the bottom right" >}} | Orange | The last read failed. A last known value is dimmed. | Hover for the error, then Refresh. |
+| {{< dock-badge cached "Yellow clock badge, dimmed ring" >}} | Yellow badge, dimmed ring | No current reading; the dimmed ring and grey value are the last known usage. | Refresh, or wait for the next scheduled read. |
+| {{< dock-badge blocked "Full ring with Blocked in orange" >}} | Orange text | An account in this indicator is at its limit. | Hover for when it resets, or switch accounts. |
+| {{< dock-badge blocked-mini "Mini ring with an orange exclamation mark" 42 48 >}} | Orange text | Blocked, at the Mini size. | As for Blocked. |
+| {{< dock-badge no-reading "Empty ring with a dash" >}} | Empty ring | No usage reported for the chosen window and account. | Hover for the reason, or pick another window in Dock options. |
 
 The reset icon follows the soonest banked reset or reminder for the provider, or for the chosen account. In provider details, the account that holds it shows a matching exclamation mark; hover it for the expiry. Change both thresholds (1–30 days, red at or below yellow) under **Reset alerts** in Dock options. Notifications still arrive 7, 3 and 1 days ahead.
 
