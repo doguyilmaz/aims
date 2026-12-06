@@ -74,33 +74,21 @@ struct DockStatusBadge: View {
     }
 }
 
-/// Counts down to when an account at its limit is usable again, or to a
-/// banked reset or reset reminder that is about to lapse.
+/// Flags a banked reset about to expire, or a reminder about to fall due,
+/// with a bell so a reminder is not mistaken for a credit.
 struct DockResetBadge: View {
-    let deadline: DockDeadline
-    let now: Date
+    let alert: DockResetAlert
     let mini: Bool
 
-    var tone: BadgeTone {
-        if deadline.limit { return .info }
-        return deadline.date.timeIntervalSince(now) <= 86_400 ? .critical : .warning
-    }
-
-    var text: String { Self.text(until: deadline.date, from: now) }
-
-    /// Hours rounded up within the last day, otherwise whole days rounded down.
-    static func text(until date: Date, from now: Date) -> String {
-        let left = max(0, date.timeIntervalSince(now))
-        let hours = Int((left / 3_600).rounded(.up))
-        return hours < 24 ? "\(hours)h" : "\(max(1, Int(left / 86_400)))d"
-    }
+    var icon: UsageControlIcon { alert.deadline.banked ? .bankedReset : .reminder }
 
     var body: some View {
-        Text(text).font(.system(size: mini ? 7 : 8, weight: .bold)).monospacedDigit()
-            .foregroundStyle(tone.ink).lineLimit(1).fixedSize()
-            .padding(.horizontal, mini ? 2 : 3).frame(height: mini ? 10 : 12)
-            .background(tone.fill, in: Capsule())
-            .modifier(BadgeOutline(shape: Capsule()))
+        Image(systemName: icon.symbol)
+            .font(.system(size: mini ? 8 : 10, weight: .bold))
+            .foregroundStyle(alert.tone.ink)
+            .frame(width: mini ? 12 : 15, height: mini ? 12 : 15)
+            .background(alert.tone.fill, in: Circle())
+            .modifier(BadgeOutline(shape: Circle()))
     }
 }
 
@@ -113,10 +101,12 @@ struct DockAccountChip: View {
         Text(monogram)
             .font(.system(size: mini ? 8 : 10, weight: .bold))
             .foregroundStyle(.primary).lineLimit(1).fixedSize()
-            .frame(width: mini ? 13 : 16, height: mini ? 13 : 16)
-            .background(.background, in: Circle())
+            .frame(width: Self.side(mini: mini), height: Self.side(mini: mini))
             .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
+
+    static func side(mini: Bool) -> CGFloat { mini ? 13 : 16 }
+    static func offset(mini: Bool) -> CGFloat { mini ? 6 : 4 }
 }
 
 struct EdgeDockRing: View {
@@ -124,7 +114,6 @@ struct EdgeDockRing: View {
     let summary: DockSummary
     let account: DockAccountFocus
     let size: EdgeDockSize
-    var now: Date = .now
 
     var body: some View {
         VStack(spacing: size == .mini ? 2 : 4) {
@@ -139,21 +128,32 @@ struct EdgeDockRing: View {
                 ProviderMark(id: provider.id, size: size.iconSize)
             }
             .frame(width: size.ringSize, height: size.ringSize)
+            .mask {
+                let bleed: CGFloat = 4
+                Rectangle().padding(-bleed).overlay(alignment: .topTrailing) {
+                    if account.monogram(in: provider) != nil {
+                        let gap: CGFloat = 1.5
+                        let side = DockAccountChip.side(mini: size == .mini) + gap * 2
+                        Circle().frame(width: side, height: side)
+                            .offset(x: DockAccountChip.offset(mini: size == .mini) + gap - bleed, y: bleed - gap)
+                            .blendMode(.destinationOut)
+                    }
+                }.compositingGroup()
+            }
             .overlay(alignment: .bottomTrailing) {
                 if let badge = summary.badge {
                     DockStatusBadge(badge: badge, mini: size == .mini).offset(x: 3, y: 2)
                 }
             }
             .overlay(alignment: .topLeading) {
-                if let deadline = summary.deadline {
-                    DockResetBadge(deadline: deadline, now: now, mini: size == .mini)
-                        .offset(x: size == .mini ? -5 : -6, y: -1)
+                if let alert = summary.resetAlert {
+                    DockResetBadge(alert: alert, mini: size == .mini).offset(x: -3, y: -1)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if let monogram = account.monogram(in: provider) {
                     DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                        .offset(x: size == .mini ? 6 : 4)
+                        .offset(x: DockAccountChip.offset(mini: size == .mini))
                 }
             }
             Text(size == .mini && summary.blocked ? "!" : summary.value)

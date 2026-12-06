@@ -26,13 +26,13 @@ struct EdgeDockView: View {
                                 let summary = DockSummary(
                                     provider: provider, now: context.date, globalError: model.error,
                                     focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,
-                                    account: account, deadlines: deadlines)
+                                    account: account, deadlines: deadlines,
+                                    resetThresholds: model.edgeDockResetThresholds)
                                 Button {
                                     selectProvider(provider.id)
                                 } label: {
                                     EdgeDockRing(
-                                        provider: provider, summary: summary, account: account, size: size,
-                                        now: context.date
+                                        provider: provider, summary: summary, account: account, size: size
                                     )
                                     .frame(width: size.width - 10, height: size.rowStride - 4)
                                     .background(
