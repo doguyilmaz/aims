@@ -47,6 +47,7 @@ func TestScripts(t *testing.T) {
 			e.Setenv("USER", "tester")
 			e.Setenv("SHELL", "/bin/zsh")
 			e.Setenv("AIMS_NO_UPDATE_CHECK", "1")
+			e.Setenv("AIMS_NO_APP_UPDATE", "1")
 			e.Setenv("TEST_PROVIDER_BINARY", testBinary)
 			e.Setenv("FAKE_SIDE_EFFECTS", filepath.Join(e.WorkDir, "side-effects"))
 			for k, v := range testutil.Unmetered {

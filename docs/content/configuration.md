@@ -85,5 +85,6 @@ A config file that does not parse is an error: aims stops and tells you, and nev
 | `AIMS_CLAUDE_PROFILE`, `AIMS_CODEX_PROFILE` | Pin this terminal to a profile (what `aims env` sets) |
 | `AIMS_SESSION_PROFILE` | Set by aims for the tool it starts: `claude:work`. Read by the status line and the MCP server. |
 | `AIMS_NO_UPDATE_CHECK` | Set to anything to turn off the daily release check |
+| `AIMS_NO_APP_UPDATE` | Set to anything to stop aims updating an older Aims Usage in the background |
 | `NO_COLOR` | Plain output without colour |
 | `ACCESSIBLE` | Set to anything for setup questions as plain numbered prompts, for screen readers |

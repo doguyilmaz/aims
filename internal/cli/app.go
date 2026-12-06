@@ -58,7 +58,10 @@ func newAppCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			latest, err := release.Default(release.CacheDir()).Latest(cmd.Context(), true)
 			if err != nil {
-				return fmt.Errorf("could not check for a new release: %w", err)
+				if _, outdated := desktop.Outdated(appVersion); !outdated || ownRelease(appVersion) == "" {
+					return fmt.Errorf("could not check for a new release: %w", err)
+				}
+				ui.Warn("could not check for a new release: %v", err)
 			}
 			return upgradeApp(cmd, latest, false, false)
 		}}

@@ -69,7 +69,7 @@ The development app and standalone aims may be different versions. Older aims ca
 
 ## Application updates
 
-Aims Usage includes pinned Sparkle 2.10.1 support. Signed release builds with a configured HTTPS update feed and public verification key offer **Check for Updates…** in More and Settings → General. Automatic checks are on by default and still ask before installing; automatic installation and system profiling default to off. `aims upgrade` also replaces an app that has fallen behind, including copies from before the app had an updater. The menu, Edge Dock and bundled aims update together. A custom aims executable or the provider CLIs still update through their own installers.
+Aims Usage includes pinned Sparkle 2.10.1 support. Signed release builds with a configured HTTPS update feed and public verification key offer **Check for Updates…** in More and Settings → General. Automatic checks are on by default and still ask before installing; automatic installation and system profiling default to off. `aims upgrade` also replaces an app that has fallen behind, including copies from before the app had an updater, and any aims command run in a terminal updates an app older than aims in the background (`AIMS_NO_APP_UPDATE=1` turns that off). The menu, Edge Dock and bundled aims update together. A custom aims executable or the provider CLIs still update through their own installers.
 
 The Homebrew cask `aims-usage` installs the same `Aims Usage.app`, with no separate command link or profile/login cleanup; an existing CLI keeps its installer ownership.
 
