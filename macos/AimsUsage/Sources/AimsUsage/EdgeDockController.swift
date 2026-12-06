@@ -350,7 +350,7 @@ final class EdgeDockController: NSObject {
         panel.title = title
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = UsagePanel.castsWindowShadow
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false

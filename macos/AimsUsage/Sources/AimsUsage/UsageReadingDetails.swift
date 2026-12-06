@@ -57,3 +57,32 @@ struct UsageReadingDetails: View {
         }
     }
 }
+
+struct ResetAlertDetails: View {
+    let provider: UsageProvider
+    let row: UsageRow
+    let alert: DockResetAlert
+    let now: Date
+    @State private var presented = false
+
+    var body: some View {
+        let note = alert.note(now: now)
+        Button {
+            presented.toggle()
+        } label: {
+            UsageControlSymbol(icon: .warning, pointSize: 11)
+                .foregroundStyle(DockResetBadge.fill(alert.tone)).fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(note)
+        .accessibilityLabel(note)
+        .popover(isPresented: $presented) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("\(ProviderStyle.title(provider)) · \(ProviderStyle.accountName(row))")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(note).textSelection(.enabled)
+            }
+            .font(.system(size: 12)).padding(16).frame(width: 290, alignment: .leading)
+        }
+    }
+}

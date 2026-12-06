@@ -4,6 +4,11 @@ import AppKit
 final class UsagePanel: NSPanel {
     var onCancel: (@MainActor () -> Void)?
 
+    static var castsWindowShadow: Bool {
+        if #available(macOS 26.0, *) { return false }
+        return true
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
