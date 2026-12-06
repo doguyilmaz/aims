@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -141,14 +144,35 @@ func (n *updateNotice) finish(version string) {
 		// Never hold a finished command up for a version check.
 	}
 	// An older CLI's upgrade left the app as it was.
-	if app, outdated := desktop.Outdated(version); outdated {
+	if app, outdated := desktop.Outdated(version); outdated && !appUpdating(appUpdateMarker(app.Version, version)) {
 		fmt.Fprintln(os.Stderr)
-		ui.Info("Aims Usage %s is older than aims %s. Run %s", app.Version, strings.TrimPrefix(version, "v"), ui.Kbd(ui.Err, "aims upgrade"))
+		appOutdatedNotice(app.Version, version)
 	}
 }
 
-// updateApp is replaced by tests.
-var updateApp = desktop.Update
+func appOutdatedNotice(app, version string) {
+	ui.Info("Aims Usage %s is older than aims %s. Run %s", app, strings.TrimPrefix(version, "v"), ui.Kbd(ui.Err, "aims upgrade"))
+}
+
+// appUpdateCmd is the hidden command a detached aims runs to update the app.
+const appUpdateCmd = "__app-update"
+
+// noAppUpdate are commands that never start a background app update: they
+// must leave the machine as it is, serve another program, or install
+// themselves.
+var noAppUpdate = []string{
+	appUpdateCmd, "statusline", "hook", "mcp", "bridge", "exec", "env", "shell-init",
+	"completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd, "help",
+	"upgrade", "app install", "app update", "doctor", "wipe",
+}
+
+// Replaced by tests.
+var (
+	stderrTerminal = func() bool { return ui.IsTerminal(os.Stderr) }
+	spawnAppUpdate = startDetachedAppUpdate
+	aimsExecutable = os.Executable
+	updateApp      = desktop.Update
+)
 
 // ownRelease is version without its "v" when it names a stable release, the
 // one an app can be updated to.
@@ -157,6 +181,117 @@ func ownRelease(version string) string {
 		return ""
 	}
 	return strings.TrimPrefix(version, "v")
+}
+
+func appUpdateMarker(app, version string) string {
+	return filepath.Join(release.CacheDir(), "app-update-"+app+"-"+strings.TrimPrefix(version, "v"))
+}
+
+// appUpdating reports whether the background update recorded in marker is
+// still running.
+func appUpdating(marker string) bool {
+	data, _ := os.ReadFile(marker)
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+	if pid <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+// startAppUpdate updates an installed Aims Usage older than this CLI to the
+// CLI's own release in a detached aims, so the command never waits. Each pair
+// of versions gets one attempt; after that the notice asks for aims upgrade,
+// printed here when finish will not (notify).
+func startAppUpdate(root *cobra.Command, version string, args []string, notify bool) {
+	target := ownRelease(version)
+	if !desktop.Supported() || target == "" || os.Getenv("AIMS_NO_APP_UPDATE") != "" || os.Getenv("CI") != "" || !stderrTerminal() {
+		return
+	}
+	if len(args) > 0 && slices.Contains(noAppUpdate, args[0]) {
+		return
+	}
+	cmd, rest, err := root.Find(args)
+	if err != nil || (cmd == root && len(rest) > 0) {
+		return
+	}
+	path := strings.TrimPrefix(cmd.CommandPath(), root.Name()+" ")
+	top, _, _ := strings.Cut(path, " ")
+	if slices.Contains(noAppUpdate, path) || slices.Contains(noAppUpdate, top) {
+		return
+	}
+	app, outdated := desktop.Outdated(version)
+	if !outdated {
+		return
+	}
+	marker := appUpdateMarker(app.Version, version)
+	_ = os.MkdirAll(filepath.Dir(marker), 0o755)
+	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if notify && errors.Is(err, fs.ErrExist) && !appUpdating(marker) {
+			appOutdatedNotice(app.Version, version)
+		}
+		return
+	}
+	defer f.Close()
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(marker), "app-update-*"))
+	for _, m := range old {
+		if m != marker {
+			_ = os.Remove(m)
+		}
+	}
+	pid, err := spawnAppUpdate(target)
+	fmt.Fprintln(f, pid)
+	if err != nil {
+		ui.Warn("could not update Aims Usage in the background (%v). Run %s", err, ui.Kbd(ui.Err, "aims upgrade"))
+		return
+	}
+	ui.Info("Updating Aims Usage %s → %s in the background", app.Version, target)
+}
+
+// startDetachedAppUpdate runs aims appUpdateCmd in its own session, so it
+// outlives this process and its terminal, logging to the cache dir.
+func startDetachedAppUpdate(target string) (int, error) {
+	exe, err := aimsExecutable()
+	if err != nil {
+		return 0, err
+	}
+	log, err := os.OpenFile(filepath.Join(release.CacheDir(), "app-update.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	defer log.Close()
+	c := exec.Command(exe, appUpdateCmd, target)
+	c.Stdout, c.Stderr = log, log
+	detach(c)
+	if err := c.Start(); err != nil {
+		return 0, err
+	}
+	pid := c.Process.Pid
+	return pid, c.Process.Release()
+}
+
+func newAppUpdateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: appUpdateCmd + " <version>", Short: "Update Aims Usage to version for a background update", Hidden: true,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			log := cmd.ErrOrStderr()
+			stamp := func() string { return time.Now().Format(time.RFC3339) }
+			fmt.Fprintf(log, "%s updating Aims Usage to %s\n", stamp(), args[0])
+			r, err := updateApp(cmd.Context(), args[0], log)
+			switch {
+			case err != nil:
+				fmt.Fprintf(log, "%s failed: %v\n", stamp(), err)
+				return exitError{1}
+			case r.Version == "":
+				fmt.Fprintf(log, "%s nothing to update\n", stamp())
+			default:
+				fmt.Fprintf(log, "%s Aims Usage %s installed; the old %s is at %s\n", stamp(), args[0], r.Version, r.Kept)
+			}
+			return nil
+		},
+	}
 }
 
 // upgradeApp replaces an Aims Usage older than latest. A release app can

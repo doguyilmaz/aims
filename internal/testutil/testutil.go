@@ -103,6 +103,7 @@ func isolate(home string, set func(k, v string) error, unset func(k string) erro
 	_ = set("HOME", home)
 	_ = set("USERPROFILE", home)
 	_ = set("AIMS_NO_UPDATE_CHECK", "1")
+	_ = set("AIMS_NO_APP_UPDATE", "1")
 	for _, k := range cleared {
 		_ = unset(k)
 	}
