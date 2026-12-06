@@ -174,7 +174,7 @@ func TestReleaseRejectsMismatchedMetadataAndAdHocSignatures(t *testing.T) {
 			}
 		}))
 		dest := filepath.Join(t.TempDir(), "Aims Usage.app")
-		err := usageRelease{server.URL, tc.version}.install(t.Context(), dest, io.Discard)
+		_, err := usageRelease{server.URL, tc.version}.install(t.Context(), dest, io.Discard, false)
 		server.Close()
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("version %s: %v", tc.version, err)
@@ -260,7 +260,7 @@ func TestReleasePinsTheTeamOnTheImageAndTheStagedCopy(t *testing.T) {
 	log := fakeTools(t, map[string]string{"hdiutil": fakeAttach})
 	release, _ := fakeRelease(t)
 	dest := filepath.Join(t.TempDir(), "Aims Usage.app")
-	if err := release.install(t.Context(), dest, io.Discard); err != nil {
+	if _, err := release.install(t.Context(), dest, io.Discard, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readBundle(dest); err != nil {
@@ -287,7 +287,7 @@ func TestReleaseInstallsNothingWhenTheStagedCopyFailsTheRequirement(t *testing.T
 	})
 	release, _ := fakeRelease(t)
 	dir := t.TempDir()
-	if err := release.install(t.Context(), filepath.Join(dir, "Aims Usage.app"), io.Discard); err == nil || !strings.Contains(err.Error(), "nothing installed") {
+	if _, err := release.install(t.Context(), filepath.Join(dir, "Aims Usage.app"), io.Discard, false); err == nil || !strings.Contains(err.Error(), "nothing installed") {
 		t.Fatalf("installed a copy that fails the requirement: %v", err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
@@ -307,7 +307,7 @@ func TestReleaseChecksTheImageBeforeMountingIt(t *testing.T) {
 			log := fakeTools(t, map[string]string{"hdiutil": fakeAttach, tc.tool: `case "$*" in *.dmg) exit 1;; esac`})
 			release, _ := fakeRelease(t)
 			dest := filepath.Join(t.TempDir(), "Aims Usage.app")
-			if err := release.install(t.Context(), dest, io.Discard); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := release.install(t.Context(), dest, io.Discard, false); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
 			if data, _ := os.ReadFile(log); strings.Contains(string(data), "hdiutil") {
@@ -335,7 +335,7 @@ func TestReleaseWarnsWhenTheImageStaysMounted(t *testing.T) {
 	fakeTools(t, map[string]string{"hdiutil": fakeAttach + "\n[ \"$1\" = detach ] && exit 1\nexit 0"})
 	release, _ := fakeRelease(t)
 	var progress strings.Builder
-	if err := release.install(t.Context(), filepath.Join(t.TempDir(), "Aims Usage.app"), &progress); err != nil {
+	if _, err := release.install(t.Context(), filepath.Join(t.TempDir(), "Aims Usage.app"), &progress, false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(progress.String(), "warning: could not unmount") || !strings.Contains(progress.String(), "aims-app-release-") {
@@ -361,7 +361,7 @@ func TestCancelledReleaseInstallStillDetaches(t *testing.T) {
 		}
 	}()
 	dest := filepath.Join(t.TempDir(), "Aims Usage.app")
-	if err := release.install(ctx, dest, io.Discard); err == nil {
+	if _, err := release.install(ctx, dest, io.Discard, false); err == nil {
 		t.Fatal("cancelled install succeeded")
 	}
 	if data, _ := os.ReadFile(log); !strings.Contains(string(data), "hdiutil detach") {

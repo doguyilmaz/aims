@@ -24,7 +24,7 @@ func TestBinaryBundleMetadata(t *testing.T) {
 func TestInvalidSignatureLeavesNoAppOrStagingFiles(t *testing.T) {
 	source := fakeBundle(t, t.TempDir())
 	dir := t.TempDir()
-	if err := installBundle(context.Background(), source, filepath.Join(dir, "Aims Usage.app"), ""); err == nil {
+	if _, err := installBundle(context.Background(), source, filepath.Join(dir, "Aims Usage.app"), "", false); err == nil {
 		t.Fatal("accepted unsigned fixture")
 	}
 	entries, err := os.ReadDir(dir)
@@ -55,7 +55,7 @@ func TestLocalInstallKeepsExistingAppAndLinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := installBundle(context.Background(), from, dest, ""); err == nil {
+		if _, err := installBundle(context.Background(), from, dest, "", false); err == nil {
 			t.Fatal("replaced existing app")
 		}
 		data, _ := os.ReadFile(filepath.Join(kept, "keep"))

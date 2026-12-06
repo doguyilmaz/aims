@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/doguyilmaz/aims/internal/desktop"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/release"
 	"github.com/doguyilmaz/aims/internal/shell"
@@ -32,17 +35,20 @@ func newUpgradeCmd(version string) *cobra.Command {
 			exe, _ := os.Executable()
 			exe, _ = filepath.EvalSymlinks(exe)
 			method := release.Detect(exe, goBin(), fsx.Real(release.ScriptDir(runtime.GOOS, fsx.Home())))
-			if method == release.UsageApp {
-				ui.Info("this CLI is bundled with Aims Usage. Open aims app and choose Check for Updates in a release build. For a source preview, rebuild the app.")
-				return nil
-			}
 			latest, err := release.Default(release.CacheDir()).Latest(cmd.Context(), true)
+			if method == release.UsageApp {
+				// The app carries this CLI; replacing the app upgrades both.
+				if err != nil {
+					return fmt.Errorf("could not check for a new release: %w", err)
+				}
+				return upgradeApp(cmd, latest, check, false)
+			}
 			switch {
 			case err != nil:
 				ui.Warn("could not check for a new release: %v", err)
 			case releaseTag.MatchString(version) && release.Compare(version, latest) >= 0:
 				ui.Done("aims %s is the latest release", version)
-				return nil
+				return upgradeApp(cmd, latest, check, true)
 			default:
 				ui.Info("aims %s is available (you have %s)", latest, version)
 			}
@@ -50,7 +56,7 @@ func newUpgradeCmd(version string) *cobra.Command {
 			if len(steps) == 0 {
 				ui.Info("this copy was installed by hand; get the new one with:")
 				fmt.Println("  " + ui.Kbd(ui.Out, release.InstallLine(runtime.GOOS)))
-				return nil
+				return upgradeApp(cmd, latest, check, true)
 			}
 			if check {
 				for _, step := range steps {
@@ -60,7 +66,7 @@ func newUpgradeCmd(version string) *cobra.Command {
 					}
 					fmt.Println("  " + ui.Kbd(ui.Out, strings.Join(parts, " ")))
 				}
-				return nil
+				return upgradeApp(cmd, latest, check, true)
 			}
 			for i, s := range steps {
 				ui.Info("%s", strings.Join(s, " "))
@@ -77,7 +83,7 @@ func newUpgradeCmd(version string) *cobra.Command {
 				}
 			}
 			ui.Done("upgraded")
-			return nil
+			return upgradeApp(cmd, latest, check, true)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "only show what would run")
@@ -128,8 +134,53 @@ func (n *updateNotice) finish(version string) {
 		if latest != "" && release.Compare(version, latest) < 0 {
 			fmt.Fprintln(os.Stderr)
 			ui.Info("aims %s is available (you have %s). Run %s", latest, version, ui.Kbd(ui.Err, "aims upgrade"))
+			return
 		}
 	case <-time.After(150 * time.Millisecond):
 		// Never hold a finished command up for a version check.
 	}
+	// An older CLI's upgrade left the app as it was.
+	if app, outdated := desktop.Outdated(version); outdated {
+		fmt.Fprintln(os.Stderr)
+		ui.Info("Aims Usage %s is older than aims %s. Run %s", app.Version, strings.TrimPrefix(version, "v"), ui.Kbd(ui.Err, "aims upgrade"))
+	}
+}
+
+// upgradeApp replaces an Aims Usage older than latest. A release app can
+// update itself, but a copy from before the app had an updater, or one whose
+// checks are off, falls behind the CLI. quiet leaves out an app with nothing
+// to do.
+func upgradeApp(cmd *cobra.Command, latest string, check, quiet bool) error {
+	if latest == "" {
+		return nil
+	}
+	app, outdated := desktop.Outdated(latest)
+	switch {
+	case !outdated && quiet:
+		return nil
+	case !outdated && app.Installed:
+		ui.Done("Aims Usage %s is the latest release", app.Version)
+		return nil
+	case !outdated:
+		ui.Info("Aims Usage is not installed. Install with %s", ui.Kbd(ui.Out, "aims app install"))
+		return nil
+	case check:
+		fmt.Println("  " + ui.Kbd(ui.Out, "aims app update"))
+		return nil
+	}
+	ui.Info("Aims Usage %s is available (you have %s)", strings.TrimPrefix(latest, "v"), app.Version)
+	// Ctrl-C cancels the update instead of killing aims, so it still
+	// unmounts the disk image and removes its staging files.
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	replaced, err := desktop.Update(ctx, latest, cmd.ErrOrStderr())
+	interrupted := ctx.Err() != nil && cmd.Context().Err() == nil
+	stop()
+	if interrupted {
+		return ui.ErrCancelled
+	}
+	if err != nil {
+		return fmt.Errorf("updating Aims Usage: %w", err)
+	}
+	ui.Done("Aims Usage %s installed; the old %s is at %s", strings.TrimPrefix(latest, "v"), replaced.Version, fsx.Tildify(replaced.Kept))
+	return nil
 }

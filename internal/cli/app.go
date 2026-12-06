@@ -9,6 +9,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/desktop"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/release"
 	"github.com/doguyilmaz/aims/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -53,7 +54,15 @@ func newAppCmd() *cobra.Command {
 			return nil
 		}}
 	link.Flags().BoolVar(&linkJSON, "json", false, "return the terminal command path")
-	cmd.AddCommand(install, status, &cobra.Command{Use: "open", Short: "Open the installed Aims Usage app", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return desktop.Open(cmd.Context()) }}, link)
+	update := &cobra.Command{Use: "update", Short: "Replace an older Aims Usage with the latest release", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			latest, err := release.Default(release.CacheDir()).Latest(cmd.Context(), true)
+			if err != nil {
+				return fmt.Errorf("could not check for a new release: %w", err)
+			}
+			return upgradeApp(cmd, latest, false, false)
+		}}
+	cmd.AddCommand(install, update, status, &cobra.Command{Use: "open", Short: "Open the installed Aims Usage app", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return desktop.Open(cmd.Context()) }}, link)
 	return cmd
 }
 
