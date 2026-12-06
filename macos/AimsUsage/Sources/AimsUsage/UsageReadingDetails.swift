@@ -50,7 +50,10 @@ struct UsageReadingDetails: View {
                         ResetInventoryView(balance: row.bankedResets)
                     }
                 }
-                .font(.system(size: 12)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .font(.system(size: 12))
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }.frame(width: 290).frame(maxHeight: 360)
                 .scrollIndicators(.automatic).background(UsageScrollStyle())
                 .environment(\.usageSlimScrollbars, slimScrollbars)
@@ -63,6 +66,7 @@ struct ResetAlertDetails: View {
     let row: UsageRow
     let alert: DockResetAlert
     let now: Date
+    @Environment(\.colorScheme) private var colorScheme
     @State private var presented = false
 
     var body: some View {
@@ -71,7 +75,7 @@ struct ResetAlertDetails: View {
             presented.toggle()
         } label: {
             UsageControlSymbol(icon: .warning, pointSize: 11)
-                .foregroundStyle(DockResetBadge.fill(alert.tone)).fixedSize()
+                .foregroundStyle(DockResetBadge.rowTint(alert.tone, colorScheme: colorScheme)).fixedSize()
         }
         .buttonStyle(.plain)
         .help(note)
@@ -82,7 +86,10 @@ struct ResetAlertDetails: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text(note).textSelection(.enabled)
             }
-            .font(.system(size: 12)).padding(16).frame(width: 290, alignment: .leading)
+            .font(.system(size: 12))
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(16).frame(width: 290, alignment: .leading)
         }
     }
 }

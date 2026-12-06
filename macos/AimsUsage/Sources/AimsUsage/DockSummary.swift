@@ -14,6 +14,12 @@ struct DockResetThresholds: Equatable {
         self.yellowDays = min(max(yellowDays, Self.days.lowerBound), Self.days.upperBound)
         self.redDays = min(max(redDays, Self.days.lowerBound), self.yellowDays)
     }
+
+    static func remembered(in defaults: UserDefaults) -> DockResetThresholds {
+        DockResetThresholds(
+            yellowDays: defaults.object(forKey: "edgeDockResetYellowDays") as? Int ?? standard.yellowDays,
+            redDays: defaults.object(forKey: "edgeDockResetRedDays") as? Int ?? standard.redDays)
+    }
 }
 
 /// The soonest banked reset or reminder the ring flags, and in which colour.
