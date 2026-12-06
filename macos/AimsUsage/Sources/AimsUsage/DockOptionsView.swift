@@ -60,6 +60,27 @@ struct DockOptionsView: View {
                         }
                     }
                     Divider().padding(.vertical, 6)
+                    Text("Reset alerts").font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8)
+                    let thresholds = model.edgeDockResetThresholds
+                    resetThresholdStepper(
+                        title: "Yellow",
+                        days: Binding {
+                            thresholds.yellowDays
+                        } set: {
+                            model.edgeDockResetThresholds = DockResetThresholds(
+                                yellowDays: $0, redDays: thresholds.redDays)
+                        },
+                        range: thresholds.redDays...DockResetThresholds.days.upperBound)
+                    resetThresholdStepper(
+                        title: "Red",
+                        days: Binding {
+                            thresholds.redDays
+                        } set: {
+                            model.edgeDockResetThresholds = DockResetThresholds(
+                                yellowDays: thresholds.yellowDays, redDays: $0)
+                        },
+                        range: DockResetThresholds.days.lowerBound...thresholds.yellowDays)
+                    Divider().padding(.vertical, 6)
                     DockOptionButton(title: "Pin Edge Dock", selected: model.edgeDockPinned) {
                         model.edgeDockPinned.toggle()
                         close()
@@ -113,6 +134,14 @@ struct DockOptionsView: View {
                 close()
             }
         }
+    }
+
+    private func resetThresholdStepper(title: String, days: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        Stepper(value: days, in: range) {
+            Text("\(title) within \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")")
+        }
+        .font(.system(size: 13)).padding(.horizontal, 8).padding(.vertical, 3)
+        .help("Flag a banked reset or reminder on the Dock once it is this close")
     }
 
     private func selectionTitle(for provider: UsageProvider) -> String {

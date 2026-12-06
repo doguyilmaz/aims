@@ -74,33 +74,21 @@ struct DockStatusBadge: View {
     }
 }
 
-/// Counts down to when an account at its limit is usable again, or to a
-/// banked reset or reset reminder that is about to lapse.
+/// Flags a banked reset about to expire, or a reminder about to fall due,
+/// with a bell so a reminder is not mistaken for a credit.
 struct DockResetBadge: View {
-    let deadline: DockDeadline
-    let now: Date
+    let alert: DockResetAlert
     let mini: Bool
 
-    var tone: BadgeTone {
-        if deadline.limit { return .info }
-        return deadline.date.timeIntervalSince(now) <= 86_400 ? .critical : .warning
-    }
-
-    var text: String { Self.text(until: deadline.date, from: now) }
-
-    /// Hours rounded up within the last day, otherwise whole days rounded down.
-    static func text(until date: Date, from now: Date) -> String {
-        let left = max(0, date.timeIntervalSince(now))
-        let hours = Int((left / 3_600).rounded(.up))
-        return hours < 24 ? "\(hours)h" : "\(max(1, Int(left / 86_400)))d"
-    }
+    var icon: UsageControlIcon { alert.deadline.banked ? .bankedReset : .reminder }
 
     var body: some View {
-        Text(text).font(.system(size: mini ? 7 : 8, weight: .bold)).monospacedDigit()
-            .foregroundStyle(tone.ink).lineLimit(1).fixedSize()
-            .padding(.horizontal, mini ? 2 : 3).frame(height: mini ? 10 : 12)
-            .background(tone.fill, in: Capsule())
-            .modifier(BadgeOutline(shape: Capsule()))
+        Image(systemName: icon.symbol)
+            .font(.system(size: mini ? 8 : 10, weight: .bold))
+            .foregroundStyle(alert.tone.ink)
+            .frame(width: mini ? 12 : 15, height: mini ? 12 : 15)
+            .background(alert.tone.fill, in: Circle())
+            .modifier(BadgeOutline(shape: Circle()))
     }
 }
 
@@ -124,7 +112,6 @@ struct EdgeDockRing: View {
     let summary: DockSummary
     let account: DockAccountFocus
     let size: EdgeDockSize
-    var now: Date = .now
 
     var body: some View {
         VStack(spacing: size == .mini ? 2 : 4) {
@@ -145,9 +132,8 @@ struct EdgeDockRing: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if let deadline = summary.deadline {
-                    DockResetBadge(deadline: deadline, now: now, mini: size == .mini)
-                        .offset(x: size == .mini ? -5 : -6, y: -1)
+                if let alert = summary.resetAlert {
+                    DockResetBadge(alert: alert, mini: size == .mini).offset(x: -3, y: -1)
                 }
             }
             .overlay(alignment: .topTrailing) {

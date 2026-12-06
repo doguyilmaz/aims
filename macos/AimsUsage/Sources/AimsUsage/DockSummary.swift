@@ -1,12 +1,53 @@
 import Foundation
 import UsageCore
 
-/// What the ring's reset badge counts down to.
-struct DockDeadline: Equatable {
-    /// An account at its limit is usable again, rather than a banked reset or reminder lapsing.
-    let limit: Bool
-    let rowID: String
-    let date: Date
+/// How many days before a banked reset expires, or a reminder is due, the
+/// ring turns it yellow and then red.
+struct DockResetThresholds: Equatable {
+    static let days = 1...30
+    static let standard = DockResetThresholds(yellowDays: 7, redDays: 2)
+    let yellowDays: Int
+    let redDays: Int
+
+    /// Clamps both into `days` and keeps red at or below yellow.
+    init(yellowDays: Int, redDays: Int) {
+        self.yellowDays = min(max(yellowDays, Self.days.lowerBound), Self.days.upperBound)
+        self.redDays = min(max(redDays, Self.days.lowerBound), self.yellowDays)
+    }
+}
+
+/// The soonest banked reset or reminder the ring flags, and in which colour.
+struct DockResetAlert: Equatable {
+    let deadline: ResetDeadline
+    let tone: BadgeTone
+
+    init?(
+        deadlines: [ResetDeadline], providerID: String, account: DockAccountFocus, now: Date,
+        thresholds: DockResetThresholds
+    ) {
+        guard
+            let deadline = deadlines.filter({ deadline in
+                guard deadline.providerID == providerID, deadline.date > now else { return false }
+                if case .account(let id) = account { return deadline.rowID == id }
+                return true
+            }).min(by: { $0.date < $1.date })
+        else { return nil }
+        let left = deadline.date.timeIntervalSince(now)
+        if left <= Double(thresholds.redDays) * 86_400 {
+            tone = .critical
+        } else if left <= Double(thresholds.yellowDays) * 86_400 {
+            tone = .warning
+        } else {
+            return nil
+        }
+        self.deadline = deadline
+    }
+
+    func note(now: Date) -> String {
+        let date = deadline.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        let left = ResetPresentation.countdown(to: deadline.date, now: now).replacingOccurrences(of: "in ", with: "")
+        return "\(deadline.title) · \(deadline.banked ? "expires" : "due") \(date) (\(left))"
+    }
 }
 
 struct DockSummary {
@@ -24,52 +65,17 @@ struct DockSummary {
     private let accountTitle: String
     private let failure: String?
     let issue: UsageIssue?
-    /// The sooner of when a focused account at its limit is usable again and
-    /// a banked reset or reminder due within three days.
-    let deadline: DockDeadline?
+    let resetAlert: DockResetAlert?
     let deadlineNote: String?
 
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
         focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
-        deadlines: [ResetDeadline] = []
+        deadlines: [ResetDeadline] = [], resetThresholds: DockResetThresholds = .standard
     ) {
-        let expiring = deadlines.first { deadline in
-            guard deadline.providerID == provider.id, deadline.date > now,
-                deadline.date <= now.addingTimeInterval(3 * 86_400)
-            else { return false }
-            if case .account(let id) = account { return deadline.rowID == id }
-            return true
-        }
-        let limit = provider.rows.filter { row in
-            account.includes(row) && (row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true)
-        }.compactMap { row -> (row: UsageRow, window: UsageWindow, date: Date)? in
-            let exhausted = (row.windows ?? []).compactMap { window -> (window: UsageWindow, date: Date)? in
-                guard let date = window.resetsAt, date > now,
-                    window.limited == true || (window.validPercent ?? 0) >= 100
-                else { return nil }
-                return (window, date)
-            }
-            guard exhausted.contains(where: { focus.includes($0.window) }),
-                let last = exhausted.max(by: { $0.date < $1.date })
-            else { return nil }
-            return (row, last.window, last.date)
-        }.min { $0.date < $1.date }
-        if let limit, expiring.map({ limit.date <= $0.date }) ?? true {
-            deadline = DockDeadline(limit: true, rowID: limit.row.id, date: limit.date)
-            deadlineNote =
-                "\(limit.row.id) \(DockWindowFocus.window(limit.window.label).title.lowercased()) limit resets in \(DockResetBadge.text(until: limit.date, from: now))"
-        } else if let expiring {
-            let left = DockResetBadge.text(until: expiring.date, from: now)
-            deadline = DockDeadline(limit: false, rowID: expiring.rowID, date: expiring.date)
-            deadlineNote =
-                expiring.banked
-                ? "\(expiring.title) (\(expiring.rowID)) expires in \(left)"
-                : "\(expiring.title) (\(expiring.rowID)) reminder due in \(left)"
-        } else {
-            deadline = nil
-            deadlineNote = nil
-        }
+        resetAlert = DockResetAlert(
+            deadlines: deadlines, providerID: provider.id, account: account, now: now, thresholds: resetThresholds)
+        deadlineNote = resetAlert.map { "\($0.deadline.rowID) · \($0.note(now: now))" }
         self.focus = focus
         self.valueMode = valueMode
         self.account = account
