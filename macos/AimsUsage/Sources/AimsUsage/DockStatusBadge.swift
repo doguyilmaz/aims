@@ -101,10 +101,12 @@ struct DockAccountChip: View {
         Text(monogram)
             .font(.system(size: mini ? 8 : 10, weight: .bold))
             .foregroundStyle(.primary).lineLimit(1).fixedSize()
-            .frame(width: mini ? 13 : 16, height: mini ? 13 : 16)
-            .background(.background, in: Circle())
+            .frame(width: Self.side(mini: mini), height: Self.side(mini: mini))
             .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
+
+    static func side(mini: Bool) -> CGFloat { mini ? 13 : 16 }
+    static func offset(mini: Bool) -> CGFloat { mini ? 6 : 4 }
 }
 
 struct EdgeDockRing: View {
@@ -126,6 +128,18 @@ struct EdgeDockRing: View {
                 ProviderMark(id: provider.id, size: size.iconSize)
             }
             .frame(width: size.ringSize, height: size.ringSize)
+            .mask {
+                let bleed: CGFloat = 4
+                Rectangle().padding(-bleed).overlay(alignment: .topTrailing) {
+                    if account.monogram(in: provider) != nil {
+                        let gap: CGFloat = 1.5
+                        let side = DockAccountChip.side(mini: size == .mini) + gap * 2
+                        Circle().frame(width: side, height: side)
+                            .offset(x: DockAccountChip.offset(mini: size == .mini) + gap - bleed, y: bleed - gap)
+                            .blendMode(.destinationOut)
+                    }
+                }.compositingGroup()
+            }
             .overlay(alignment: .bottomTrailing) {
                 if let badge = summary.badge {
                     DockStatusBadge(badge: badge, mini: size == .mini).offset(x: 3, y: 2)
@@ -139,7 +153,7 @@ struct EdgeDockRing: View {
             .overlay(alignment: .topTrailing) {
                 if let monogram = account.monogram(in: provider) {
                     DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                        .offset(x: size == .mini ? 6 : 4)
+                        .offset(x: DockAccountChip.offset(mini: size == .mini))
                 }
             }
             Text(size == .mini && summary.blocked ? "!" : summary.value)
