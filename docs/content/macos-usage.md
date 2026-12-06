@@ -83,7 +83,7 @@ A reset icon sits at the top left of an indicator, the account letter at the top
 | {{< dock-badge failed "Orange exclamation badge at the bottom right" >}} | Orange | The last read failed. A last known value is dimmed. | Hover for the error, then Refresh. |
 | {{< dock-badge cached "Yellow clock badge, dimmed ring" >}} | Yellow badge, dimmed ring | No current reading; the dimmed ring and grey value are the last known usage. | Refresh, or wait for the next scheduled read. |
 | {{< dock-badge blocked "Full ring with Blocked in orange" >}} | Orange text | An account in this indicator is at its limit. | Hover for when it resets, or switch accounts. |
-| {{< dock-badge blocked-mini "Mini ring with an orange exclamation mark" 42 48 >}} | Orange text | Blocked, at the Mini size. | As for Blocked. |
+| {{< dock-badge blocked-mini "Mini ring with an orange exclamation mark" 42 52 >}} | Orange text | Blocked, at the Mini size. | As for Blocked. |
 | {{< dock-badge no-reading "Empty ring with a dash" >}} | Empty ring | No usage reported for the chosen window and account. | Hover for the reason, or pick another window in Dock options. |
 
 The reset icon follows the soonest banked reset or reminder for the provider, or for the chosen account. In provider details, the account that holds it shows a matching exclamation mark; hover it for the expiry. Change both thresholds (1–30 days, red at or below yellow) under **Reset alerts** in Dock options. Notifications still arrive 7, 3 and 1 days ahead.
