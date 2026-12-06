@@ -20,7 +20,7 @@ import (
 // The tapster hub publishes the signed, notarized DMG and checksums.txt on the
 // CLI's own release. URLs are derived here from the version, so nothing read
 // from the network can point installation at another repository.
-const releasesURL = "https://github.com/doguyilmaz/aims/releases"
+var releasesURL = "https://github.com/doguyilmaz/aims/releases"
 
 // Code signed with the owner's Developer ID Application certificate, the one
 // tapster signs with. Any other team's Developer ID is refused.
@@ -164,36 +164,36 @@ func (r usageRelease) download(ctx context.Context, url, path, digest string) er
 	return nil
 }
 
-func (r usageRelease) install(ctx context.Context, destination string, progress io.Writer) error {
+func (r usageRelease) install(ctx context.Context, destination string, progress io.Writer, replace bool) (string, error) {
 	digest, err := r.checksum(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	fmt.Fprintf(progress, "Downloading Aims Usage %s…\n", r.Version)
 	dir, err := os.MkdirTemp("", "aims-app-release-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(dir)
 	image := filepath.Join(dir, r.dmgName())
 	if err := r.download(ctx, r.assetURL(r.dmgName()), image, digest); err != nil {
-		return err
+		return "", err
 	}
 	// tapster staples the disk image, not the app inside it.
 	if err := exec.CommandContext(ctx, codesignTool, "--verify", "--strict", "-R", "="+developerIDTeam, image).Run(); err != nil {
-		return fmt.Errorf("release disk image requires the Aims Usage Developer ID signature: %w", err)
+		return "", fmt.Errorf("release disk image requires the Aims Usage Developer ID signature: %w", err)
 	}
 	if err := exec.CommandContext(ctx, spctlTool, "--assess", "--type", "open", "--context", "context:primary-signature", image).Run(); err != nil {
-		return fmt.Errorf("release disk image failed Gatekeeper verification: %w", err)
+		return "", fmt.Errorf("release disk image failed Gatekeeper verification: %w", err)
 	}
 	mount := filepath.Join(dir, "volume")
 	if err := os.Mkdir(mount, 0700); err != nil {
-		return err
+		return "", err
 	}
 	attachCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if output, err := exec.CommandContext(attachCtx, hdiutilTool, "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, image).CombinedOutput(); err != nil {
-		return fmt.Errorf("mounting the Aims Usage disk image: %s: %w", bytes.TrimSpace(output), err)
+		return "", fmt.Errorf("mounting the Aims Usage disk image: %s: %w", bytes.TrimSpace(output), err)
 	}
 	defer func() {
 		if err := detach(mount); err != nil {
@@ -203,18 +203,18 @@ func (r usageRelease) install(ctx context.Context, destination string, progress 
 	bundle := filepath.Join(mount, "Aims Usage.app")
 	version, err := readBundle(bundle)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if version.Marketing != r.Version || version.Build != r.Version {
-		return fmt.Errorf("disk image metadata does not match Aims Usage %s", r.Version)
+		return "", fmt.Errorf("disk image metadata does not match Aims Usage %s", r.Version)
 	}
 	if err := exec.CommandContext(ctx, codesignTool, "--verify", "--strict", "-R", "="+releaseApp, bundle).Run(); err != nil {
-		return fmt.Errorf("release app requires the Aims Usage Developer ID Application signature: %w", err)
+		return "", fmt.Errorf("release app requires the Aims Usage Developer ID Application signature: %w", err)
 	}
 	if err := exec.CommandContext(ctx, spctlTool, "--assess", "--type", "execute", bundle).Run(); err != nil {
-		return fmt.Errorf("release app failed Gatekeeper verification: %w", err)
+		return "", fmt.Errorf("release app failed Gatekeeper verification: %w", err)
 	}
-	return installBundle(ctx, bundle, destination, releaseApp)
+	return installBundle(ctx, bundle, destination, releaseApp, replace)
 }
 
 var detachTimeout = time.Minute

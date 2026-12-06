@@ -134,7 +134,7 @@ if [[ -n "$public_key" && "$preview" == false ]]; then
   <key>SUPublicEDKey</key><string>$public_key</string>
   <key>SURequireSignedFeed</key><true/>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
-  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUEnableAutomaticChecks</key><true/>
   <key>SUAutomaticallyUpdate</key><false/>
   <key>SUEnableSystemProfiling</key><false/>"
 fi

@@ -17,3 +17,13 @@ func LinkCLI(string) (string, error) { return "", fmt.Errorf("Aims Usage require
 func binaryPlistXML([]byte) ([]byte, error) {
 	return nil, fmt.Errorf("binary app metadata requires macOS")
 }
+
+func Outdated(string) (Status, bool) { return Status{}, false }
+
+// Replaced describes an update: the version replaced and where its copy went.
+type Replaced struct {
+	Version string
+	Kept    string
+}
+
+func Update(context.Context, string, io.Writer) (Replaced, error) { return Replaced{}, nil }

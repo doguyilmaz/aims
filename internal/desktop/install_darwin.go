@@ -9,10 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/doguyilmaz/aims"
+	"github.com/doguyilmaz/aims/internal/release"
 	"golang.org/x/sys/unix"
 )
 
@@ -21,6 +24,8 @@ var (
 	codesignTool = "/usr/bin/codesign"
 	hdiutilTool  = "/usr/bin/hdiutil"
 	spctlTool    = "/usr/sbin/spctl"
+	psTool       = "/bin/ps"
+	openTool     = "/usr/bin/open"
 )
 
 func binaryPlistXML(data []byte) ([]byte, error) {
@@ -43,14 +48,16 @@ func Install(ctx context.Context, cliVersion, from string, build bool, out, stde
 		if _, err := os.Stat(from); os.IsNotExist(err) {
 			return fmt.Errorf("local bundle %q was not found. Run aims app install, or pass the full path to an existing Aims Usage.app", from)
 		}
-		return installBundle(ctx, from, destination, "")
+		_, err := installBundle(ctx, from, destination, "", false)
+		return err
 	}
 	if !build {
 		release, err := releaseFor(ctx, releasesURL, cliVersion)
 		if err != nil {
 			return err
 		}
-		return release.install(ctx, destination, stderr)
+		_, err = release.install(ctx, destination, stderr, false)
+		return err
 	}
 	swift, err := exec.LookPath("swift")
 	if err != nil {
@@ -103,49 +110,185 @@ func Install(ctx context.Context, cliVersion, from string, build bool, out, stde
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("building Aims Usage: %w", err)
 	}
-	return installBundle(ctx, filepath.Join(dir, "dist", "Aims Usage.app"), destination, "")
+	_, err = installBundle(ctx, filepath.Join(dir, "dist", "Aims Usage.app"), destination, "", false)
+	return err
+}
+
+// Outdated reports the installed app when it is older than version and sits
+// where Update may replace it.
+func Outdated(version string) (Status, bool) {
+	s := Inspect()
+	home, _ := os.UserHomeDir()
+	dir := filepath.Dir(s.Path)
+	managed := dir == filepath.Join(home, "Applications") || dir == "/Applications"
+	return s, s.Installed && managed && appVersion.MatchString(s.Version) && release.Compare(s.Version, version) < 0
+}
+
+// Replaced describes an update: the version replaced and where its copy went.
+type Replaced struct {
+	Version string
+	Kept    string
+}
+
+// Update replaces an installed app older than version with that release and
+// reopens it if it was running. The old copy goes to the Trash. A zero
+// Replaced means there was nothing to update.
+func Update(ctx context.Context, version string, progress io.Writer) (Replaced, error) {
+	s, outdated := Outdated(version)
+	if !outdated {
+		return Replaced{}, nil
+	}
+	version = strings.TrimPrefix(version, "v")
+	if !appVersion.MatchString(version) {
+		return Replaced{}, fmt.Errorf("unexpected release version %q", version)
+	}
+	kept, err := (usageRelease{releasesURL, version}).install(ctx, s.Path, progress, true)
+	if err != nil {
+		return Replaced{}, err
+	}
+	r := Replaced{s.Version, kept}
+	if pids := running(s.Path); len(pids) > 0 {
+		if err := stop(pids, s.Path); err != nil {
+			return r, fmt.Errorf("Aims Usage %s is installed, but the running %s %w", version, s.Version, err)
+		}
+		if err := exec.CommandContext(ctx, openTool, s.Path).Run(); err != nil {
+			return r, fmt.Errorf("Aims Usage %s is installed but did not reopen: %w", version, err)
+		}
+	}
+	return r, nil
+}
+
+// quitWait is how long the old app gets to quit before it is killed.
+var quitWait = 5 * time.Second
+
+func stop(pids []int, path string) error {
+	for _, signal := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		for _, pid := range pids {
+			_ = syscall.Kill(pid, signal)
+		}
+		for deadline := time.Now().Add(quitWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if len(running(path)) == 0 {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("did not quit; quit it and open Aims Usage again")
+}
+
+// running lists the processes started from the app at path.
+func running(path string) []int {
+	out, err := exec.Command(psTool, "-axo", "pid=,comm=").Output()
+	if err != nil {
+		return nil
+	}
+	executable := filepath.Join(path, "Contents", "MacOS", "AimsUsage")
+	var pids []int
+	for line := range strings.Lines(string(out)) {
+		pid, comm, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if n, err := strconv.Atoi(pid); err == nil && ok && strings.TrimSpace(comm) == executable {
+			pids = append(pids, n)
+		}
+	}
+	return pids
+}
+
+// keep moves a replaced app to the Trash, or next to the new one when the
+// Trash is out of reach. It never deletes it.
+func keep(bundle, destination, version string) (string, error) {
+	name := "Aims Usage " + version + " " + time.Now().Format("20060102-150405") + ".app"
+	var places []string
+	if home, err := os.UserHomeDir(); err == nil {
+		places = append(places, filepath.Join(home, ".Trash", name))
+	}
+	var err error
+	for _, place := range append(places, filepath.Join(filepath.Dir(destination), name)) {
+		// RENAME_EXCL: never replace something already there.
+		if err = unix.RenamexNp(bundle, place, unix.RENAME_EXCL); err == nil {
+			return place, nil
+		}
+	}
+	return "", err
 }
 
 // installBundle copies the app into place. A non-empty requirement is checked
-// on the staged copy, the bytes that are actually installed.
-func installBundle(ctx context.Context, from, destination, requirement string) error {
+// on the staged copy, the bytes that are actually installed. With replace, an
+// existing app at destination is swapped out in one step and kept; it returns
+// where.
+func installBundle(ctx context.Context, from, destination, requirement string, replace bool) (string, error) {
 	from, err := filepath.Abs(from)
 	if err != nil {
-		return err
+		return "", err
 	}
 	from, err = filepath.EvalSymlinks(from)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := readBundle(from); err != nil {
-		return err
+		return "", err
 	}
 	if filepath.Clean(from) == filepath.Clean(destination) {
-		return verifyBundle(ctx, from, requirement)
+		return "", verifyBundle(ctx, from, requirement)
 	}
-	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
-		return fmt.Errorf("kept existing app at %s; use its updater or move it explicitly before installing another copy", destination)
+	var old bundleVersion
+	var before os.FileInfo
+	if info, err := os.Lstat(destination); !os.IsNotExist(err) {
+		if !replace {
+			return "", fmt.Errorf("kept existing app at %s; use its updater or move it explicitly before installing another copy", destination)
+		}
+		if err != nil || !info.IsDir() {
+			return "", fmt.Errorf("kept %s: not an app folder", destination)
+		}
+		if old, err = readBundle(destination); err != nil {
+			return "", fmt.Errorf("kept %s: %w", destination, err)
+		}
+		before = info
+	} else if replace {
+		return "", fmt.Errorf("no app to replace at %s", destination)
 	}
 	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
-		return err
+		return "", err
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(destination), ".aims-usage-install-")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.RemoveAll(stage)
+	staged := false
+	defer func() {
+		if !staged {
+			os.RemoveAll(stage)
+		}
+	}()
 	bundle := filepath.Join(stage, "Aims Usage.app")
 	if err := exec.CommandContext(ctx, "/usr/bin/ditto", from, bundle).Run(); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := readBundle(bundle); err != nil {
-		return err
+		return "", err
 	}
 	if err := verifyBundle(ctx, bundle, requirement); err != nil {
-		return err
+		return "", err
 	}
-	// RENAME_EXCL also protects an app created after our preflight.
-	return unix.RenamexNp(bundle, destination, unix.RENAME_EXCL)
+	if !replace {
+		// RENAME_EXCL also protects an app created after our preflight.
+		return "", unix.RenamexNp(bundle, destination, unix.RENAME_EXCL)
+	}
+	if err := unix.RenamexNp(bundle, destination, unix.RENAME_SWAP); err != nil {
+		return "", err
+	}
+	// Another updater may have replaced the app while this one downloaded.
+	if after, err := os.Lstat(bundle); err != nil || !os.SameFile(before, after) {
+		if err := unix.RenamexNp(bundle, destination, unix.RENAME_SWAP); err != nil {
+			staged = true
+			return "", fmt.Errorf("the app changed during the update; the other copy is at %s: %w", bundle, err)
+		}
+		return "", fmt.Errorf("the app at %s changed during the update; kept it", destination)
+	}
+	kept, err := keep(bundle, destination, old.Marketing)
+	if err != nil {
+		staged = true
+		return bundle, nil
+	}
+	return kept, nil
 }
 
 func verifyBundle(ctx context.Context, bundle, requirement string) error {
