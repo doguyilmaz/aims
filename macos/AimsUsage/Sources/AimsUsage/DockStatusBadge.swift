@@ -74,21 +74,25 @@ struct DockStatusBadge: View {
     }
 }
 
-/// Flags a banked reset or reset reminder that is due within a week.
+/// Counts down to when an account at its limit is usable again, or to a
+/// banked reset or reset reminder that is about to lapse.
 struct DockResetBadge: View {
-    let deadline: ResetDeadline
+    let deadline: DockDeadline
     let now: Date
     let mini: Bool
 
     var tone: BadgeTone {
-        let left = deadline.date.timeIntervalSince(now)
-        return left <= 86_400 ? .critical : left <= 3 * 86_400 ? .warning : .caution
+        if deadline.limit { return .info }
+        return deadline.date.timeIntervalSince(now) <= 86_400 ? .critical : .warning
     }
 
-    /// Hours left within the last day, otherwise whole days, both rounded up.
-    var text: String {
-        let hours = Int((max(0, deadline.date.timeIntervalSince(now)) / 3_600).rounded(.up))
-        return hours < 24 ? "\(hours)h" : "\(Int((Double(hours) / 24).rounded(.up)))d"
+    var text: String { Self.text(until: deadline.date, from: now) }
+
+    /// Hours rounded up within the last day, otherwise whole days rounded down.
+    static func text(until date: Date, from now: Date) -> String {
+        let left = max(0, date.timeIntervalSince(now))
+        let hours = Int((left / 3_600).rounded(.up))
+        return hours < 24 ? "\(hours)h" : "\(max(1, Int(left / 86_400)))d"
     }
 
     var body: some View {
