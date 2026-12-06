@@ -137,13 +137,14 @@ struct EdgeDockRing: View {
             ZStack {
                 let tint = ProviderStyle.tint(provider.id)
                 let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
-                let gap = chipGap
-                ForEach(Array(trackArcs(gap).enumerated()), id: \.offset) { _, arc in
+                let gaps = badgeGaps
+                ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
                     Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
                         .rotationEffect(.degrees(-90 + arc.from * 360))
                 }
                 if let percent = summary.displayPercent {
-                    ForEach(Array(progressArcs(min(1, percent / 100), gap).enumerated()), id: \.offset) { _, arc in
+                    ForEach(Array(Self.arcs(to: min(1, percent / 100), skipping: gaps).enumerated()), id: \.offset) {
+                        _, arc in
                         Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)
                             .rotationEffect(.degrees(-90 + arc.from * 360))
                             .opacity(summary.isCached ? 0.5 : 1)
@@ -159,7 +160,8 @@ struct EdgeDockRing: View {
             }
             .overlay(alignment: .topLeading) {
                 if let alert = summary.resetAlert {
-                    DockResetBadge(alert: alert, mini: size == .mini).offset(x: -3, y: -1)
+                    DockResetBadge(alert: alert, mini: size == .mini)
+                        .offset(x: Self.resetOffset.width, y: Self.resetOffset.height)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -176,15 +178,33 @@ struct EdgeDockRing: View {
         }
     }
 
-    /// The arc of the ring, as fractions clockwise from the top, left open
-    /// around the account letter so the letter never sits on the ring.
-    private var chipGap: (from: Double, to: Double)? {
-        guard account.monogram(in: provider) != nil else { return nil }
+    private typealias Arc = (from: Double, to: Double)
+
+    private static let resetOffset = CGSize(width: -3, height: -1)
+    private static func resetSide(mini: Bool) -> Double { mini ? 12 : 15 }
+
+    /// The arcs of the ring, as fractions clockwise from the top, left open
+    /// around the account letter and the reset badge so neither sits on the ring.
+    private var badgeGaps: [Arc] {
         let mini = size == .mini
         let radius = Double(size.ringSize) / 2
-        let side = Double(DockAccountChip.side(mini: mini))
-        let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
-        let y = radius - side / 2
+        var gaps: [Arc] = []
+        if account.monogram(in: provider) != nil {
+            let side = Double(DockAccountChip.side(mini: mini))
+            let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
+            gaps.append(gap(aroundX: x, y: radius - side / 2, side: side))
+        }
+        if summary.resetAlert != nil {
+            let side = Self.resetSide(mini: mini)
+            let x = -radius + Double(Self.resetOffset.width) + side / 2
+            let y = radius - Double(Self.resetOffset.height) - side / 2
+            gaps.append(gap(aroundX: x, y: y, side: side))
+        }
+        return gaps
+    }
+
+    private func gap(aroundX x: Double, y: Double, side: Double) -> Arc {
+        let radius = Double(size.ringSize) / 2
         let distance = (x * x + y * y).squareRoot()
         let clearance = side / 2 + 3
         let law = (radius * radius + distance * distance - clearance * clearance) / (2 * radius * distance)
@@ -194,15 +214,24 @@ struct EdgeDockRing: View {
         return (center - half, center + half)
     }
 
-    private func trackArcs(_ gap: (from: Double, to: Double)?) -> [(from: Double, to: Double)] {
-        guard let gap else { return [(0, 1)] }
-        return [(gap.to, 1 + gap.from)]
-    }
-
-    private func progressArcs(_ fraction: Double, _ gap: (from: Double, to: Double)?) -> [(from: Double, to: Double)] {
-        guard let gap else { return [(0, fraction)] }
-        var arcs = [(from: 0.0, to: min(fraction, gap.from))]
-        if fraction > gap.to { arcs.append((gap.to, fraction)) }
+    private static func arcs(to end: Double, skipping gaps: [Arc]) -> [Arc] {
+        let pieces = gaps.flatMap { gap -> [Arc] in
+            let from = gap.from - gap.from.rounded(.down)
+            let to = from + gap.to - gap.from
+            return to > 1 ? [(from, 1), (0, to - 1)] : [(from, to)]
+        }
+        .sorted { $0.from < $1.from }
+        var arcs: [Arc] = []
+        var start = 0.0
+        for piece in pieces where piece.from < end {
+            if piece.from > start { arcs.append((start, piece.from)) }
+            start = max(start, piece.to)
+        }
+        if end > start { arcs.append((start, end)) }
+        if end >= 1, arcs.count > 1, let first = arcs.first, let last = arcs.last, first.from == 0, last.to == 1 {
+            arcs.removeFirst()
+            arcs[arcs.count - 1] = (last.from, 1 + first.to)
+        }
         return arcs
     }
 }
