@@ -82,12 +82,16 @@ struct DockResetBadge: View {
 
     var icon: UsageControlIcon { alert.deadline.banked ? .bankedReset : .reminder }
 
+    static func fill(_ tone: BadgeTone) -> Color {
+        tone == .warning ? Color(red: 0.769, green: 0.329, blue: 0) : tone.fill
+    }
+
     var body: some View {
         Image(systemName: icon.symbol)
             .font(.system(size: mini ? 8 : 10, weight: .bold))
-            .foregroundStyle(alert.tone.ink)
+            .foregroundStyle(.white)
             .frame(width: mini ? 12 : 15, height: mini ? 12 : 15)
-            .background(alert.tone.fill, in: Circle())
+            .background(Self.fill(alert.tone), in: Circle())
             .modifier(BadgeOutline(shape: Circle()))
     }
 }
