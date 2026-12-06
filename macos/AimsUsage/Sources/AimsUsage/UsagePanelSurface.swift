@@ -15,6 +15,10 @@ struct UsagePanelSurface<S: Shape>: ViewModifier {
                 }
         } else if #available(macOS 26.0, *) {
             content.clipShape(shape).glassEffect(.regular, in: shape)
+                .overlay {
+                    shape.stroke(.primary.opacity(contrast == .increased ? 0.5 : 0.1), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
         } else {
             content.clipShape(shape).background(.regularMaterial, in: shape)
                 .overlay {

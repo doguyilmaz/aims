@@ -19,7 +19,7 @@ final class DockOptionsController: NSObject, NSWindowDelegate {
         panel.title = "Dock options"
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = UsagePanel.castsWindowShadow
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         panel.hidesOnDeactivate = false
