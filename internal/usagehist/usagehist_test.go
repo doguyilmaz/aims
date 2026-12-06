@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -139,7 +140,7 @@ func TestPointsOlderThanFourteenDaysArePruned(t *testing.T) {
 func TestFileIsPrivateAndHoldsOnlyPercentagesAndLabels(t *testing.T) {
 	sandbox(t)
 	add(t, base, 30, base.Add(time.Hour))
-	if fi, err := os.Stat(Path()); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(Path()); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode = %v, %v", fi, err)
 	}
 	var doc map[string]any
