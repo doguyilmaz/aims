@@ -62,9 +62,7 @@ struct CompactProviderCard: View {
                                     deadlines: deadlines, providerID: provider.id, account: .account(row.id),
                                     now: context.date, thresholds: resetThresholds)
                                 {
-                                    let note = alert.note(now: context.date)
-                                    Image(systemName: "exclamationmark.circle.fill")
-                                        .foregroundStyle(alert.tone.fill).help(note).accessibilityLabel(note)
+                                    ResetAlertDetails(provider: provider, row: row, alert: alert, now: context.date)
                                 }
                             }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1).frame(
                                 height: 14)
