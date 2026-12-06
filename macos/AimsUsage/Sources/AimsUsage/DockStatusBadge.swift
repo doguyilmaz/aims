@@ -118,28 +118,30 @@ struct EdgeDockRing: View {
     var body: some View {
         VStack(spacing: size == .mini ? 2 : 4) {
             ZStack {
-                Circle().stroke(ProviderStyle.tint(provider.id).opacity(0.14), lineWidth: 3)
-                if let percent = summary.displayPercent {
-                    Circle().trim(from: 0, to: min(1, percent / 100))
-                        .stroke(ProviderStyle.tint(provider.id), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .opacity(summary.isCached ? 0.5 : 1)
+                ZStack {
+                    Circle().stroke(ProviderStyle.tint(provider.id).opacity(0.14), lineWidth: 3)
+                    if let percent = summary.displayPercent {
+                        Circle().trim(from: 0, to: min(1, percent / 100))
+                            .stroke(ProviderStyle.tint(provider.id), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .opacity(summary.isCached ? 0.5 : 1)
+                    }
+                }
+                .mask {
+                    let bleed: CGFloat = 4
+                    Rectangle().padding(-bleed).overlay(alignment: .topTrailing) {
+                        if account.monogram(in: provider) != nil {
+                            let gap: CGFloat = 1.5
+                            let side = DockAccountChip.side(mini: size == .mini) + gap * 2
+                            Circle().frame(width: side, height: side)
+                                .offset(x: DockAccountChip.offset(mini: size == .mini) + gap - bleed, y: bleed - gap)
+                                .blendMode(.destinationOut)
+                        }
+                    }.compositingGroup()
                 }
                 ProviderMark(id: provider.id, size: size.iconSize)
             }
             .frame(width: size.ringSize, height: size.ringSize)
-            .mask {
-                let bleed: CGFloat = 4
-                Rectangle().padding(-bleed).overlay(alignment: .topTrailing) {
-                    if account.monogram(in: provider) != nil {
-                        let gap: CGFloat = 1.5
-                        let side = DockAccountChip.side(mini: size == .mini) + gap * 2
-                        Circle().frame(width: side, height: side)
-                            .offset(x: DockAccountChip.offset(mini: size == .mini) + gap - bleed, y: bleed - gap)
-                            .blendMode(.destinationOut)
-                    }
-                }.compositingGroup()
-            }
             .overlay(alignment: .bottomTrailing) {
                 if let badge = summary.badge {
                     DockStatusBadge(badge: badge, mini: size == .mini).offset(x: 3, y: 2)
