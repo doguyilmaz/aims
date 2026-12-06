@@ -118,26 +118,19 @@ struct EdgeDockRing: View {
     var body: some View {
         VStack(spacing: size == .mini ? 2 : 4) {
             ZStack {
-                ZStack {
-                    Circle().stroke(ProviderStyle.tint(provider.id).opacity(0.14), lineWidth: 3)
-                    if let percent = summary.displayPercent {
-                        Circle().trim(from: 0, to: min(1, percent / 100))
-                            .stroke(ProviderStyle.tint(provider.id), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
+                let tint = ProviderStyle.tint(provider.id)
+                let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
+                let gap = chipGap
+                ForEach(Array(trackArcs(gap).enumerated()), id: \.offset) { _, arc in
+                    Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
+                        .rotationEffect(.degrees(-90 + arc.from * 360))
+                }
+                if let percent = summary.displayPercent {
+                    ForEach(Array(progressArcs(min(1, percent / 100), gap).enumerated()), id: \.offset) { _, arc in
+                        Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)
+                            .rotationEffect(.degrees(-90 + arc.from * 360))
                             .opacity(summary.isCached ? 0.5 : 1)
                     }
-                }
-                .mask {
-                    let bleed: CGFloat = 4
-                    Rectangle().padding(-bleed).overlay(alignment: .topTrailing) {
-                        if account.monogram(in: provider) != nil {
-                            let gap: CGFloat = 1.5
-                            let side = DockAccountChip.side(mini: size == .mini) + gap * 2
-                            Circle().frame(width: side, height: side)
-                                .offset(x: DockAccountChip.offset(mini: size == .mini) + gap - bleed, y: bleed - gap)
-                                .blendMode(.destinationOut)
-                        }
-                    }.compositingGroup()
                 }
                 ProviderMark(id: provider.id, size: size.iconSize)
             }
@@ -164,5 +157,35 @@ struct EdgeDockRing: View {
                 .foregroundStyle(summary.blocked ? Color.orange : summary.isCached ? .secondary : .primary)
                 .lineLimit(1)
         }
+    }
+
+    /// The arc of the ring, as fractions clockwise from the top, left open
+    /// around the account letter so the letter never sits on the ring.
+    private var chipGap: (from: Double, to: Double)? {
+        guard account.monogram(in: provider) != nil else { return nil }
+        let mini = size == .mini
+        let radius = Double(size.ringSize) / 2
+        let side = Double(DockAccountChip.side(mini: mini))
+        let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
+        let y = radius - side / 2
+        let distance = (x * x + y * y).squareRoot()
+        let clearance = side / 2 + 3
+        let law = (radius * radius + distance * distance - clearance * clearance) / (2 * radius * distance)
+        let cosine = min(1, max(-1, law))
+        let center = atan2(x, y) / (2 * .pi)
+        let half = acos(cosine) / (2 * .pi)
+        return (center - half, center + half)
+    }
+
+    private func trackArcs(_ gap: (from: Double, to: Double)?) -> [(from: Double, to: Double)] {
+        guard let gap else { return [(0, 1)] }
+        return [(gap.to, 1 + gap.from)]
+    }
+
+    private func progressArcs(_ fraction: Double, _ gap: (from: Double, to: Double)?) -> [(from: Double, to: Double)] {
+        guard let gap else { return [(0, fraction)] }
+        var arcs = [(from: 0.0, to: min(fraction, gap.from))]
+        if fraction > gap.to { arcs.append((gap.to, fraction)) }
+        return arcs
     }
 }
