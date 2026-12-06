@@ -163,29 +163,6 @@ import Testing
     #expect(DockAccountFocus.account("work").monogram(in: claude) == "W")
 }
 
-@Test @MainActor func dockFlagsOnlyBankedResetsDueWithinThreeDaysForTheFocusedAccount() throws {
-    let snapshot = try UsageSnapshot.decode(
-        Data(
-            #"""
-            {"schemaVersion":1,"generatedAt":"2026-12-03T00:00:00Z","providers":[
-              {"id":"claude","name":"Claude","installed":true,"rows":[
-                {"id":"personal","name":"personal","bankedResets":{"available":1,"credits":[{"id":"p","kind":"full","status":"available","expiresAt":"2026-12-06T01:00:00Z"}]}},
-                {"id":"work","name":"work","bankedResets":{"available":1,"credits":[{"id":"w","kind":"full","status":"available","expiresAt":"2026-12-05T00:00:00Z"}]}}]}]}
-            """#.utf8))
-    let claude = snapshot.providers[0]
-    let deadlines = snapshot.resetDeadlines
-    let now = snapshot.generatedAt
-    let all = DockSummary(provider: claude, now: now, deadlines: deadlines)
-    #expect(all.deadline == DockDeadline(limit: false, rowID: "work", date: deadlines[0].date))
-    let badge = DockResetBadge(deadline: try #require(all.deadline), now: now, mini: false)
-    #expect(badge.text == "2d" && badge.tone == .warning)
-    #expect(
-        DockSummary(provider: claude, now: now, account: .account("work"), deadlines: deadlines).deadlineNote
-            == "Banked reset (work) expires in 2d")
-    #expect(
-        DockSummary(provider: claude, now: now, account: .account("personal"), deadlines: deadlines).deadline == nil)
-}
-
 private let codexAtWeeklyLimit = #"""
     {"schemaVersion":1,"generatedAt":"2026-12-03T00:00:00Z","providers":[{"id":"codex","name":"Codex","installed":true,"rows":[
       {"id":"personal","name":"personal","observedAt":"2026-12-03T00:00:00Z","windows":[{"label":"5h","pct":15,"resetsAt":"2026-12-03T03:00:00Z"},{"label":"7d","pct":35,"resetsAt":"2026-12-08T20:00:00Z"}],
@@ -195,72 +172,91 @@ private let codexAtWeeklyLimit = #"""
       {"id":"work","name":"work","observedAt":"2026-12-03T00:00:00Z","windows":[{"label":"5h","pct":20,"resetsAt":"2026-12-03T02:00:00Z"},{"label":"7d","pct":100,"resetsAt":"2026-12-07T00:00:00Z"}]}]}]}
     """#
 
-@Test @MainActor func dockShowsWhenAnAccountAtItsLimitIsBackInsteadOfAFarBankedReset() throws {
+@Test @MainActor func resetAlertTurnsYellowThenRedAtTheThresholds() {
+    let now = Date(timeIntervalSince1970: 0)
+    func tone(_ seconds: Double, _ thresholds: DockResetThresholds = .standard) -> BadgeTone? {
+        DockResetAlert(
+            deadlines: [
+                ResetDeadline(
+                    id: "x", providerID: "codex", rowID: "work", title: "Full reset",
+                    date: now.addingTimeInterval(seconds), banked: true)
+            ], providerID: "codex", account: .all, now: now, thresholds: thresholds)?.tone
+    }
+    #expect(tone(7 * 86_400) == nil)
+    #expect(tone(7 * 86_400 - 60) == .warning)
+    #expect(tone(3 * 86_400) == .warning)
+    #expect(tone(3 * 86_400 - 60) == .critical)
+    #expect(tone(3_600) == .critical)
+    #expect(tone(-60) == nil)
+    let custom = DockResetThresholds(yellowDays: 10, redDays: 4)
+    #expect(tone(11 * 86_400, custom) == nil)
+    #expect(tone(9 * 86_400, custom) == .warning)
+    #expect(tone(4 * 86_400, custom) == .warning)
+    #expect(tone(4 * 86_400 - 60, custom) == .critical)
+}
+
+@Test @MainActor func resetThresholdsStayWholeDaysWithinRangeAndRedNoLaterThanYellow() {
+    #expect(DockResetThresholds.standard == DockResetThresholds(yellowDays: 7, redDays: 3))
+    let low = DockResetThresholds(yellowDays: 0, redDays: -3)
+    #expect(low.yellowDays == 1 && low.redDays == 1)
+    let high = DockResetThresholds(yellowDays: 45, redDays: 40)
+    #expect(high.yellowDays == 30 && high.redDays == 30)
+    let crossed = DockResetThresholds(yellowDays: 3, redDays: 5)
+    #expect(crossed.yellowDays == 3 && crossed.redDays == 3)
+}
+
+@Test @MainActor func dockFlagsTheSoonestBankedResetInTheFocusedScopeWithAnIconOnly() throws {
     let snapshot = try UsageSnapshot.decode(Data(codexAtWeeklyLimit.utf8))
     let codex = snapshot.providers[0]
     let deadlines = snapshot.resetDeadlines
     let now = snapshot.generatedAt
-    for focus in [DockWindowFocus.automatic, .window("7d")] {
-        let summary = DockSummary(provider: codex, now: now, focus: focus, deadlines: deadlines)
-        let deadline = try #require(summary.deadline)
-        #expect(deadline.limit && deadline.rowID == "work")
-        let badge = DockResetBadge(deadline: deadline, now: now, mini: false)
-        #expect(badge.text == "4d" && badge.tone == .info)
-        #expect(summary.deadlineNote == "work weekly limit resets in 4d")
-    }
-    #expect(DockSummary(provider: codex, now: now, focus: .window("5h"), deadlines: deadlines).deadline == nil)
+    let all = try #require(DockSummary(provider: codex, now: now, deadlines: deadlines).resetAlert)
+    #expect(all.deadline == deadlines[0] && all.tone == .warning)
+    #expect(DockResetBadge(alert: all, mini: false).icon == .bankedReset)
+    let date = deadlines[0].date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    #expect(all.note(now: now) == "Full reset (Weekly + 5 hr) · expires \(date) (6d 8h)")
+    let personal = DockSummary(provider: codex, now: now, account: .account("personal"), deadlines: deadlines)
+    #expect(personal.resetAlert == all)
+    #expect(personal.deadlineNote == "personal · Full reset (Weekly + 5 hr) · expires \(date) (6d 8h)")
+    let red = DockSummary(
+        provider: codex, now: now.addingTimeInterval(5 * 86_400), account: .account("personal"),
+        deadlines: deadlines)
+    #expect(red.resetAlert?.tone == .critical)
+    let tighter = DockSummary(
+        provider: codex, now: now, deadlines: deadlines,
+        resetThresholds: DockResetThresholds(yellowDays: 5, redDays: 1))
+    #expect(tighter.resetAlert == nil && tighter.deadlineNote == nil)
 }
 
-@Test @MainActor func dockShowsTheEarlierOfALimitResetAndAnExpiringReset() throws {
+@Test @MainActor func accountAtItsLimitGetsNoRingBadge() throws {
     let snapshot = try UsageSnapshot.decode(Data(codexAtWeeklyLimit.utf8))
-    let codex = snapshot.providers[0]
-    let deadlines = snapshot.resetDeadlines
+    let summary = DockSummary(
+        provider: snapshot.providers[0], now: snapshot.generatedAt, account: .account("work"),
+        deadlines: snapshot.resetDeadlines)
+    #expect(summary.percent == 100)
+    #expect(summary.resetAlert == nil && summary.deadlineNote == nil && summary.badge == nil)
+}
+
+@Test @MainActor func remindersUseABellAndTheSameThresholds() throws {
+    let snapshot = try UsageSnapshot.decode(Data(codexAtWeeklyLimit.utf8))
     let now = snapshot.generatedAt
     let reminder = ResetDeadline(
         id: "custom:r", providerID: "codex", rowID: "work", title: "Switch plan",
         date: now.addingTimeInterval(86_400), banked: false)
-    let sooner = DockSummary(provider: codex, now: now, deadlines: [reminder] + deadlines)
-    #expect(sooner.deadline == DockDeadline(limit: false, rowID: "work", date: reminder.date))
-    #expect(sooner.deadlineNote == "Switch plan (work) reminder due in 1d")
-    #expect(DockResetBadge(deadline: try #require(sooner.deadline), now: now, mini: false).tone == .critical)
-
-    let later = now.addingTimeInterval(3.5 * 86_400)
-    let limit = DockSummary(provider: codex, now: later, deadlines: deadlines)
-    #expect(limit.deadline?.limit == true)
-    #expect(DockResetBadge(deadline: try #require(limit.deadline), now: later, mini: false).text == "12h")
-    let banked = DockSummary(provider: codex, now: later, account: .account("personal"), deadlines: deadlines)
-    #expect(banked.deadline == DockDeadline(limit: false, rowID: "personal", date: deadlines[0].date))
-    #expect(banked.deadlineNote == "Full reset (Weekly + 5 hr) (personal) expires in 2d")
-}
-
-@Test @MainActor func accountAtSeveralLimitsIsBackWhenTheLastOneResets() throws {
-    let snapshot = try UsageSnapshot.decode(
-        Data(
-            #"""
-            {"schemaVersion":1,"generatedAt":"2026-12-03T00:00:00Z","providers":[{"id":"codex","name":"Codex","installed":true,"rows":[
-              {"id":"work","name":"work","observedAt":"2026-12-03T00:00:00Z","windows":[{"label":"5h","pct":100,"resetsAt":"2026-12-03T02:00:00Z"},{"label":"7d","pct":40,"limited":true,"resetsAt":"2026-12-05T06:00:00Z"}]}]}]}
-            """#.utf8))
-    let now = snapshot.generatedAt
-    let summary = DockSummary(provider: snapshot.providers[0], now: now, focus: .window("5h"))
-    let deadline = try #require(summary.deadline)
-    #expect(DockResetBadge(deadline: deadline, now: now, mini: false).text == "2d")
-    #expect(summary.deadlineNote == "work weekly limit resets in 2d")
-}
-
-@Test @MainActor func resetBadgeRoundsHoursUpOnTheLastDayAndWholeDaysDown() throws {
-    let now = Date(timeIntervalSince1970: 0)
-    func text(_ seconds: Double) -> String {
-        DockResetBadge(
-            deadline: DockDeadline(limit: false, rowID: "work", date: now.addingTimeInterval(seconds)), now: now,
-            mini: false
-        ).text
-    }
-    #expect(text(5 * 3_600 + 60) == "6h")
-    #expect(text(86_400 - 60) == "1d")
-    #expect(text(86_400) == "1d")
-    #expect(text(2.5 * 86_400) == "2d")
-    #expect(text(4 * 86_400) == "4d")
-    #expect(text(6 * 86_400 + 8 * 3_600) == "6d")
+    let summary = DockSummary(
+        provider: snapshot.providers[0], now: now, account: .account("work"),
+        deadlines: [reminder] + snapshot.resetDeadlines)
+    let alert = try #require(summary.resetAlert)
+    #expect(alert.deadline == reminder && alert.tone == .critical)
+    #expect(DockResetBadge(alert: alert, mini: true).icon == .reminder)
+    #expect(alert.note(now: now).hasPrefix("Switch plan · due "))
+    #expect(alert.note(now: now).hasSuffix(" (1d 0h)"))
+    let far = ResetDeadline(
+        id: "custom:f", providerID: "codex", rowID: "work", title: "Switch plan",
+        date: now.addingTimeInterval(8 * 86_400), banked: false)
+    #expect(
+        DockSummary(provider: snapshot.providers[0], now: now, account: .account("work"), deadlines: [far]).resetAlert
+            == nil)
 }
 
 @Test @MainActor func accountNamesStartWithACapitalAndKeepModelGroupNames() throws {

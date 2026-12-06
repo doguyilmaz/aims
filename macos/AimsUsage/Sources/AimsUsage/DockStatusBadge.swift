@@ -74,33 +74,21 @@ struct DockStatusBadge: View {
     }
 }
 
-/// Counts down to when an account at its limit is usable again, or to a
-/// banked reset or reset reminder that is about to lapse.
+/// Flags a banked reset about to expire, or a reminder about to fall due,
+/// with a bell so a reminder is not mistaken for a credit.
 struct DockResetBadge: View {
-    let deadline: DockDeadline
-    let now: Date
+    let alert: DockResetAlert
     let mini: Bool
 
-    var tone: BadgeTone {
-        if deadline.limit { return .info }
-        return deadline.date.timeIntervalSince(now) <= 86_400 ? .critical : .warning
-    }
-
-    var text: String { Self.text(until: deadline.date, from: now) }
-
-    /// Hours rounded up within the last day, otherwise whole days rounded down.
-    static func text(until date: Date, from now: Date) -> String {
-        let left = max(0, date.timeIntervalSince(now))
-        let hours = Int((left / 3_600).rounded(.up))
-        return hours < 24 ? "\(hours)h" : "\(max(1, Int(left / 86_400)))d"
-    }
+    var icon: UsageControlIcon { alert.deadline.banked ? .bankedReset : .reminder }
 
     var body: some View {
-        Text(text).font(.system(size: mini ? 7 : 8, weight: .bold)).monospacedDigit()
-            .foregroundStyle(tone.ink).lineLimit(1).fixedSize()
-            .padding(.horizontal, mini ? 2 : 3).frame(height: mini ? 10 : 12)
-            .background(tone.fill, in: Capsule())
-            .modifier(BadgeOutline(shape: Capsule()))
+        Image(systemName: icon.symbol)
+            .font(.system(size: mini ? 8 : 10, weight: .bold))
+            .foregroundStyle(alert.tone.ink)
+            .frame(width: mini ? 12 : 15, height: mini ? 12 : 15)
+            .background(alert.tone.fill, in: Circle())
+            .modifier(BadgeOutline(shape: Circle()))
     }
 }
 
@@ -113,10 +101,12 @@ struct DockAccountChip: View {
         Text(monogram)
             .font(.system(size: mini ? 8 : 10, weight: .bold))
             .foregroundStyle(.primary).lineLimit(1).fixedSize()
-            .frame(width: mini ? 13 : 16, height: mini ? 13 : 16)
-            .background(.background, in: Circle())
+            .frame(width: Self.side(mini: mini), height: Self.side(mini: mini))
             .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
+
+    static func side(mini: Bool) -> CGFloat { mini ? 13 : 16 }
+    static func offset(mini: Bool) -> CGFloat { mini ? 6 : 4 }
 }
 
 struct EdgeDockRing: View {
@@ -124,17 +114,23 @@ struct EdgeDockRing: View {
     let summary: DockSummary
     let account: DockAccountFocus
     let size: EdgeDockSize
-    var now: Date = .now
 
     var body: some View {
         VStack(spacing: size == .mini ? 2 : 4) {
             ZStack {
-                Circle().stroke(ProviderStyle.tint(provider.id).opacity(0.14), lineWidth: 3)
+                let tint = ProviderStyle.tint(provider.id)
+                let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
+                let gap = chipGap
+                ForEach(Array(trackArcs(gap).enumerated()), id: \.offset) { _, arc in
+                    Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
+                        .rotationEffect(.degrees(-90 + arc.from * 360))
+                }
                 if let percent = summary.displayPercent {
-                    Circle().trim(from: 0, to: min(1, percent / 100))
-                        .stroke(ProviderStyle.tint(provider.id), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .opacity(summary.isCached ? 0.5 : 1)
+                    ForEach(Array(progressArcs(min(1, percent / 100), gap).enumerated()), id: \.offset) { _, arc in
+                        Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)
+                            .rotationEffect(.degrees(-90 + arc.from * 360))
+                            .opacity(summary.isCached ? 0.5 : 1)
+                    }
                 }
                 ProviderMark(id: provider.id, size: size.iconSize)
             }
@@ -145,15 +141,14 @@ struct EdgeDockRing: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if let deadline = summary.deadline {
-                    DockResetBadge(deadline: deadline, now: now, mini: size == .mini)
-                        .offset(x: size == .mini ? -5 : -6, y: -1)
+                if let alert = summary.resetAlert {
+                    DockResetBadge(alert: alert, mini: size == .mini).offset(x: -3, y: -1)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if let monogram = account.monogram(in: provider) {
                     DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                        .offset(x: size == .mini ? 6 : 4)
+                        .offset(x: DockAccountChip.offset(mini: size == .mini))
                 }
             }
             Text(size == .mini && summary.blocked ? "!" : summary.value)
@@ -162,5 +157,35 @@ struct EdgeDockRing: View {
                 .foregroundStyle(summary.blocked ? Color.orange : summary.isCached ? .secondary : .primary)
                 .lineLimit(1)
         }
+    }
+
+    /// The arc of the ring, as fractions clockwise from the top, left open
+    /// around the account letter so the letter never sits on the ring.
+    private var chipGap: (from: Double, to: Double)? {
+        guard account.monogram(in: provider) != nil else { return nil }
+        let mini = size == .mini
+        let radius = Double(size.ringSize) / 2
+        let side = Double(DockAccountChip.side(mini: mini))
+        let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
+        let y = radius - side / 2
+        let distance = (x * x + y * y).squareRoot()
+        let clearance = side / 2 + 3
+        let law = (radius * radius + distance * distance - clearance * clearance) / (2 * radius * distance)
+        let cosine = min(1, max(-1, law))
+        let center = atan2(x, y) / (2 * .pi)
+        let half = acos(cosine) / (2 * .pi)
+        return (center - half, center + half)
+    }
+
+    private func trackArcs(_ gap: (from: Double, to: Double)?) -> [(from: Double, to: Double)] {
+        guard let gap else { return [(0, 1)] }
+        return [(gap.to, 1 + gap.from)]
+    }
+
+    private func progressArcs(_ fraction: Double, _ gap: (from: Double, to: Double)?) -> [(from: Double, to: Double)] {
+        guard let gap else { return [(0, fraction)] }
+        var arcs = [(from: 0.0, to: min(fraction, gap.from))]
+        if fraction > gap.to { arcs.append((gap.to, fraction)) }
+        return arcs
     }
 }

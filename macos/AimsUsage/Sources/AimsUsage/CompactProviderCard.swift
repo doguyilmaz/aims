@@ -5,6 +5,8 @@ struct CompactProviderCard: View {
     let provider: UsageProvider
     var showHeading = true
     var refreshFailed = false
+    var deadlines: [ResetDeadline] = []
+    var resetThresholds = DockResetThresholds.standard
     @Environment(\.controlSize) private var controlSize
     @Environment(\.usageHistory) private var history
     private var isMini: Bool { controlSize == .mini }
@@ -55,6 +57,14 @@ struct CompactProviderCard: View {
                                 }
                                 if row.bankedResets != nil {
                                     UsageReadingDetails(provider: provider, row: row, labelStyle: .compactBanked)
+                                }
+                                if let alert = DockResetAlert(
+                                    deadlines: deadlines, providerID: provider.id, account: .account(row.id),
+                                    now: context.date, thresholds: resetThresholds)
+                                {
+                                    let note = alert.note(now: context.date)
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .foregroundStyle(alert.tone.fill).help(note).accessibilityLabel(note)
                                 }
                             }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1).frame(
                                 height: 14)

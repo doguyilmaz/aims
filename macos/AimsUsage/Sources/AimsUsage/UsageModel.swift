@@ -75,6 +75,18 @@ final class UsageModel {
     {
         didSet { UserDefaults.standard.set(edgeDockAccountFocus, forKey: "edgeDockAccountFocus") }
     }
+    var edgeDockResetThresholds = DockResetThresholds(
+        yellowDays: UserDefaults.standard.object(forKey: "edgeDockResetYellowDays") as? Int
+            ?? DockResetThresholds.standard.yellowDays,
+        redDays: UserDefaults.standard.object(forKey: "edgeDockResetRedDays") as? Int
+            ?? DockResetThresholds.standard.redDays
+    ) {
+        didSet {
+            UserDefaults.standard.set(edgeDockResetThresholds.yellowDays, forKey: "edgeDockResetYellowDays")
+            UserDefaults.standard.set(edgeDockResetThresholds.redDays, forKey: "edgeDockResetRedDays")
+        }
+    }
+
     var edgeDockPosition = EdgeDockLayout.normalizedPosition(
         UserDefaults.standard.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
     {

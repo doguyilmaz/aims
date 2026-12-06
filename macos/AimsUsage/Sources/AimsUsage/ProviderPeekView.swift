@@ -41,7 +41,13 @@ struct ProviderPeekView: View {
                         if model.dockAccount(for: provider.id).canChoose(in: provider) {
                             DockAccountSelector(model: model, provider: provider, label: "Dock")
                         }
-                        CompactProviderCard(provider: provider, showHeading: false, refreshFailed: model.error != nil)
+                        let account = model.dockAccount(for: provider.id)
+                        CompactProviderCard(
+                            provider: provider, showHeading: false, refreshFailed: model.error != nil,
+                            deadlines: (model.snapshot?.resetDeadlines ?? []).filter { deadline in
+                                provider.rows.contains { $0.id == deadline.rowID && account.includes($0) }
+                            },
+                            resetThresholds: model.edgeDockResetThresholds)
                     }
                     .padding(size.peekInset)
                     .background {
