@@ -80,32 +80,26 @@ struct DockResetBadge: View {
     let alert: DockResetAlert
     let mini: Bool
 
-    var icon: UsageControlIcon { alert.deadline.banked ? .bankedReset : .reminder }
-
-    static func fill(_ tone: BadgeTone) -> Color {
-        tone == .warning ? .yellow : tone.fill
-    }
+    var symbol: String { alert.deadline.banked ? "arrow.counterclockwise" : "bell.fill" }
 
     static func rowTint(_ tone: BadgeTone, colorScheme: ColorScheme) -> Color {
-        guard tone == .warning else { return tone.fill }
-        return colorScheme == .dark ? .yellow : Color(red: 0.58, green: 0.42, blue: 0)
+        switch (tone, colorScheme) {
+        case (.warning, .dark): .yellow
+        case (.warning, _): Color(red: 0.72, green: 0.52, blue: 0)
+        case (.critical, .dark): Color(red: 1, green: 0.271, blue: 0.227)
+        default: tone.fill
+        }
     }
 
-    private static let warningRim = Color(red: 0.62, green: 0.44, blue: 0)
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let warning = alert.tone == .warning
-        Image(systemName: icon.symbol)
-            .font(.system(size: mini ? 8 : 10, weight: .bold))
-            .foregroundStyle(.white)
+        let tint = Self.rowTint(alert.tone, colorScheme: colorScheme)
+        Image(systemName: symbol)
+            .font(.system(size: mini ? 7 : 8, weight: .bold))
+            .foregroundStyle(tint)
             .frame(width: mini ? 12 : 15, height: mini ? 12 : 15)
-            .background(Self.fill(alert.tone), in: Circle())
-            .overlay {
-                if warning {
-                    Circle().strokeBorder(Self.warningRim, lineWidth: 1)
-                }
-            }
-            .modifier(BadgeOutline(shape: Circle()))
+            .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
 }
 
