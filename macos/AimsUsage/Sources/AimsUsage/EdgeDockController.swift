@@ -185,7 +185,7 @@ final class EdgeDockController: NSObject {
         if model.dockProvider == id {
             if pin {
                 model.dockPeekPinned.toggle()
-                if model.dockPeekPinned { peek?.presentForInteraction() }
+                if model.dockPeekPinned { peek?.keyEligible = true; peek?.presentForInteraction() } else { peek?.keyEligible = false }
             }
             return
         }
@@ -199,7 +199,13 @@ final class EdgeDockController: NSObject {
         guard let peek else { return }
         configurePeekContent()
         positionPeek()
-        if pin { peek.presentForInteraction() } else { peek.orderFrontRegardless() }
+        if pin {
+            peek.keyEligible = true
+            peek.presentForInteraction()
+        } else {
+            peek.keyEligible = false
+            peek.orderFrontRegardless()
+        }
         reconcileMonitors()
     }
 
