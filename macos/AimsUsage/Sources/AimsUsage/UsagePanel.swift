@@ -9,7 +9,10 @@ final class UsagePanel: NSPanel {
         return true
     }
 
-    override var canBecomeKey: Bool { true }
+    /// Glass renders darker in a key window, so a hover-only surface opts out of key status
+    /// to keep its look stable while popovers open and close above it.
+    var keyEligible = true
+    override var canBecomeKey: Bool { keyEligible }
     override var canBecomeMain: Bool { false }
 
     func presentForInteraction() {

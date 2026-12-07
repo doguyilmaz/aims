@@ -183,14 +183,10 @@ final class EdgeDockController: NSObject {
         }
         if !pin && model.dockPeekPinned { return }
         if model.dockProvider == id {
-            if pin {
-                model.dockPeekPinned.toggle()
-                if model.dockPeekPinned { peek?.presentForInteraction() }
-            }
+            if pin { togglePeekPin() }
             return
         }
         model.dockProvider = id
-        model.dockPeekPinned = pin
         setExpanded(true, animated: true)
         if peek == nil {
             peek = makePanel(title: "Aims provider details")
@@ -199,8 +195,25 @@ final class EdgeDockController: NSObject {
         guard let peek else { return }
         configurePeekContent()
         positionPeek()
-        if pin { peek.presentForInteraction() } else { peek.orderFrontRegardless() }
+        presentPeek(peek, pinned: pin)
         reconcileMonitors()
+    }
+
+    private func presentPeek(_ peek: UsagePanel, pinned: Bool) {
+        model?.dockPeekPinned = pinned
+        peek.keyEligible = pinned
+        if pinned {
+            peek.presentForInteraction()
+        } else {
+            if peek.isKeyWindow { peek.orderOut(nil) }
+            peek.orderFrontRegardless()
+        }
+    }
+
+    private func togglePeekPin() {
+        guard let model, let peek else { return }
+        presentPeek(peek, pinned: !model.dockPeekPinned)
+        pointerChanged()
     }
 
     private func configurePeekContent() {
@@ -213,10 +226,7 @@ final class EdgeDockController: NSObject {
                 model: model, providerID: id,
                 width: EdgeDockLayout.peekWidth(in: frame, size: model.edgeDockSize), maximumBodyHeight: maximum,
                 close: { [weak self] in self?.closePeek() },
-                togglePin: { [weak self, weak model] in
-                    model?.dockPeekPinned.toggle()
-                    self?.pointerChanged()
-                },
+                togglePin: { [weak self] in self?.togglePeekPin() },
                 heightDidChange: { [weak self] height in
                     self?.peekHeight = height
                     self?.positionPeek()
