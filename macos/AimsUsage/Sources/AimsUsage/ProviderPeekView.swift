@@ -60,10 +60,6 @@ struct ProviderPeekView: View {
             .frame(height: min(contentHeight, maximumBodyHeight))
             .scrollDisabled(contentHeight <= maximumBodyHeight + 1)
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    if model.dockProvider == providerID { model.dockPeekPinned = true }
-                })
             HStack(spacing: 4) {
                 Text("% used ·")
                 if model.isRefreshing {

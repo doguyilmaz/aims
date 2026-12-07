@@ -11,4 +11,9 @@ enum EdgeDockVisibility {
         return dock.insetBy(dx: -14, dy: -14).contains(pointer)
             || peek?.insetBy(dx: -14, dy: -14).contains(pointer) == true
     }
+
+    /// Hover region of a peek including attached transient windows such as popovers.
+    static func region(peek: CGRect, children: [CGRect]) -> CGRect {
+        children.reduce(peek) { $0.union($1) }
+    }
 }

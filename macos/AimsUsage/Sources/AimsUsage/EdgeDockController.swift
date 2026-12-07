@@ -256,7 +256,7 @@ final class EdgeDockController: NSObject {
     private func pointerChanged(animated: Bool = true) {
         guard !shuttingDown, let model, model.edgeDockEnabled, let dock, let handle else { return }
         let point = NSEvent.mouseLocation
-        let peekFrame = peek?.isVisible == true ? peek?.frame : nil
+        let peekFrame = peek?.isVisible == true ? peek.map(Self.interactionRegion(of:)) : nil
         let inside =
             dock.frame.insetBy(dx: -14, dy: -14).contains(point)
             || peekFrame?.insetBy(dx: -14, dy: -14).contains(point) == true
@@ -267,9 +267,16 @@ final class EdgeDockController: NSObject {
             dockPinned: model.edgeDockPinned,
             optionsPresented: options.isPresented || model.overviewPresentation.holdsDockOpen,
             pointer: point,
-            dock: dock.frame, peek: peek?.isVisible == true ? peek?.frame : nil, activation: handle.frame)
+            dock: dock.frame, peek: peekFrame, activation: handle.frame)
         setExpanded(visible, animated: animated)
         reconcileMonitors()
+    }
+
+    /// The peek plus visible child windows (info/reset popovers), so a transient
+    /// popover can be reached and used without pinning the peek.
+    private static func interactionRegion(of peek: NSWindow) -> CGRect {
+        EdgeDockVisibility.region(
+            peek: peek.frame, children: (peek.childWindows ?? []).filter(\.isVisible).map(\.frame))
     }
 
     private func showOptions(for providerID: String?, at point: CGPoint?) {
