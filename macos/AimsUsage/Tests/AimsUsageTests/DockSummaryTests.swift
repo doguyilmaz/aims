@@ -228,7 +228,7 @@ private let codexAtWeeklyLimit = #"""
     let now = snapshot.generatedAt
     let all = try #require(DockSummary(provider: codex, now: now, deadlines: deadlines).resetAlert)
     #expect(all.deadline == deadlines[0] && all.tone == .warning)
-    #expect(DockResetBadge(alert: all, mini: false).icon == .bankedReset)
+    #expect(DockResetBadge(alert: all, mini: false).symbol == "arrow.counterclockwise")
     let date = deadlines[0].date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
     #expect(all.note(now: now) == "Full reset (Weekly + 5 hr) · expires \(date) (6d 8h)")
     let personal = DockSummary(provider: codex, now: now, account: .account("personal"), deadlines: deadlines)
@@ -264,7 +264,7 @@ private let codexAtWeeklyLimit = #"""
         deadlines: [reminder] + snapshot.resetDeadlines)
     let alert = try #require(summary.resetAlert)
     #expect(alert.deadline == reminder && alert.tone == .critical)
-    #expect(DockResetBadge(alert: alert, mini: true).icon == .reminder)
+    #expect(DockResetBadge(alert: alert, mini: true).symbol == "bell.fill")
     #expect(alert.note(now: now).hasPrefix("Switch plan · due "))
     #expect(alert.note(now: now).hasSuffix(" (1d 0h)"))
     let far = ResetDeadline(
