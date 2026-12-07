@@ -71,3 +71,12 @@ import Testing
             autoHide: false, expanded: false, pinned: false, pointer: outside,
             dock: dock, peek: nil, activation: activation))
 }
+
+@Test @MainActor func peekPopoverExtendsHoverRegionSoItNeedsNoPin() {
+    let peek = CGRect(x: 700, y: 300, width: 300, height: 200)
+    let popover = CGRect(x: 400, y: 320, width: 290, height: 150)
+    let region = EdgeDockVisibility.region(peek: peek, children: [popover])
+    #expect(region.contains(CGPoint(x: 450, y: 400)))
+    #expect(!peek.contains(CGPoint(x: 450, y: 400)))
+    #expect(EdgeDockVisibility.region(peek: peek, children: []) == peek)
+}
