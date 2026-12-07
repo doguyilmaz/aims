@@ -149,6 +149,9 @@ final class EdgeDockController: NSObject {
     private func dismissPeek() {
         guard model?.dockProvider != nil || model?.dockPeekPinned == true || peek?.isVisible == true else { return }
         peek?.orderOut(nil)
+        // Discard the popover's SwiftUI state before showing this provider again.
+        peek?.contentView = nil
+        peekHostingView = nil
         model?.dockProvider = nil
         model?.dockPeekPinned = false
     }
