@@ -37,9 +37,7 @@ struct AccountsSettings: View {
                     ForEach(singleAccountProviders) { provider in
                         SingleAccountGroup(model: model, provider: provider, readOnly: accounts.readOnly)
                     }
-                    if !accounts.tools.isEmpty || accounts.globalThresholds != nil {
-                        AccountsAdvanced(accounts: accounts)
-                    }
+                    AccountsAdvanced(accounts: accounts)
                     if accounts.loaded, accounts.tools.isEmpty, singleAccountProviders.isEmpty, accounts.error == nil {
                         Text("No accounts yet.").foregroundStyle(.secondary)
                     }
@@ -53,20 +51,31 @@ struct AccountsSettings: View {
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .add(let tool, let title):
-                AddAccountSheet(tool: tool, title: title, accounts: accounts)
+            case .add(let tool, let title, let adopt):
+                AddAccountSheet(tool: tool, title: title, accounts: accounts, adopt: adopt) {
+                    await model.reloadAccountUsage()
+                }
             case .remove(let tool, let title, let account):
                 RemoveAccountSheet(
-                    tool: tool, title: title, name: account.name, email: account.email, adopted: account.existing,
-                    accounts: accounts)
+                    tool: tool.id, title: title, name: account.name, email: account.email, adopted: account.existing,
+                    accounts: accounts) {
+                    if tool.kind == "meter" { await model.reloadAccountUsage() }
+                }
             }
         }
     }
 
     private func managedGroup(_ tool: ToolAccounts) -> some View {
         let title = tool.tool == "claude" ? "Claude" : tool.title
+        let capabilities = AccountCapabilities(tool)
         return AccountProviderGroup(id: tool.tool, title: title) {
-            if tool.profiles.isEmpty {
+            if capabilities.hasNativeAccount {
+                NativeAccountRow(
+                    model: model, provider: nativeUsage(tool.id), id: tool.id, cli: tool.id, title: title,
+                    readOnly: accounts.readOnly || accounts.isBusy(tool.id),
+                    keepLogin: capabilities.canKeepNativeLogin && tool.installed
+                        ? { sheet = .add(tool, title, adopt: true) } : nil)
+            } else if tool.profiles.isEmpty {
                 Text("No accounts yet.").foregroundStyle(.secondary).padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -79,30 +88,30 @@ struct AccountsSettings: View {
                 if account.id != tool.profiles.first?.id { Divider().padding(.horizontal, 12) }
                 AccountRow(tool: tool, account: account, accounts: accounts) {
                     accounts.clearError(tool.tool, account.name)
-                    sheet = .remove(tool.tool, title, account)
+                    sheet = .remove(tool, title, account)
                 }
                 .id("\(tool.id)/\(account.id)")
             }
         } headerAction: {
-            if tool.tool == "claude" || tool.tool == "codex" {
-                Button { sheet = .add(tool.tool, title) } label: {
+            if capabilities.allows(.login) {
+                Button { sheet = .add(tool, title, adopt: false) } label: {
                     Label("Add account", systemImage: "plus")
                 }
                 .controlSize(.small)
-                .disabled(accounts.readOnly || !tool.installed)
-                .help(tool.installed ? "aims login \(tool.tool) <profile> --share <option>" : "Install \(title) to add an account.")
+                .disabled(accounts.readOnly || !tool.installed || accounts.isBusy(tool.id))
+                .help(tool.installed ? "aims login \(tool.id) <profile>" : "Install \(title) to add an account.")
             }
         }
     }
 
     private enum Sheet: Identifiable {
-        case add(String, String)
-        case remove(String, String, AccountStatus)
+        case add(ToolAccounts, String, adopt: Bool)
+        case remove(ToolAccounts, String, AccountStatus)
 
         var id: String {
             switch self {
-            case .add(let tool, _): "add/\(tool)"
-            case .remove(let tool, _, let account): "remove/\(tool)/\(account.name)"
+            case .add(let tool, _, let adopt): "\(adopt ? "adopt" : "add")/\(tool.id)"
+            case .remove(let tool, _, let account): "remove/\(tool.id)/\(account.name)"
             }
         }
     }
@@ -121,10 +130,15 @@ struct AccountsSettings: View {
                     status: AccountAvailability($0))
             }
         }
-        let single = singleAccountProviders.map {
+        let native = accounts.tools.filter { AccountCapabilities($0).hasNativeAccount }.compactMap { nativeUsage($0.id) }
+        let single = (singleAccountProviders + native).map {
             Attention(id: $0.id, name: ProviderStyle.title($0), status: AccountAvailability($0))
         }
         return (managed + single).filter { $0.status.needsAttention }
+    }
+
+    private func nativeUsage(_ id: String) -> UsageProvider? {
+        model.snapshot?.providers.first { $0.id == id && !$0.rows.contains { $0.profile != nil } }
     }
 
     @ViewBuilder private func healthBanner(_ scroll: ScrollViewProxy) -> some View {

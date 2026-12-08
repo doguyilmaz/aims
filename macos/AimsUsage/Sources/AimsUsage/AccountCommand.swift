@@ -1,6 +1,6 @@
 enum AccountCommand {
-    static func makeDefault(_ tool: String, _ name: String) -> [String] {
-        ["use", "--global", tool, name]
+    static func makeDefault(_ tool: String, _ name: String, global: Bool = true) -> [String] {
+        ["use"] + (global ? ["--global"] : []) + [tool, name]
     }
 
     static func rotation(_ tool: String, _ name: String, resume: Bool) -> [String] {
@@ -16,6 +16,8 @@ enum AccountCommand {
     static func login(_ tool: String, _ name: String, share: AccountShare? = nil) -> [String] {
         ["login", tool, name] + (share.map { ["--share", $0.rawValue] } ?? [])
     }
+
+    static func adopt(_ tool: String, _ name: String) -> [String] { ["add", tool, name, "--existing"] }
 
     static func remove(_ tool: String, _ name: String, purge: Bool) -> [String] {
         ["rm", tool, name] + (purge ? ["--purge"] : []) + ["--yes"]

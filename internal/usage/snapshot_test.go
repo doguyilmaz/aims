@@ -2,16 +2,56 @@ package usage
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
 func TestMain(m *testing.M) { testutil.Main(m) }
+
+func TestNamedMeterUsageFiltersHistoryAndRemindersByItsRowID(t *testing.T) {
+	testutil.Sandbox(t)
+	grok, _ := meter.ProfiledMeter("grok")
+	if _, err := meter.AddProfile(grok, "credits", false); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	windows := []tool.Window{{ID: "plan", Label: "7d", Percent: 20}}
+	reading := meter.Reading{At: now, Rows: []meter.Row{{ID: "credits", Name: "credits", Windows: windows}}}
+	if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), map[string]meter.Reading{
+		"grok": reading, "grok/credits": reading,
+	}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"credits", "@credits"} {
+		if err := AddCustom("grok", id, "Reset", now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := usagehist.Add("grok/"+id, "", "", windows, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Load("grok@credits")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AddHistory("grok@credits")
+	rows := s.Providers[0].Rows
+	if len(rows) != 1 || rows[0].ID != "@credits" || rows[0].Profile != "credits" {
+		t.Fatalf("unexpected rows: %+v", rows)
+	}
+	if len(s.CustomResets) != 1 || s.CustomResets[0].Row != "@credits" || len(s.History) != 1 || len(s.History["grok/@credits"]) != 1 {
+		t.Fatalf("wrong reminders or history: %+v", s)
+	}
+}
 
 func TestSnapshotOnlyExportsUsageAndKeepsProfileIdentity(t *testing.T) {
 	testutil.Sandbox(t)

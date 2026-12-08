@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UsageCore
 
-/// The accounts aims manages, read with aims status --json.
+/// The accounts aims manages, read with aims status --json --meters.
 @MainActor @Observable
 final class AccountsModel {
     private(set) var tools: [ToolAccounts] = []
@@ -37,8 +37,8 @@ final class AccountsModel {
         loadSequence += 1
         let sequence = loadSequence
         do {
-            let fresh = try ToolAccounts.decode(try await run(["status", "--json"])).filter {
-                $0.installed || !$0.profiles.isEmpty
+            let fresh = try ToolAccounts.decode(try await readStatus()).filter {
+                AccountCapabilities($0).hasProfiles && ($0.installed || !$0.profiles.isEmpty)
             }
             let thresholds = try? FailoverThresholds.decode(try await run(["failover", "threshold", "--json"]))
             try Task.checkCancellation()
@@ -59,6 +59,18 @@ final class AccountsModel {
             appliedLoad = sequence
             self.error = error.localizedDescription
             loaded = true
+        }
+    }
+
+    private func readStatus() async throws -> Data {
+        let arguments = ["status", "--json"]
+        do {
+            return try await run(arguments + ["--meters"])
+        } catch UsageError.commandFailed(_, let message)
+            where message == nil || message?.contains("unknown flag: --meters") == true
+        {
+            try Task.checkCancellation()
+            return try await run(arguments)
         }
     }
 
@@ -92,9 +104,9 @@ final class AccountsModel {
         }
     }
 
-    func use(_ tool: String, _ name: String) async {
-        guard !isBusy(tool) else { return }
-        await change(tool, AccountCommand.makeDefault(tool, name))
+    func use(_ tool: ToolAccounts, _ name: String) async {
+        guard !isBusy(tool.id) else { return }
+        await change(tool.id, AccountCommand.makeDefault(tool.id, name, global: tool.kind != "meter"))
     }
 
     func setInRotation(_ tool: String, _ name: String, _ resume: Bool) async {
@@ -129,9 +141,14 @@ final class AccountsModel {
         }
     }
 
-    func copyLogin(_ tool: String, _ name: String, share: AccountShare) throws {
+    func copyLogin(_ tool: String, _ name: String, share: AccountShare?) throws {
         guard !readOnly, let terminalCommand else { return }
         try terminalCommand(AccountCommand.login(tool, name, share: share)).copy()
+    }
+
+    func adopt(_ tool: String, _ name: String) async -> Bool {
+        guard !isBusy(tool) else { return false }
+        return await change(tool, AccountCommand.adopt(tool, name))
     }
 
     func remove(_ tool: String, _ name: String, purge: Bool) async -> Bool {

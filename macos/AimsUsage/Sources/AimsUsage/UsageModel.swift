@@ -193,17 +193,17 @@ final class UsageModel {
         DockWindowFocus(savedValue: edgeDockWindowFocus[providerID])
     }
 
-    func dockAccount(for providerID: String) -> DockAccountFocus {
-        guard DockAccountFocus.supports(providerID) else { return .all }
-        return DockAccountFocus(savedValue: edgeDockAccountFocus[providerID])
+    func dockAccount(for provider: UsageProvider) -> DockAccountFocus {
+        guard DockAccountFocus.supports(provider) else { return .all }
+        return DockAccountFocus(savedValue: edgeDockAccountFocus[provider.id])
     }
 
-    func setDockAccount(_ account: DockAccountFocus, for providerID: String) {
-        guard DockAccountFocus.supports(providerID) else { return }
+    func setDockAccount(_ account: DockAccountFocus, for provider: UsageProvider) {
+        guard DockAccountFocus.supports(provider) else { return }
         if account == .all {
-            edgeDockAccountFocus.removeValue(forKey: providerID)
+            edgeDockAccountFocus.removeValue(forKey: provider.id)
         } else if case .account(let id) = account, !id.isEmpty {
-            edgeDockAccountFocus[providerID] = account.id
+            edgeDockAccountFocus[provider.id] = account.id
         }
     }
 
@@ -349,6 +349,11 @@ final class UsageModel {
     // Other aims sessions/status hooks may update caches between API polls.
     // A local read must not clear a failed real request's error indication.
     func reloadCached() async { await readSnapshot(live: false, preserveRefreshError: true) }
+
+    func reloadAccountUsage() async {
+        lastHistoryRead = nil
+        await reloadCached()
+    }
 
     func refresh(live: Bool = true) async { await readSnapshot(live: live, preserveRefreshError: false) }
 

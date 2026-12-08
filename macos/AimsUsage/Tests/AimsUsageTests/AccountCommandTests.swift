@@ -4,6 +4,7 @@ import Testing
 
 @Test @MainActor func accountActionsUseExplicitCLITargets() {
     #expect(AccountCommand.makeDefault("claude", "work") == ["use", "--global", "claude", "work"])
+    #expect(AccountCommand.makeDefault("grok", "work", global: false) == ["use", "grok", "work"])
     #expect(AccountCommand.rotation("codex", "work", resume: false) == ["hold", "codex", "work"])
     #expect(AccountCommand.rotation("codex", "work", resume: true) == ["hold", "codex", "work", "--off"])
     #expect(AccountCommand.verify("codex") == ["status", "codex", "--verify", "--json"])
@@ -20,6 +21,8 @@ import Testing
 
 @Test @MainActor func accountLoginAndRemovalUseExplicitFlags() {
     #expect(AccountCommand.login("codex", "work") == ["login", "codex", "work"])
+    #expect(AccountCommand.login("grok", "work") == ["login", "grok", "work"])
+    #expect(AccountCommand.adopt("grok", "personal") == ["add", "grok", "personal", "--existing"])
     for option in AccountShare.allCases {
         #expect(AccountCommand.login("codex", "work", share: option)
             == ["login", "codex", "work", "--share", option.rawValue])

@@ -6,6 +6,7 @@ enum AccountAvailability: Equatable {
     case needsLogin
     case limited(until: Date?, detail: String?)
     case paused
+    case unchecked
     case duplicate(String)
     case earlierLogin
     case readingUnavailable(String?)
@@ -22,6 +23,8 @@ enum AccountAvailability: Equatable {
             self = .paused
         } else if account.usable {
             self = .ready
+        } else if account.loggedIn == nil, account.reasons?.isEmpty != false {
+            self = .unchecked
         } else {
             self = .limited(
                 until: account.readyAt.flatMap { $0 > now ? $0 : nil },
@@ -60,6 +63,7 @@ enum AccountAvailability: Equatable {
         case .limited(let until?, _): "Limited until \(until.formatted(date: .abbreviated, time: .shortened))"
         case .limited: "Limited"
         case .paused: "Paused"
+        case .unchecked: "Not checked yet"
         case .duplicate(let name): "Same account as \(name)"
         case .earlierLogin: "Shows an earlier login’s details"
         case .readingUnavailable: "Reading unavailable"

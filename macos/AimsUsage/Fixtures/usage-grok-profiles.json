@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-09T08:00:00Z",
+  "providers": [
+    {
+      "id": "grok",
+      "name": "Grok",
+      "installed": true,
+      "rows": [
+        {
+          "id": "credits",
+          "name": "credits",
+          "observedAt": "2026-12-09T08:00:00Z",
+          "source": "native-usage",
+          "windows": [{"id": "plan", "label": "7d", "pct": 80}]
+        },
+        {
+          "id": "@credits",
+          "name": "credits",
+          "profile": "credits",
+          "observedAt": "2026-12-09T08:00:00Z",
+          "source": "native-usage",
+          "windows": [{"id": "plan", "label": "7d", "pct": 28}]
+        },
+        {
+          "id": "work",
+          "name": "work",
+          "profile": "work",
+          "observedAt": "2026-12-09T08:00:00Z",
+          "source": "native-usage",
+          "windows": [{"id": "plan", "label": "7d", "pct": 62}]
+        }
+      ]
+    }
+  ],
+  "history": {
+    "grok/credits": {"plan": [[1796799600, 76], [1796803200, 80]]},
+    "grok/@credits": {"plan": [[1796799600, 19], [1796803200, 28]]},
+    "grok/work": {"plan": [[1796799600, 51], [1796803200, 62]]}
+  }
+}
