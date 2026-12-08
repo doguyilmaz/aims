@@ -110,18 +110,23 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	var mu sync.Mutex
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
-	previous := loadReadings()
+	bins := map[string]string{}
+	var asked []Meter
 	for _, m := range all {
 		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
 			continue
 		}
-		if len(ids) == 0 && !due(observedReading(previous[m.ID()]), config.Now()) {
+		if bin := binOf(m.ID(), m.Bin()); bin != "" {
+			bins[m.ID()] = bin
+			asked = append(asked, m)
+		}
+	}
+	mine, busy := claim(asked, len(ids) == 0)
+	for _, m := range asked {
+		if _, owned := mine[m.ID()]; !owned {
 			continue
 		}
-		bin := binOf(m.ID(), m.Bin())
-		if bin == "" {
-			continue
-		}
+		bin := bins[m.ID()]
 		wg.Go(func() {
 			c, cancel := context.WithTimeout(ctx, readTimeout)
 			defer cancel()
@@ -135,7 +140,11 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	}
 	wg.Wait()
 	if len(got) == 0 {
-		return nil, nil
+		if len(busy) == 0 {
+			return nil, nil
+		}
+		err := awaitRelease(ctx, busy)
+		return Load(), err
 	}
 	var hist []usagehist.Reading
 	err := fsx.WithLock(path(), func() error {
@@ -164,6 +173,8 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	if err == nil {
 		_ = usagehist.Record(hist...) // optional trend data, written after the meter commit
 	}
+	release(mine)
+	err = errors.Join(err, awaitRelease(ctx, busy))
 	return Load(), err
 }
 
@@ -188,6 +199,9 @@ func due(last Reading, now time.Time) bool {
 }
 
 func observedReading(r Reading) Reading {
+	if r.Error == kiroLegacyExpired {
+		r.Error = KiroRenewPending
+	}
 	if r.Error != "" && r.AttemptedAt.IsZero() {
 		r.AttemptedAt = r.At
 		r.At = time.Time{}
@@ -211,8 +225,11 @@ func ErrorKind(msg string) (kind string, ok bool) {
 		AgySignedOut:         KindSignIn,
 		AgyVerify:            KindSignIn,
 		KiroSignedOut:        KindSignIn,
-		KiroLoginExpired:     KindSignIn,
+		KiroLoginEnded:       KindSignIn,
+		KiroRenewPending:     KindFailed,
+		KiroLoginMethod:      KindUnsupported,
 		AgyTooOld:            KindUpdate,
+		AgyNoQuota:           KindFailed,
 		GrokUsageUnavailable: KindUnsupported,
 		GrokTeamManaged:      KindUnsupported,
 	}[msg]

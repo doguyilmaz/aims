@@ -175,6 +175,12 @@ type Reviver interface {
 	Revive(ctx context.Context, h Home, id string) error
 }
 
+// Continuer is a tool whose args can open a conversation saved before, which
+// only an account sharing its history can find.
+type Continuer interface {
+	Continues(args []string) bool
+}
+
 // FolderTruster is a tool that asks at start whether to trust a folder, which
 // nobody is there to answer when aims restarts a session.
 type FolderTruster interface {
@@ -387,6 +393,11 @@ type Window struct {
 // Short reports whether the window is the short one, the five hours of
 // Claude Code and Codex, rather than the weekly one.
 func (w Window) Short() bool { return ShortWindow(w.Label) }
+
+// ModelScoped reports whether the window belongs to one model ("Opus 7d")
+// rather than the whole account. Such windows are shown but never decide
+// which account a session uses: the model is not known when aims picks one.
+func (w Window) ModelScoped() bool { return len(strings.Fields(w.Label)) > 1 }
 
 // ShortWindow reports whether a window label ("5h", "7d") names a window of
 // less than a day. An empty or unknown label is not short.

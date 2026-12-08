@@ -152,10 +152,12 @@ func TestDelayedCommitRetainsNewerObservation(t *testing.T) {
 				t.Fatal(err)
 			}
 			// This reading completes first, then waits for the batch to acquire the file lock.
-			first := true
+			read := 0
+			all = []Meter{fixtureMeter{id: "fixture", result: Reading{Plan: "delayed"}, calls: &read}}
+			stamped := false
 			config.Now = func() time.Time {
-				if first {
-					first = false
+				if read == 1 && !stamped {
+					stamped = true
 					return now.Add(-time.Minute)
 				}
 				return now

@@ -28,6 +28,7 @@ const (
 	AgySignedOut = "Antigravity is signed out. Run agy to sign in."
 	AgyTooOld    = "Update Antigravity (agy update) to 1.5.22 or newer to show its limits."
 	AgyVerify    = "Google asks you to verify this account for Antigravity. Open agy to verify it."
+	AgyNoQuota   = "agy did not report its quota"
 )
 
 func (agy) Read(ctx context.Context, bin string) Reading {
@@ -97,22 +98,32 @@ func parseAgy(raw []byte) Reading {
 		} `json:"command"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Command.Data.Groups) == 0 {
-		return Reading{Error: "agy did not report its quota"}
+		return Reading{Error: AgyNoQuota}
 	}
 	var r Reading
+	buckets, enabled, measured := 0, 0, 0
 	for _, g := range doc.Command.Data.Groups {
 		row := Row{ID: g.ID, Name: g.Name}
 		if row.ID == "" {
 			row.ID = g.Name
 		}
 		for _, b := range g.Buckets {
-			if b.Disabled || b.Remaining == nil || *b.Remaining < 0 || *b.Remaining > 1 {
+			buckets++
+			// agy turns a window off for a plan without it: no limit to show.
+			if b.Disabled {
 				continue
 			}
-			w := tool.Window{ID: b.ID, Label: label(b.Window), Percent: pct(1-*b.Remaining, 1)}
+			enabled++
+			w := tool.Window{ID: b.ID, Label: label(b.Window), PercentUnknown: true}
+			if b.Remaining != nil && *b.Remaining >= 0 && *b.Remaining <= 1 {
+				w.Percent, w.PercentUnknown = pct(1-*b.Remaining, 1), false
+			}
 			// An unused group reports the Unix epoch: no window is running.
 			if b.ResetTime.Unix() > 0 {
 				w.ResetsAt = b.ResetTime
+			}
+			if !w.PercentUnknown || !w.ResetsAt.IsZero() {
+				measured++
 			}
 			row.Windows = append(row.Windows, w)
 		}
@@ -120,6 +131,10 @@ func parseAgy(raw []byte) Reading {
 			return cmp.Compare(agyWindowRank(a.Label), agyWindowRank(b.Label))
 		})
 		r.Rows = append(r.Rows, row)
+	}
+	// A reading that measured nothing would replace the last good numbers.
+	if buckets == 0 || enabled > 0 && measured == 0 {
+		return Reading{Error: AgyNoQuota}
 	}
 	return r
 }

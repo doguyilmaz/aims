@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -323,5 +325,73 @@ tool_timeout_sec = 3_600
 	}
 	if got, err := New().MCPMissing(h, s); err != nil || len(got) != 0 {
 		t.Fatalf("repaired settings reported missing: %q, error %v", got, err)
+	}
+}
+
+func TestHeadlessArgsReadOnlyContinue(t *testing.T) {
+	a := New()
+	args := a.HeadlessArgs(tool.HeadlessOptions{Prompt: "go", Continue: true, ReadOnly: true, Model: "m"})
+	want := []string{"exec", "--sandbox", "read-only", "resume", "--last", "--json", "--skip-git-repo-check", "--model", "m", "--", "go"}
+	if !slices.Equal(args, want) || !a.IsHeadless(args) {
+		t.Fatalf("args %q", args)
+	}
+	if cmd, i := command(args); cmd != "exec" || args[i+3] != "resume" {
+		t.Fatalf("resume is not exec's subcommand: %q", args)
+	}
+
+	// A native codex's own parser, opted into with its path: --help only, in
+	// an empty home, so nothing is sent and no login is read.
+	bin := os.Getenv("AIMS_TEST_NATIVE_CODEX")
+	if bin == "" {
+		t.Skip("set AIMS_TEST_NATIVE_CODEX to a codex binary to check its parser")
+	}
+	home := t.TempDir()
+	for _, readOnly := range []bool{false, true} {
+		args := a.HeadlessArgs(tool.HeadlessOptions{Prompt: "go", Continue: true, ReadOnly: readOnly, Model: "m"})
+		check := append(slices.Clone(args[:len(args)-2]), "--help")
+		cmd := exec.Command(bin, check...)
+		cmd.Env = []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("codex rejects %q: %v\n%s", check, err, out)
+		}
+	}
+}
+
+// Only items codex documents as reporting, not doing, leave a failed run
+// safe to retry: a subagent, an item type or event aims does not know, or a
+// line it cannot read may have started work.
+func TestAnalyzerActivity(t *testing.T) {
+	a := New()
+	args := a.HeadlessArgs(tool.HeadlessOptions{Prompt: "go"})
+	run := func(lines ...string) tool.Analyzer {
+		an := a.NewAnalyzer(args)
+		for _, l := range lines {
+			an.Line(false, l)
+		}
+		an.Line(false, `{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}`)
+		return an
+	}
+	quiet := run(`{"type":"thread.started","thread_id":"t"}`, `{"type":"turn.started"}`, ``,
+		`{"type":"item.started","item":{"id":"1","type":"todo_list","items":[]}}`,
+		`{"type":"item.updated","item":{"id":"1","type":"todo_list","items":[]}}`,
+		`{"type":"item.completed","item":{"id":"2","type":"reasoning","text":"plan"}}`,
+		`{"type":"item.completed","item":{"id":"3","type":"error","message":"warn"}}`,
+		`{"type":"item.completed","item":{"id":"4","type":"agent_message","text":"hi"}}`,
+		`{"type":"error","message":"You've hit your usage limit."}`)
+	if quiet.Activity() != tool.ActivityNone || tool.Classify(quiet.ErrorText()) != tool.FailLimit {
+		t.Fatalf("a first-request limit must stay retryable: %v %q", quiet.Activity(), quiet.ErrorText())
+	}
+	for _, line := range []string{
+		`{"type":"item.started","item":{"id":"1","type":"collab_tool_call","tool":"spawn_agent","status":"in_progress"}}`,
+		`{"type":"item.completed","item":{"id":"1","type":"web_search","query":"q"}}`,
+		`{"type":"item.started","item":{"id":"1","type":"image_generation"}}`,
+		`{"type":"item.started","item":{"id":"1"}}`,
+		`{"type":"thread.forked"}`,
+		`{"type":"item.started","item":`,
+		`not json`,
+	} {
+		if an := run(line); an.Activity() == tool.ActivityNone {
+			t.Errorf("%s: retried as if nothing happened", line)
+		}
 	}
 }

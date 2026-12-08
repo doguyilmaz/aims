@@ -139,7 +139,11 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	auto := cfg.Failover.Auto && o.Profile == ""
 	name := preferred
 	if auto {
-		if name, err = choose(ctx, o, cfg, preferred); err != nil {
+		var apart []string
+		if headless && continues(a, o.Args) {
+			apart = profiles.Apart(cfg, a.ID(), preferred)
+		}
+		if name, err = choose(ctx, o, cfg, preferred, apart); err != nil {
 			return Result{Code: 2}, err
 		}
 	} else if ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, name); !ev.Usable {
@@ -230,29 +234,39 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 	}
 	res.Failure = tool.Classify(res.ErrorText)
 	const by = "a failed run"
+	var markErr error
 	switch res.Failure {
 	case tool.FailLogin:
-		_ = profiles.MarkNeedsLogin(a.ID(), name, by, res.ErrorText, cfg)
+		markErr = profiles.MarkNeedsLogin(a.ID(), name, by, res.ErrorText, cfg)
 	case tool.FailLimit:
 		var windows []tool.Window
 		if u := config.LoadStateFor(cfg).Get(a.ID(), name).Usage; u != nil {
 			windows = u.Windows
 		}
-		_ = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{
+		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{
 			ResetsAt: tool.ResetTime(res.ErrorText, config.Now()), Window: profiles.LimitWindow(cfg, a.ID(), name, res.ErrorText, windows),
 			By: by, Detail: res.ErrorText,
 		})
 	case tool.FailBusy:
 		// A rate limit passes in moments; another account is worth a try, a
 		// long mark is not.
-		_ = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{Reason: "busy", For: busyFor, By: by, Detail: res.ErrorText})
+		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{Reason: "busy", For: busyFor, By: by, Detail: res.ErrorText})
+	}
+	if markErr != nil && !errors.Is(markErr, config.ErrProfileChanged) {
+		o.say(Warn, "%s/%s: could not save that it hit %s (%v); new runs may pick it again", a.ID(), name, failureText(res.Failure), markErr)
 	}
 	// Retry only when the failed run provably changed nothing: structured
 	// output that shows no tool call. Plain output hides tool calls, and even a
 	// login error can come mid-run (a refresh token rotated by another session).
 	safe := !cap.AnalysisIncomplete && an.Activity() == tool.ActivityNone
+	// A run that continues a conversation finds it only where its history is.
+	exclude, apart := tried, []string(nil)
+	if continues(a, o.Args) {
+		apart = profiles.Apart(cfg, a.ID(), name)
+		exclude = append(slices.Clone(tried), apart...)
+	}
 	if res.Failure != tool.FailNone && auto && !cap.Committed && safe {
-		if next := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", tried); next.Name != "" {
+		if next := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", exclude); next.Name != "" {
 			return res, next, nil
 		}
 	}
@@ -263,6 +277,8 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		case !auto:
 		case cap.Committed || !safe:
 			why = " (not retried: the run may already have changed things)"
+		case len(apart) > 0:
+			why = " (not retried: " + profiles.Names(apart, ", ") + " cannot see this conversation; history is not fully shared)"
 		default:
 			why = " (no other usable profile)"
 		}
@@ -307,11 +323,11 @@ func sessionEnv(o Options, cfg *config.Config, name string) ([]string, error) {
 // the preferred one: the first usable profile in order, or, when every one is
 // limited, the one that works again first. It is an error when every profile
 // is on hold.
-func choose(ctx context.Context, o Options, cfg *config.Config, preferred string) (string, error) {
+func choose(ctx context.Context, o Options, cfg *config.Config, preferred string, exclude []string) (string, error) {
 	a := o.Tool
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, nil)
-	if pick.Name == "" && profiles.AskFree(ctx, cfg, a, cfg.Tools[a.ID()].Order) {
-		pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, nil)
+	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude)
+	if pick.Name == "" && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
+		pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude)
 	}
 	switch {
 	case pick.Name == preferred:
@@ -329,11 +345,30 @@ func choose(ctx context.Context, o Options, cfg *config.Config, preferred string
 		o.say(Warn, "%s: no account looks usable: %s; trying %s anyway", a.ID(), describe(cfg, a.ID(), pick.Skipped), pick.Fallback)
 		hints(o, pick.Skipped)
 		return pick.Fallback, nil
+	case len(exclude) > 0:
+		return "", fmt.Errorf("no %s profile that shares %s's history can take this conversation; start one by name (aims %s@%s)", a.ID(), preferred, a.ID(), preferred)
 	default:
 		return "", fmt.Errorf("every %s profile is on hold; start one by name (aims %s@%s) or release it: aims hold %s %s --off", a.ID(), a.ID(), preferred, a.ID(), preferred)
 	}
 	hints(o, pick.Skipped)
 	return pick.Name, nil
+}
+
+// continues reports whether args open a saved conversation (tool.Continuer).
+func continues(a tool.Adapter, args []string) bool {
+	c, ok := a.(tool.Continuer)
+	return ok && c.Continues(args)
+}
+
+// others is names without those in exclude.
+func others(names, exclude []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(exclude, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // hints says how to bring back accounts that were passed over.
@@ -464,7 +499,7 @@ func describe(cfg *config.Config, id tool.ID, evs []profiles.Evaluation) string 
 		early, stop := false, 0.0
 		if e.State != nil && e.State.Usage != nil {
 			for _, w := range e.State.Usage.Windows {
-				if t := cfg.ThresholdFor(id, e.Name, w.Label); !early && w.Percent >= t && w.Percent < 100 {
+				if t := cfg.ThresholdFor(id, e.Name, w.Label); !early && !w.ModelScoped() && w.Percent >= t && w.Percent < 100 {
 					early, stop = true, t
 				}
 			}

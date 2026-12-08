@@ -33,6 +33,15 @@ public struct UsageActivity: Sendable {
 
 /// How long to wait between automatic provider refreshes.
 public enum RefreshPolicy {
+    public enum Cadence: Int, CaseIterable, Sendable {
+        case adaptive = 0
+        case fifteenMinutes = 15
+        case thirtyMinutes = 30
+        case hourly = 60
+
+        public var title: String { self == .adaptive ? "Adaptive" : "Every \(rawValue) min" }
+    }
+
     /// An account in use and close to its limit.
     public static let active: Duration = .seconds(150)
     public static let standard: Duration = .seconds(300)
@@ -44,13 +53,16 @@ public enum RefreshPolicy {
     /// Near = within 15 points of the failover threshold.
     static let nearMargin: Double = 15
 
-    /// `failures` counts consecutive failed provider refreshes; each doubles the interval, up to `idle`.
+    /// Failed bulk commands double the delay, up to 20 minutes in adaptive mode or an hour in fixed mode.
     public static func interval(
-        snapshot: UsageSnapshot?, activity: UsageActivity, now: Date, failures: Int = 0
+        snapshot: UsageSnapshot?, activity: UsageActivity, now: Date, failures: Int = 0, cadence: Cadence = .adaptive
     ) -> Duration {
-        let base = baseInterval(snapshot: snapshot, activity: activity, now: now)
+        let base =
+            cadence == .adaptive
+            ? baseInterval(snapshot: snapshot, activity: activity, now: now)
+            : Duration.seconds(cadence.rawValue * 60)
         guard failures > 0 else { return base }
-        return min(base * (1 << min(failures, 4)), idle)
+        return min(base * (1 << min(failures, 4)), cadence == .adaptive ? idle : .seconds(3_600))
     }
 
     private static func baseInterval(snapshot: UsageSnapshot?, activity: UsageActivity, now: Date) -> Duration {

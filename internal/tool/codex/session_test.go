@@ -362,3 +362,77 @@ func TestResumeArgsTrustHooks(t *testing.T) {
 		t.Errorf("a codex without the flag: %q", got)
 	}
 }
+
+// Where the open rollouts cannot be read (Windows), every spelling of the
+// folder option names the folder whose conversation the run follows, never
+// one in the folder above.
+func TestFollowFolderOption(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	meta := func(id, cwd string) string {
+		return `{"type":"session_meta","payload":{"id":"` + id + `","cwd":` + strconv.Quote(cwd) + `,"originator":"codex-tui","thread_source":"user","timestamp":"` + now.UTC().Format(time.RFC3339Nano) + `"}}` + "\n"
+	}
+	limit := `{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"limit","codex_error_info":"usage_limit_exceeded"}}}` + "\n"
+	for _, args := range [][]string{{"-C", "repo"}, {"--cd", "repo"}, {"--cd=repo"}, {"-Crepo"}, {"--cd=" + repo}} {
+		home := t.TempDir()
+		day := filepath.Join(home, "sessions", now.Format("2006/01/02"))
+		testutil.Write(t, filepath.Join(day, "rollout-a-parent.jsonl"), meta("parent", base)+limit)
+		testutil.Write(t, filepath.Join(day, "rollout-b-mine.jsonl"), meta("mine", repo)+limit)
+		_, poll, _ := New().Watch(tool.Watch{Args: args, Home: tool.Home{Dir: home}, Dir: base, Since: now})
+		if evs := poll(); len(evs) != 1 || evs[0].Session != "mine" {
+			t.Errorf("%q: %+v", args, evs)
+		}
+	}
+}
+
+// A command's huge output in the rollout, even half written, is skipped,
+// and the turn's end after it is still read, once.
+func TestFollowPastHugeLine(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now()
+	p := filepath.Join(home, "sessions", now.Format("2006/01/02"), "rollout-a-mine.jsonl")
+	testutil.Write(t, p, `{"type":"session_meta","payload":{"id":"mine","cwd":"/work","originator":"codex-tui","thread_source":"user","timestamp":"`+now.UTC().Format(time.RFC3339Nano)+`"}}`+"\n")
+	add := func(s string) {
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		_, _ = f.WriteString(s)
+	}
+	_, poll, _ := New().Watch(tool.Watch{Home: tool.Home{Dir: home}, Dir: "/work", Since: now})
+	add(`{"type":"event_msg","payload":{"type":"task_started"}}` + "\n")
+	if evs := poll(); len(evs) != 1 || !evs[0].Started {
+		t.Fatalf("started: %+v", evs)
+	}
+	huge := `{"type":"response_item","payload":{"output":"` + strings.Repeat("o", lineLimit+1)
+	add(huge)
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("half a line: %+v", evs)
+	}
+	add(`"}}` + "\n" + `{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"limit","codex_error_info":"usage_limit_exceeded"}}}` + "\n")
+	if evs := poll(); len(evs) != 1 || evs[0].Failure != tool.FailLimit {
+		t.Fatalf("turn end after the huge line: %+v", evs)
+	}
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("read twice: %+v", evs)
+	}
+}
+
+func TestContinues(t *testing.T) {
+	a := New()
+	for _, args := range [][]string{{"exec", "resume", "--last", "--", "go"}, {"exec", "--sandbox", "read-only", "resume", "id"}, {"e", "resume", "--last"}, {"resume", "--last"}, {"-C", "x", "fork"}} {
+		if !a.Continues(args) {
+			t.Errorf("%q continues", args)
+		}
+	}
+	for _, args := range [][]string{{"exec", "--", "resume"}, {"exec", "fix it"}, {"-m", "resume", "exec", "go"}, {"login"}, nil} {
+		if a.Continues(args) {
+			t.Errorf("%q is new", args)
+		}
+	}
+}

@@ -132,7 +132,8 @@ type Replaced struct {
 
 // Update replaces an installed app older than version with that release and
 // reopens it if it was running. The old copy goes to the Trash. A zero
-// Replaced means there was nothing to update.
+// Replaced means there was nothing to update, also when another updater
+// installed version or a newer one while this one downloaded.
 func Update(ctx context.Context, version string, progress io.Writer) (Replaced, error) {
 	s, outdated := Outdated(version)
 	if !outdated {
@@ -143,7 +144,7 @@ func Update(ctx context.Context, version string, progress io.Writer) (Replaced, 
 		return Replaced{}, fmt.Errorf("unexpected release version %q", version)
 	}
 	kept, err := (usageRelease{releasesURL, version}).install(ctx, s.Path, progress, true)
-	if err != nil {
+	if err != nil || kept == "" {
 		return Replaced{}, err
 	}
 	r := Replaced{s.Version, kept}
@@ -223,7 +224,8 @@ func installBundle(ctx context.Context, from, destination, requirement string, r
 	if err != nil {
 		return "", err
 	}
-	if _, err := readBundle(from); err != nil {
+	incoming, err := readBundle(from)
+	if err != nil {
 		return "", err
 	}
 	if filepath.Clean(from) == filepath.Clean(destination) {
@@ -240,6 +242,11 @@ func installBundle(ctx context.Context, from, destination, requirement string, r
 		}
 		if old, err = readBundle(destination); err != nil {
 			return "", fmt.Errorf("kept %s: %w", destination, err)
+		}
+		// Decided again here, after the download: another updater may have
+		// installed this release or a newer one meanwhile.
+		if !older(old, incoming) {
+			return "", nil
 		}
 		before = info
 	} else if replace {
@@ -275,11 +282,14 @@ func installBundle(ctx context.Context, from, destination, requirement string, r
 	if err := unix.RenamexNp(bundle, destination, unix.RENAME_SWAP); err != nil {
 		return "", err
 	}
-	// Another updater may have replaced the app while this one downloaded.
+	// Another updater may have replaced the app while this one copied it.
 	if after, err := os.Lstat(bundle); err != nil || !os.SameFile(before, after) {
 		if err := unix.RenamexNp(bundle, destination, unix.RENAME_SWAP); err != nil {
 			staged = true
 			return "", fmt.Errorf("the app changed during the update; the other copy is at %s: %w", bundle, err)
+		}
+		if current, err := readBundle(destination); err == nil && !older(current, incoming) {
+			return "", nil
 		}
 		return "", fmt.Errorf("the app at %s changed during the update; kept it", destination)
 	}
@@ -289,6 +299,12 @@ func installBundle(ctx context.Context, from, destination, requirement string, r
 		return bundle, nil
 	}
 	return kept, nil
+}
+
+// older reports whether installed is a release older than incoming, the only
+// app an update replaces.
+func older(installed, incoming bundleVersion) bool {
+	return appVersion.MatchString(installed.Marketing) && release.Compare(installed.Marketing, incoming.Marketing) < 0
 }
 
 func verifyBundle(ctx context.Context, bundle, requirement string) error {

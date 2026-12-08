@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,7 +27,11 @@ type kiro struct{}
 
 const (
 	KiroSignedOut    = "Kiro is signed out. Run kiro-cli login to sign in."
-	KiroLoginExpired = "kiro-cli's login ran out; open kiro-cli to renew it"
+	KiroLoginEnded   = "Kiro's login has ended. Run kiro-cli login to sign in."
+	KiroRenewPending = "kiro-cli has not renewed Kiro's access yet; the last numbers are kept."
+	KiroLoginMethod  = "aims cannot read Kiro usage for this kind of Kiro sign-in yet."
+	// Older caches hold this for any expired access token, renewable or not.
+	kiroLegacyExpired = "kiro-cli's login ran out; open kiro-cli to renew it"
 )
 
 func (kiro) ID() string    { return "kiro" }
@@ -43,10 +48,92 @@ func kiroDB() string {
 	return filepath.Join(fsx.Home(), ".local", "share", "kiro-cli", "data.sqlite3")
 }
 
-func (kiro) Read(ctx context.Context, _ string) Reading {
+// kiroLogin is what kiro-cli's database holds about its login.
+type kiroLogin struct {
+	Token   string // kirocli:odic:token, Builder ID and IAM Identity Center
+	Other   bool   // a social or external IdP login, whose token aims does not read
+	Profile string // api.codewhisperer.profile
+}
+
+// kiroState is what a saved login allows: a usage call, or a message.
+type kiroState struct {
+	Access, ARN string
+	Error       string
+	Renew       bool // only the access token is out of date
+}
+
+// kiroCheck decides from the saved login alone. An access token lasts an
+// hour; with a refresh token beside it kiro-cli renews it the next time it
+// runs, so it is not a sign-in.
+func kiroCheck(l kiroLogin, now time.Time) kiroState {
+	if l.Token == "" {
+		if l.Other {
+			return kiroState{Error: KiroLoginMethod}
+		}
+		return kiroState{Error: KiroSignedOut}
+	}
+	var tok struct {
+		Access  string    `json:"access_token"`
+		Refresh string    `json:"refresh_token"`
+		Expires time.Time `json:"expires_at"`
+	}
+	var prof struct {
+		ARN string `json:"arn"`
+	}
+	if json.Unmarshal([]byte(l.Token), &tok) != nil || json.Unmarshal([]byte(l.Profile), &prof) != nil || tok.Access == "" || prof.ARN == "" {
+		return kiroState{Error: "kiro-cli's saved login is not readable"}
+	}
+	if !tok.Expires.IsZero() && !tok.Expires.After(now) {
+		if tok.Refresh == "" {
+			return kiroState{Error: KiroLoginEnded}
+		}
+		return kiroState{Error: KiroRenewPending, Renew: true}
+	}
+	return kiroState{Access: tok.Access, ARN: prof.ARN}
+}
+
+func (kiro) Read(ctx context.Context, bin string) Reading {
 	if _, err := os.Stat(kiroDB()); os.IsNotExist(err) {
+		if os.Getenv("KIRO_API_KEY") != "" {
+			return Reading{Error: KiroLoginMethod}
+		}
 		return Reading{Error: KiroSignedOut}
 	}
+	l, err := kiroLoad(ctx)
+	if err != nil {
+		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
+	}
+	if l.Token == "" && os.Getenv("KIRO_API_KEY") != "" {
+		l.Other = true
+	}
+	s := kiroCheck(l, time.Now())
+	if s.Renew {
+		// whoami loads the login the way kiro-cli's commands do, giving
+		// kiro-cli the chance to renew the access token itself. Only the
+		// saved login read again afterwards decides; whoami may answer no
+		// account for a renewal that merely failed.
+		if kiroWhoami(ctx, bin) != kiroAccountUnknown {
+			if l, err := kiroLoad(ctx); err == nil {
+				if again := kiroCheck(l, time.Now()); again.Error == "" || again.Error == KiroSignedOut || again.Error == KiroLoginEnded {
+					s = again
+				}
+			}
+		}
+	}
+	if s.Error != "" {
+		return Reading{Error: s.Error}
+	}
+	raw, err := kiroUsage(ctx, kiroEndpoint(s.ARN), s.Access, s.ARN)
+	if errors.Is(err, errKiroAccess) {
+		return Reading{Error: KiroRenewPending}
+	}
+	if err != nil {
+		return Reading{Error: "kiro: " + err.Error()}
+	}
+	return parseKiro(raw)
+}
+
+func kiroLoad(ctx context.Context) (kiroLogin, error) {
 	q := func(sql string) (string, error) {
 		out, code, err := proc.OutputContext(ctx, "sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
 		if err == nil && code != 0 {
@@ -54,33 +141,74 @@ func (kiro) Read(ctx context.Context, _ string) Reading {
 		}
 		return strings.TrimSpace(out), err
 	}
-	tokRaw, err := q("select value from auth_kv where key='kirocli:odic:token'")
+	var l kiroLogin
+	var err error
+	if l.Token, err = q("select value from auth_kv where key='kirocli:odic:token'"); err != nil {
+		return l, err
+	}
+	other, err := q("select count(*) from auth_kv where key in ('kirocli:social:token','kirocli:external-idp:token') and length(value) > 0")
 	if err != nil {
-		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
+		return l, err
 	}
-	if tokRaw == "" {
-		return Reading{Error: KiroSignedOut}
-	}
-	profRaw, _ := q("select value from state where key='api.codewhisperer.profile'")
-	var tok struct {
-		Access  string    `json:"access_token"`
-		Expires time.Time `json:"expires_at"`
-	}
-	var prof struct {
-		ARN string `json:"arn"`
-	}
-	if json.Unmarshal([]byte(tokRaw), &tok) != nil || json.Unmarshal([]byte(profRaw), &prof) != nil || tok.Access == "" || prof.ARN == "" {
-		return Reading{Error: "kiro-cli's saved login is not readable"}
-	}
-	if !tok.Expires.IsZero() && !tok.Expires.After(time.Now()) {
-		return Reading{Error: KiroLoginExpired}
-	}
-	raw, err := kiroUsage(ctx, kiroEndpoint(prof.ARN), tok.Access, prof.ARN)
-	if err != nil {
-		return Reading{Error: "kiro: " + err.Error()}
-	}
-	return parseKiro(raw)
+	l.Other = other != "" && other != "0"
+	l.Profile, _ = q("select value from state where key='api.codewhisperer.profile'")
+	return l, nil
 }
+
+type kiroAccount int
+
+const (
+	kiroAccountUnknown kiroAccount = iota
+	kiroAccountNone
+	kiroAccountSome
+)
+
+const kiroWhoamiTimeout = 15 * time.Second
+
+// kiroWhoami asks kiro-cli whether it is signed in. The answer holds the
+// account's email, so only its shape is read and nothing of it is kept.
+func kiroWhoami(ctx context.Context, bin string) kiroAccount {
+	if bin == "" {
+		return kiroAccountUnknown
+	}
+	dir, err := workDir()
+	if err != nil {
+		return kiroAccountUnknown
+	}
+	ctx, cancel := context.WithTimeout(ctx, kiroWhoamiTimeout)
+	defer cancel()
+	cmd, err := proc.CommandContext(ctx, bin, []string{"whoami", "--format", "json"}, nil)
+	if err != nil {
+		return kiroAccountUnknown
+	}
+	cmd.Dir = dir
+	cmd.WaitDelay = time.Second
+	out, _ := cmd.Output()
+	if ctx.Err() != nil {
+		return kiroAccountUnknown
+	}
+	return kiroWhoamiAccount(out)
+}
+
+// kiroWhoamiAccount reads the first JSON value whoami prints; text follows
+// it. Signed out is {"account":null}; signed in names the account type.
+func kiroWhoamiAccount(out []byte) kiroAccount {
+	var doc map[string]json.RawMessage
+	if json.NewDecoder(bytes.NewReader(out)).Decode(&doc) != nil {
+		return kiroAccountUnknown
+	}
+	if v, ok := doc["account"]; ok && string(v) == "null" && len(doc) == 1 {
+		return kiroAccountNone
+	}
+	if _, ok := doc["accountType"]; ok {
+		return kiroAccountSome
+	}
+	return kiroAccountUnknown
+}
+
+// errKiroAccess is Kiro refusing the saved access token. That alone does not
+// tell a revoked login from one kiro-cli has yet to renew.
+var errKiroAccess = errors.New("access refused")
 
 var regionRe = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
 
@@ -111,6 +239,9 @@ func kiroUsage(ctx context.Context, url, token, arn string) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		return nil, errKiroAccess
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("usage request failed (%s)", res.Status)
 	}

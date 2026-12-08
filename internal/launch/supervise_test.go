@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -119,18 +120,18 @@ func TestOnFailure(t *testing.T) {
 
 func TestOnStop(t *testing.T) {
 	o := setup(t)
-	if next, _ := onStop(t.Context(), o, "a", ""); next != "" {
+	if next, _ := onStop(t.Context(), o, "a", "", nil); next != "" {
 		t.Fatalf("stays on a usable first account: %q", next)
 	}
 	limit(t, "a", time.Hour)
-	if next, _ := onStop(t.Context(), o, "b", ""); next != "" {
+	if next, _ := onStop(t.Context(), o, "b", "", nil); next != "" {
 		t.Fatalf("stays on the stand-in while a is limited: %q", next)
 	}
-	if next, why := onStop(t.Context(), o, "a", ""); next != "b" || why != "a is about to run out; this conversation moves to b" {
+	if next, why := onStop(t.Context(), o, "a", "", nil); next != "b" || why != "a is about to run out; this conversation moves to b" {
 		t.Fatalf("moves on before the limit: %q %q", next, why)
 	}
 	_ = profiles.Clear("codex", "a")
-	if next, why := onStop(t.Context(), o, "b", ""); next != "a" || why != "a works again; this conversation goes back to it" {
+	if next, why := onStop(t.Context(), o, "b", "", nil); next != "a" || why != "a works again; this conversation goes back to it" {
 		t.Fatalf("back: %q %q", next, why)
 	}
 }
@@ -176,20 +177,20 @@ func TestOnWait(t *testing.T) {
 	for _, n := range []string{"a", "b", "c"} {
 		limit(t, n, time.Hour)
 	}
-	if p := onWait(t.Context(), o, "a", false); p.Name != "" || p.Soonest == "" {
+	if p := onWait(t.Context(), o, "a", false, nil); p.Name != "" || p.Soonest == "" {
 		t.Fatalf("all limited: %+v", p)
 	}
 	_ = profiles.Clear("codex", "b")
-	if p := onWait(t.Context(), o, "a", false); p.Name != "b" {
+	if p := onWait(t.Context(), o, "a", false, nil); p.Name != "b" {
 		t.Fatalf("b cleared: %+v", p)
 	}
 	limit(t, "b", time.Hour)
 	cfg, _ := config.Load()
 	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
-	if p := onWait(t.Context(), o, "a", false); p.Name != "" {
+	if p := onWait(t.Context(), o, "a", false, nil); p.Name != "" {
 		t.Fatalf("asked the provider without live: %+v", p)
 	}
-	if p := onWait(t.Context(), o, "a", true); p.Name != "b" {
+	if p := onWait(t.Context(), o, "a", true, nil); p.Name != "b" {
 		t.Fatalf("live: a is still limited, b works: %+v", p)
 	}
 	if ps := config.LoadState().Get("codex", "a"); !ps.Until.After(now) {
@@ -295,7 +296,7 @@ func TestChooseAsksWhenAllLimited(t *testing.T) {
 	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
 	var said []string
 	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
-	if got, _ := choose(t.Context(), o, cfg, "a"); got != "b" {
+	if got, _ := choose(t.Context(), o, cfg, "a", nil); got != "b" {
 		t.Fatalf("started on %q: %q", got, said)
 	}
 	if len(said) == 0 || !strings.HasPrefix(said[0], "codex: a is at its limit (") || !strings.HasSuffix(said[0], "so this session uses b") {
@@ -309,7 +310,7 @@ func currentFailure(ctx context.Context, o Options, name string, ev tool.Session
 	if err != nil {
 		panic(err)
 	}
-	return onFailure(ctx, o, cfg, name, ev)
+	return onFailure(ctx, o, cfg, name, ev, unmarked{})
 }
 
 func TestOldSupervisedChildCannotMarkRecreatedProfile(t *testing.T) {
@@ -322,12 +323,42 @@ func TestOldSupervisedChildCannotMarkRecreatedProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, failure := range []tool.Failure{tool.FailLogin, tool.FailLimit, tool.FailBusy} {
-		if next, _, _, wake := onFailure(t.Context(), o, before, "a", tool.SessionEvent{Failure: failure, Text: "old child"}); next != "" || wake != nil {
+		if next, _, _, wake := onFailure(t.Context(), o, before, "a", tool.SessionEvent{Failure: failure, Text: "old child"}, unmarked{}); next != "" || wake != nil {
 			t.Fatal("old child initiated failover for new registration")
 		}
 		state := config.LoadState().Get("codex", "a")
 		if state.NeedsLogin || !state.Until.IsZero() || state.Reason != "" {
 			t.Fatalf("old child changed new state: %+v", state)
 		}
+	}
+}
+
+// A limit the session cannot save still moves it on, says so, and keeps this
+// session off the account although the cache still shows it usable.
+func TestOnFailureAvoidsAnAccountItCouldNotMark(t *testing.T) {
+	o := setup(t)
+	home, _ := os.UserHomeDir()
+	if err := os.MkdirAll(filepath.Join(home, ".aims", "state.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	avoid := unmarked{}
+	cfg, err := config.LoadIn(o.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _, _, _ := onFailure(t.Context(), o, cfg, "a", tool.SessionEvent{Failure: tool.FailLimit, Text: "usage limit reached"}, avoid)
+	if next == "" || next == "a" {
+		t.Fatalf("next = %q, said %q", next, said)
+	}
+	if !slices.Contains(avoid.names(), "a") {
+		t.Fatalf("a not avoided: %v", avoid)
+	}
+	if len(said) == 0 || !strings.Contains(said[0], "could not save that a hit") {
+		t.Fatalf("said: %q", said)
+	}
+	if got, _ := onStop(t.Context(), o, next, "", avoid.names()); got == "a" {
+		t.Fatal("an idle recheck moved back to the account it could not mark")
 	}
 }

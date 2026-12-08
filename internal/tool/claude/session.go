@@ -233,6 +233,21 @@ var sessionFlags = []string{
 	"--from-pr", "--teleport", "-n", "--name",
 }
 
+// Continues reports whether args open a saved conversation: --continue or
+// --resume.
+func (*Adapter) Continues(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		flag, _, _ := strings.Cut(a, "=")
+		if flag == "-c" || flag == "--continue" || flag == "-r" || flag == "--resume" {
+			return true
+		}
+	}
+	return false
+}
+
 // setupFlags are how a session was set up at its start; a resumed run takes
 // how it was at its last turn instead, which /model, /effort and shift+tab
 // may have changed.

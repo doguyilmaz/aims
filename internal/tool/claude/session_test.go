@@ -209,3 +209,17 @@ func TestDiagnose(t *testing.T) {
 		t.Fatalf("hooks off: %q", got)
 	}
 }
+
+func TestContinues(t *testing.T) {
+	a := New()
+	for _, args := range [][]string{{"-p", "-c", "--", "go"}, {"--resume", "id", "-p"}, {"--resume=id"}, {"-r"}} {
+		if !a.Continues(args) {
+			t.Errorf("%q continues", args)
+		}
+	}
+	for _, args := range [][]string{{"-p", "--", "-c"}, {"-p", "go"}, nil} {
+		if a.Continues(args) {
+			t.Errorf("%q is new", args)
+		}
+	}
+}

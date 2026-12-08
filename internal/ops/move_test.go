@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,8 +10,10 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/launch"
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/testutil"
+	"github.com/doguyilmaz/aims/internal/tools"
 )
 
 func TestMoveSession(t *testing.T) {
@@ -56,6 +59,45 @@ func TestMoveSession(t *testing.T) {
 		t.Fatalf("move: %+v %v", res, err)
 	}
 	if got := testutil.Read(t, filepath.Join(dir, launch.MoveFile)); got != "work\n" {
+		t.Fatalf("request = %q", got)
+	}
+}
+
+// A session started inside a watched one (pinned or headless) has its own
+// account: its `aims move` must not reach the outer conversation's run.
+func TestInnerSessionCannotMoveOuter(t *testing.T) {
+	holdSetup(t, "personal", "work")
+	outer := ownRun(t)
+	t.Setenv(profiles.RunVar, outer)
+	t.Setenv(profiles.SessionVar, "codex:personal")
+	t.Setenv(profiles.NestedVar, "")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, _ := profiles.Env(cfg, tools.Get("codex"), "work", os.Environ())
+	for _, kv := range inner {
+		if strings.HasPrefix(kv, profiles.RunVar+"=") {
+			t.Fatalf("inner session inherits the outer run: %q", kv)
+		}
+	}
+	m := proc.EnvironmentMap(inner)
+	t.Setenv(profiles.RunVar, m[profiles.RunVar])
+	t.Setenv(profiles.SessionVar, m[profiles.SessionVar])
+	if _, err := Move(t.Context(), "personal"); !errors.Is(err, ErrNotMoving) {
+		t.Fatalf("inner move: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outer, launch.MoveFile)); !os.IsNotExist(err) {
+		t.Fatal("inner move left a request in the outer run")
+	}
+
+	// The outer session's own move still works.
+	t.Setenv(profiles.RunVar, outer)
+	t.Setenv(profiles.SessionVar, "codex:personal")
+	if _, err := Move(t.Context(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Read(t, filepath.Join(outer, launch.MoveFile)); got != "work\n" {
 		t.Fatalf("request = %q", got)
 	}
 }

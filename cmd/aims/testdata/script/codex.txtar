@@ -31,6 +31,15 @@ exec aims codex exec --json --skip-git-repo-check -- 'build it'
 stdout 'answer from work: build it'
 stderr 'codex/personal hit its usage limit before doing anything, retrying with "work"'
 
+# A run that started a subagent is not repeated: the work may go on.
+exec aims clear codex
+cp marker $HOME/.aims/profiles/codex/personal/SUBAGENT_FIRST
+! exec aims codex exec --json --skip-git-repo-check -- 'delegate it'
+stderr 'not retried: the run may already have changed things'
+grep -count=1 'subagent ran as personal' $WORK/side-effects
+! grep 'as work' $WORK/side-effects
+rm $HOME/.aims/profiles/codex/personal/SUBAGENT_FIRST
+
 # Plain output hides commands, so the same failure is not repeated.
 exec aims clear codex
 ! exec aims codex exec -- plain

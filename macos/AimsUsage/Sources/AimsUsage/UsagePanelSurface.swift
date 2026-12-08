@@ -5,9 +5,13 @@ struct UsagePanelSurface<S: Shape>: ViewModifier {
     let shape: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.usageOpaqueSurface) private var opaque
 
     @ViewBuilder func body(content: Content) -> some View {
-        if reduceTransparency {
+        if opaque {
+            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
+                .overlay { shape.stroke(.primary.opacity(0.15), lineWidth: 1) }
+        } else if reduceTransparency {
             content.clipShape(shape).background(Color(nsColor: .windowBackgroundColor), in: shape)
                 .overlay {
                     shape.stroke(.primary.opacity(contrast == .increased ? 0.5 : 0.15), lineWidth: 1)

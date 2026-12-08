@@ -1,0 +1,140 @@
+package meter
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/proc"
+)
+
+// A claim says one aims process is asking a tool right now, so the app,
+// keepalive and the CLI starting together ask it once between them.
+type claimRecord struct {
+	PID int       `json:"pid"`
+	At  time.Time `json:"at"`
+}
+
+// claimTTL outlives the longest read, so a claim left by a process killed
+// mid-read lets go once no read of it can still be running.
+const claimTTL = readTimeout + 15*time.Second
+
+func claimsPath() string { return filepath.Join(config.Home(), "meter-claims.json") }
+
+func loadClaims() map[string]claimRecord {
+	var c map[string]claimRecord
+	if !fsx.ReadJSONLenient(claimsPath(), &c) || c == nil {
+		return map[string]claimRecord{}
+	}
+	return c
+}
+
+func (c claimRecord) live(now time.Time) bool {
+	return c.PID > 0 && !c.At.After(now.Add(time.Minute)) && now.Sub(c.At) < claimTTL && proc.Alive(c.PID)
+}
+
+// claim takes the tools this process should ask. A bulk refresh skips a tool
+// another process is asking or that is not due, judged on the cache as it is
+// now rather than as it was when this process started; a named refresh
+// ignores the due check and shares a read already in progress.
+func claim(ms []Meter, bulk bool) (mine, busy map[string]claimRecord) {
+	if len(ms) == 0 {
+		return nil, nil
+	}
+	mine, busy = make(map[string]claimRecord), make(map[string]claimRecord)
+	err := fsx.WithLock(claimsPath(), func() error {
+		claims, cache, now := loadClaims(), loadReadings(), config.Now()
+		for id, c := range claims {
+			if !c.live(now) {
+				delete(claims, id)
+			}
+		}
+		for _, m := range ms {
+			id := m.ID()
+			if other, taken := claims[id]; taken {
+				if !bulk {
+					busy[id] = other
+				}
+				continue
+			}
+			if bulk && !due(observedReading(cache[id]), now) {
+				continue
+			}
+			claims[id] = claimRecord{PID: os.Getpid(), At: now.UTC()}
+			mine[id] = claims[id]
+		}
+		if len(mine) == 0 {
+			return nil
+		}
+		return fsx.WriteJSON(claimsPath(), claims, 0o600)
+	})
+	if err != nil {
+		// Without the shared claim this process still asks what is due.
+		mine, busy = make(map[string]claimRecord), nil
+		cache, now := loadReadings(), config.Now()
+		for _, m := range ms {
+			if !bulk || due(observedReading(cache[m.ID()]), now) {
+				mine[m.ID()] = claimRecord{}
+			}
+		}
+	}
+	return mine, busy
+}
+
+// release gives up this process's claims once their readings are saved.
+func release(mine map[string]claimRecord) {
+	if len(mine) == 0 {
+		return
+	}
+	_ = fsx.WithLock(claimsPath(), func() error {
+		claims := loadClaims()
+		for id, owner := range mine {
+			if c, ok := claims[id]; ok && c == owner && owner.PID > 0 {
+				delete(claims, id)
+			}
+		}
+		return fsx.WriteJSON(claimsPath(), claims, 0o600)
+	})
+}
+
+// Wait for the claimed read and confirm the owner actually saved a result.
+// If the owner dies after contacting a provider, a named refresh reports the
+// interruption so the caller can decide whether to ask again.
+func awaitRelease(ctx context.Context, busy map[string]claimRecord) error {
+	if len(busy) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, claimTTL)
+	defer cancel()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		claims, now := loadClaims(), config.Now()
+		var cache map[string]Reading
+		for id, owner := range busy {
+			if current := claims[id]; current == owner && current.live(now) {
+				continue
+			}
+			if cache == nil {
+				cache = loadReadings()
+			}
+			at := cache[id].AttemptedAt
+			if at.Before(owner.At) || at.After(config.Now()) {
+				return fmt.Errorf("%s refresh ended without saving a reading", id)
+			}
+			delete(busy, id)
+		}
+		if len(busy) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}

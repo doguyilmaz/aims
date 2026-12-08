@@ -1,8 +1,26 @@
 import Foundation
 import Testing
+import UsageCore
 
 @testable import AimsUsage
-import UsageCore
+
+@MainActor @Test func fixedRefreshUsesTheChosenIntervalAndRemembersIt() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(false, forKey: "automaticRefresh")
+    let model = UsageModel(configHomeOverride: "one", pathDefaults: defaults)
+    #expect(!model.automaticRefresh)
+    #expect(model.refreshCadence == .adaptive)
+    model.refreshCadence = .fifteenMinutes
+    model.automaticRefresh = true
+    #expect(model.providerRefreshDue)
+    #expect(model.providerRefreshInterval == .seconds(900))
+    let reopened = UsageModel(configHomeOverride: "one", pathDefaults: defaults)
+    #expect(reopened.automaticRefresh && reopened.refreshCadence == .fifteenMinutes)
+    defaults.set(1, forKey: "providerRefreshMinutes")
+    #expect(UsageModel(pathDefaults: defaults).refreshCadence == .adaptive)
+}
 
 @MainActor @Test func localChangesReloadWithoutAProviderRequestOrMaskingRefreshFailure() async {
     let fixture = UsageRefreshFixture()
@@ -108,16 +126,21 @@ import UsageCore
     let cli = directory.appendingPathComponent("aims")
     let reading = directory.appendingPathComponent("snapshot")
     try UsageRefreshFixture().reading().write(to: reading)
-    try Data("""
+    try Data(
+        """
         #!/bin/sh
         [ "$1" = usage ] && [ "$2" = --json ] && [ "$#" = 2 ] || exit 1
         /bin/cat "$AIMS_HOME/snapshot"
-        """.utf8).write(to: cli)
+        """.utf8
+    ).write(to: cli)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
-    #expect(await model.applyPaths(configHome: directory.path, additionalPaths: directory.path, executablePath: cli.path))
+    #expect(
+        await model.applyPaths(configHome: directory.path, additionalPaths: directory.path, executablePath: cli.path))
     #expect(model.snapshot != nil)
-    for (home, badCLI) in [(directory.path, "/usr/bin/false"), (directory.appendingPathComponent("missing").path, cli.path)] {
+    for (home, badCLI) in [
+        (directory.path, "/usr/bin/false"), (directory.appendingPathComponent("missing").path, cli.path),
+    ] {
         #expect(await !model.applyPaths(configHome: home, additionalPaths: "/different", executablePath: badCLI))
         #expect(model.error != nil)
         #expect(model.snapshot != nil)

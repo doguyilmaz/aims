@@ -208,7 +208,7 @@ func startAppUpdate(root *cobra.Command, version string, args []string, notify b
 	if !desktop.Supported() || target == "" || os.Getenv("AIMS_NO_APP_UPDATE") != "" || os.Getenv("CI") != "" || !stderrTerminal() {
 		return
 	}
-	if len(args) > 0 && slices.Contains(noAppUpdate, args[0]) {
+	if len(args) > 0 && slices.Contains(noAppUpdate, args[0]) || asksHelp(args) {
 		return
 	}
 	cmd, rest, err := root.Find(args)
@@ -247,6 +247,20 @@ func startAppUpdate(root *cobra.Command, version string, args []string, notify b
 		return
 	}
 	ui.Info("Updating Aims Usage %s → %s in the background", app.Version, target)
+}
+
+// asksHelp reports a help request (aims codex --help), which like the help
+// command only prints, before any "--" that passes the rest to a tool.
+func asksHelp(args []string) bool {
+	for _, arg := range args {
+		switch arg {
+		case "--":
+			return false
+		case "-h", "--help":
+			return true
+		}
+	}
+	return false
 }
 
 // startDetachedAppUpdate runs aims appUpdateCmd in its own session, so it
@@ -334,6 +348,10 @@ func upgradeApp(cmd *cobra.Command, latest string, check, quiet bool) error {
 	}
 	if err != nil {
 		return fmt.Errorf("updating Aims Usage: %w", err)
+	}
+	if replaced.Version == "" {
+		ui.Done("Aims Usage %s or newer is already installed", strings.TrimPrefix(latest, "v"))
+		return nil
 	}
 	ui.Done("Aims Usage %s installed; the old %s is at %s", strings.TrimPrefix(latest, "v"), replaced.Version, fsx.Tildify(replaced.Kept))
 	return nil

@@ -166,6 +166,9 @@ func Env(cfg *config.Config, a tool.Adapter, name string, base []string) (env []
 	}
 	m[SessionVar] = string(a.ID()) + ":" + name
 	m[config.GenerationVar(a.ID())] = p.Generation
+	// An outer session's run directory would send this one's moves to it; a
+	// supervised session adds its own.
+	delete(m, RunVar)
 	return envList(m), dropped
 }
 
@@ -489,7 +492,7 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 	}
 	if ps.Usage != nil {
 		for _, w := range ps.Usage.Windows {
-			if windowLimited(cfg, a.ID(), name, w) && (w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
+			if accountLimited(cfg, a.ID(), name, w) && (w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
 				r := windowLimitText(w)
 				if w.ResetsAt.IsZero() {
 					open = true
@@ -548,6 +551,13 @@ func windowLimited(cfg *config.Config, id tool.ID, name string, w tool.Window) b
 	return w.Limited || !w.PercentUnknown && w.Percent >= cfg.ThresholdFor(id, name, w.Label)
 }
 
+// accountLimited is windowLimited for a window of the whole account. A
+// model's own window never keeps the account out of routing; CooldownActive
+// still matches a saved mark against its exact window, whatever its scope.
+func accountLimited(cfg *config.Config, id tool.ID, name string, w tool.Window) bool {
+	return !w.ModelScoped() && windowLimited(cfg, id, name, w)
+}
+
 func windowLimitText(w tool.Window) string {
 	if w.PercentUnknown {
 		return w.Label + " limit"
@@ -561,10 +571,10 @@ func sameAccount(cfg *config.Config, id tool.ID, name string, ps *config.Profile
 	}
 	if ps.Usage != nil {
 		for _, w := range ps.Usage.Windows {
-			if windowLimited(cfg, id, name, w) && w.ResetsAt.IsZero() {
+			if accountLimited(cfg, id, name, w) && w.ResetsAt.IsZero() {
 				return windowLimitText(w), time.Time{}
 			}
-			if windowLimited(cfg, id, name, w) && w.ResetsAt.After(now) && w.ResetsAt.After(until) {
+			if accountLimited(cfg, id, name, w) && w.ResetsAt.After(now) && w.ResetsAt.After(until) {
 				reason, until = windowLimitText(w)+" for "+Duration(w.ResetsAt.Sub(now)), w.ResetsAt
 			}
 		}
@@ -672,7 +682,7 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 			}
 			if ps.Usage != nil {
 				for _, w := range ps.Usage.Windows {
-					if (l.Window == "" || w.Label == l.Window) && windowLimited(cfg, id, name, w) && w.ResetsAt.After(now) && (until.IsZero() || w.ResetsAt.Before(until)) {
+					if (l.Window == "" || w.Label == l.Window) && accountLimited(cfg, id, name, w) && w.ResetsAt.After(now) && (until.IsZero() || w.ResetsAt.Before(until)) {
 						until = w.ResetsAt
 					}
 				}
@@ -733,7 +743,7 @@ func LimitWindow(cfg *config.Config, id tool.ID, name, detail string, windows []
 	now := config.Now()
 	found := ""
 	for _, w := range windows {
-		if !windowLimited(cfg, id, name, w) || (!w.ResetsAt.IsZero() && !w.ResetsAt.After(now)) {
+		if !accountLimited(cfg, id, name, w) || (!w.ResetsAt.IsZero() && !w.ResetsAt.After(now)) {
 			continue
 		}
 		if !w.Short() {
@@ -1026,7 +1036,7 @@ func record(cfg *config.Config, a tool.Adapter, name string, p tool.Probe) tool.
 	case tool.ProbeLimit:
 		resets := tool.ResetTime(p.Detail, config.Now())
 		for _, w := range p.Windows {
-			if windowLimited(cfg, id, name, w) && w.ResetsAt.After(resets) {
+			if accountLimited(cfg, id, name, w) && w.ResetsAt.After(resets) {
 				resets = w.ResetsAt
 			}
 		}

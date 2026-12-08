@@ -92,3 +92,40 @@ func TestKiroEndpointFollowsTheProfileRegion(t *testing.T) {
 		}
 	}
 }
+
+func TestAgyKeepsAWindowWithoutAFraction(t *testing.T) {
+	r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Gemini","buckets":[
+		{"id":"g-5h","window":"5h","reset_time":"2026-12-03T02:38:41Z"},
+		{"id":"g-7d","window":"weekly","remaining_fraction":1.4,"reset_time":"2026-12-09T14:32:22Z"},
+		{"id":"g-1d","window":"daily","remaining_fraction":0,"reset_time":"2026-12-04T00:00:00Z"},
+		{"id":"g-off","window":"monthly","disabled":true}]}]}}}`))
+	if r.Error != "" || len(r.Rows) != 1 || len(r.Rows[0].Windows) != 3 {
+		t.Fatalf("%+v", r)
+	}
+	w := r.Rows[0].Windows
+	if !w[0].PercentUnknown || w[0].Label != "5h" || !w[0].ResetsAt.Equal(time.Date(2026, 12, 3, 2, 38, 41, 0, time.UTC)) {
+		t.Errorf("missing fraction dropped the window or its reset: %+v", w[0])
+	}
+	if w[1].PercentUnknown || w[1].Percent != 100 {
+		t.Errorf("explicit zero remaining is not full use: %+v", w[1])
+	}
+	if !w[2].PercentUnknown || w[2].ResetsAt.IsZero() {
+		t.Errorf("out-of-range fraction was trusted or its reset dropped: %+v", w[2])
+	}
+}
+
+func TestAgyWithoutBucketsIsNotAFreshReading(t *testing.T) {
+	if r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Gemini","buckets":[]}]}}}`)); r.Error != AgyNoQuota || len(r.Rows) != 0 {
+		t.Fatalf("an empty report would replace the last good numbers: %+v", r)
+	}
+	if r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Gemini","buckets":[{"id":"x","window":"5h"},{"id":"y","window":"weekly","disabled":true}]}]}}}`)); r.Error != AgyNoQuota || len(r.Rows) != 0 {
+		t.Fatalf("buckets with neither a fraction nor a reset replaced the last good numbers: %+v", r)
+	}
+	r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Gemini","buckets":[{"id":"x","window":"5h","disabled":true}]}]}}}`))
+	if r.Error != "" || len(r.Rows) != 1 || len(r.Rows[0].Windows) != 0 {
+		t.Fatalf("a group whose windows are all turned off is a valid reading: %+v", r)
+	}
+	if kind, ok := ErrorKind(AgyNoQuota); !ok || kind != KindFailed {
+		t.Fatal("missing quota message is not shown as a plain failure")
+	}
+}

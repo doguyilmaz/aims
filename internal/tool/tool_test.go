@@ -1,8 +1,12 @@
 package tool
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -173,5 +177,97 @@ func TestTailLines(t *testing.T) {
 	}
 	if got := TailLines(p, 8); len(got) != 1 || string(got[0]) != "cccc" {
 		t.Errorf("inside a line: %q", got)
+	}
+}
+
+func TestReadLinesFrom(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "rollout.jsonl")
+	add := func(s string) {
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(c Cursor, limit int) ([]string, Cursor) {
+		lines, c := ReadLinesFrom(p, c, limit)
+		var out []string
+		for _, l := range lines {
+			out = append(out, string(l))
+		}
+		return out, c
+	}
+
+	// A line written in parts is read once whole, never lost or cut.
+	add(`{"a":`)
+	got, c := read(Cursor{}, 16)
+	if len(got) != 0 || c != (Cursor{}) {
+		t.Fatalf("partial: %q %+v", got, c)
+	}
+	add("1}\n{\"b\"")
+	if got, c = read(c, 16); !slices.Equal(got, []string{`{"a":1}`}) || c.Offset != 8 {
+		t.Fatalf("whole: %q %+v", got, c)
+	}
+	add(":2}\n")
+	if got, c = read(c, 16); !slices.Equal(got, []string{`{"b":2}`}) {
+		t.Fatalf("rest: %q %+v", got, c)
+	}
+
+	// A line over the limit is passed, also while it is still being
+	// written, and what follows it is read.
+	add(strings.Repeat("x", 40))
+	if got, c = read(c, 16); len(got) != 0 || !c.Skip || c.Offset != 56 {
+		t.Fatalf("long, unfinished: %q %+v", got, c)
+	}
+	add(strings.Repeat("x", 40) + "\n" + `{"done":1}` + "\n")
+	if got, c = read(c, 16); !slices.Equal(got, []string{`{"done":1}`}) || c.Skip {
+		t.Fatalf("after the long line: %q %+v", got, c)
+	}
+	// Without a limit, every line is kept.
+	if got, _ := ReadLines(p, 0); len(got) != 4 || len(got[2]) != 80 {
+		t.Fatalf("no limit: %d lines", len(got))
+	}
+}
+
+// Skipping a huge line holds a small buffer, not the line.
+func TestReadLinesFromBounded(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "rollout.jsonl")
+	huge := bytes.Repeat([]byte("y"), 48<<20)
+	if err := os.WriteFile(p, append(append(huge, '\n'), []byte(`{"event":1}`+"\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	var c Cursor
+	var got [][]byte
+	for range 20 {
+		var lines [][]byte
+		lines, c = ReadLinesFrom(p, c, 64<<10)
+		got = append(got, lines...)
+	}
+	runtime.ReadMemStats(&after)
+	if len(got) != 1 || string(got[0]) != `{"event":1}` {
+		t.Fatalf("lines: %d", len(got))
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 4<<20 {
+		t.Fatalf("allocated %d MiB to skip a 48 MiB line", alloc>>20)
+	}
+	// Many lines come back over several reads, none lost.
+	lines := strings.Repeat(strings.Repeat("z", 1023)+"\n", 10<<10)
+	if err := os.WriteFile(p, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, n, calls := Cursor{}, 0, 0
+	for ; calls < 10 && c.Offset < int64(len(lines)); calls++ {
+		var batch [][]byte
+		batch, c = ReadLinesFrom(p, c, 4<<20)
+		n += len(batch)
+	}
+	if n != 10<<10 || calls < 2 {
+		t.Fatalf("%d lines in %d reads", n, calls)
 	}
 }

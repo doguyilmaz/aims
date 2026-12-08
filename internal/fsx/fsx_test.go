@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/doguyilmaz/aims/internal/proc"
 )
 
 func TestHomePaths(t *testing.T) {
@@ -220,5 +222,159 @@ func TestWithLockDoesNotWriteOnTimeout(t *testing.T) {
 	err = WithLock(path, func() error { called = true; return nil })
 	if err == nil || called {
 		t.Fatalf("unlocked update: called=%v err=%v", called, err)
+	}
+}
+
+// stale ages a lock file past lockStale.
+func stale(t *testing.T, path string) {
+	t.Helper()
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A lock whose owner died before writing its pid (empty) or while writing
+// it (garbage) is recovered once stale, not waited on forever.
+func TestUnwrittenLockCanBeRecovered(t *testing.T) {
+	for _, content := range []string{"", "12 not a pid", "\x00\x00"} {
+		path := filepath.Join(t.TempDir(), "half-written")
+		testWrite(t, path+".lock", content)
+		if _, ok, _ := Lock(path, 0); ok {
+			t.Fatalf("%q: a fresh lock may still be being written", content)
+		}
+		stale(t, path+".lock")
+		unlock, ok, err := Lock(path, 0)
+		if err != nil || !ok {
+			t.Fatalf("%q: not recovered: %v", content, err)
+		}
+		unlock()
+	}
+}
+
+// The pid of a dead owner can belong to another process later: the start
+// mark the owner left tells them apart. A lock without one (an older aims)
+// stays as long as its pid lives.
+func TestReusedPidLockCanBeRecovered(t *testing.T) {
+	start, known := proc.StartTime(os.Getpid())
+	if !known {
+		t.Skip("no process start times here")
+	}
+	pid := strconv.Itoa(os.Getpid())
+	for _, c := range []struct {
+		name, mark string
+		free       bool
+	}{
+		{"reused", pid + " " + strconv.FormatUint(start+1, 10), true},
+		{"same owner", pid + " " + strconv.FormatUint(start, 10), false},
+		{"older aims", "", false},
+		{"another pid's mark", "1 " + strconv.FormatUint(start+1, 10), false},
+	} {
+		path := filepath.Join(t.TempDir(), "owned")
+		testWrite(t, path+".lock", pid)
+		if c.mark != "" {
+			testWrite(t, path+".lock"+ownerSuffix, c.mark)
+		}
+		stale(t, path+".lock")
+		unlock, ok, err := Lock(path, 0)
+		if err != nil || ok != c.free {
+			t.Fatalf("%s: acquired=%v err=%v", c.name, ok, err)
+		}
+		if ok {
+			unlock()
+		}
+	}
+}
+
+// What a lock file holds stays a bare pid, which older aims versions read.
+func TestLockKeepsPidFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	unlock, ok, err := Lock(path, 0)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path + ".lock")
+	if string(b) != strconv.Itoa(os.Getpid()) {
+		t.Fatalf("lock holds %q", b)
+	}
+	unlock()
+	for _, p := range []string{path + ".lock", path + ".lock" + ownerSuffix} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("%s left behind", p)
+		}
+	}
+}
+
+// Two contenders recovering the same dead lock: the second waits for the
+// first to finish, and never removes the lock the first then takes.
+func TestConcurrentRecoveryKeepsNewOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "contended")
+	testWrite(t, path+".lock", "")
+	stale(t, path+".lock")
+	var second bool
+	reclaiming = func() {
+		reclaiming = func() {}
+		_, second, _ = Lock(path, 100*time.Millisecond)
+	}
+	t.Cleanup(func() { reclaiming = func() {} })
+	unlock, ok, err := Lock(path, 0)
+	if err != nil || !ok || second {
+		t.Fatalf("first=%v second=%v err=%v", ok, second, err)
+	}
+	// The new owner's lock outlives a contender that saw the dead one.
+	stale(t, path+".lock")
+	if _, ok, _ := Lock(path, 0); ok {
+		t.Fatal("a live owner's lock was recovered")
+	}
+	unlock()
+}
+
+// Unlock removes only the lock file its Lock created.
+func TestUnlockLeavesAnotherOwnersLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	unlock, ok, err := Lock(path, 0)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	testWrite(t, path+".lock", "1")
+	unlock()
+	if b, err := os.ReadFile(path + ".lock"); err != nil || string(b) != "1" {
+		t.Fatalf("another owner's lock: %q %v", b, err)
+	}
+}
+
+func testWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An owner that stalled before writing its pid while another recovered the
+// lock takes nothing and leaves the new owner's lock alone.
+func TestStalledOwnerDoesNotTakeARecoveredLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an open file cannot be removed on Windows")
+	}
+	lock := filepath.Join(t.TempDir(), "x.lock")
+	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok, err := own(lock, f)
+	if ok || err != nil || unlock != nil {
+		t.Fatalf("own = %v, %v", ok, err)
+	}
+	if b, _ := os.ReadFile(lock); string(b) != "1" {
+		t.Fatalf("new owner's lock = %q", b)
 	}
 }

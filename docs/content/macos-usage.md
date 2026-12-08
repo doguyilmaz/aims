@@ -52,7 +52,7 @@ Each row's menu can **Reveal Folder**, **Copy Resume Command** (`aims claude --r
 
 ## Understand the readings
 
-<figure class="usage-detail-preview"><img src="/images/aims-usage-hover.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
+<figure class="usage-detail-preview"><img class="hx:block hx:dark:hidden" src="/images/aims-usage-hover.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"><img class="hx:hidden hx:dark:block" src="/images/aims-usage-hover-dark.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
 
 - **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
 - **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset or reminder that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
