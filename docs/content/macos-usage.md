@@ -26,7 +26,6 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 
 | You want to… | Where |
 | --- | --- |
-| Compact or Gauges | Settings → General |
 | Provider order | Settings → Providers |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
 | Screen, edge, size and position | Settings → Edge Dock |

@@ -103,11 +103,6 @@ struct UsageSettings: View {
     private var generalSettings: some View {
         Form {
             Section("Appearance") {
-                Picker("Usage appearance", selection: $model.displayStyle) {
-                    ForEach(UsageDisplayStyle.allCases) { style in
-                        Label(style.title, systemImage: style.symbol).tag(style)
-                    }
-                }
                 Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent)
                 Toggle("Use slim scrollbars", isOn: $model.slimScrollbars)
                     .help(

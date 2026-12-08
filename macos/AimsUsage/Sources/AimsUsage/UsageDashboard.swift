@@ -17,9 +17,9 @@ struct UsageDashboard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.frame(height: model.displayStyle.headerHeight)
+            header.frame(height: UsageOverviewLayout.headerHeight)
             ScrollView {
-                content.padding(model.displayStyle == .gauges ? 12 : 16)
+                content.padding(16)
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: ContentHeightKey.self, value: geometry.size.height)
@@ -30,16 +30,15 @@ struct UsageDashboard: View {
             .scrollDisabled(contentHeight <= maximumBodyHeight + 1)
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .id(model.displayStyle.rawValue)
-            footer.frame(height: model.displayStyle.footerHeight)
+            footer.frame(height: UsageOverviewLayout.footerHeight)
         }
         .onPreferenceChange(ContentHeightKey.self) { value in
             guard value > 0 else { return }
             if abs(contentHeight - value) > 0.5 { contentHeight = value }
-            heightDidChange(min(value, maximumBodyHeight) + model.displayStyle.chromeHeight)
+            heightDidChange(min(value, maximumBodyHeight) + UsageOverviewLayout.chromeHeight)
         }
         .onChange(of: maximumBodyHeight) {
-            heightDidChange(min(contentHeight, maximumBodyHeight) + model.displayStyle.chromeHeight)
+            heightDidChange(min(contentHeight, maximumBodyHeight) + UsageOverviewLayout.chromeHeight)
         }
         .frame(width: width)
         .background(UsageScrollStyle())
@@ -56,17 +55,13 @@ struct UsageDashboard: View {
             if model.snapshot != nil && model.displayProviders.isEmpty {
                 NoVisibleProvidersView(model: model)
             } else if model.snapshot != nil {
-                if model.displayStyle == .compact {
-                    VStack(spacing: maximumBodyHeight < 850 ? 6 : 12) {
-                        ForEach(model.displayProviders) { provider in
-                            CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
-                            if provider.id != model.displayProviders.last?.id {
-                                Divider().opacity(0.4)
-                            }
+                VStack(spacing: maximumBodyHeight < 850 ? 6 : 12) {
+                    ForEach(model.displayProviders) { provider in
+                        CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
+                        if provider.id != model.displayProviders.last?.id {
+                            Divider().opacity(0.4)
                         }
                     }
-                } else {
-                    GaugeProviderList(providers: model.displayProviders, refreshFailed: model.error != nil)
                 }
             } else if model.error != nil {
                 ContentUnavailableView(

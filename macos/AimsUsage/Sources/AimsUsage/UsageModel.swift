@@ -160,14 +160,6 @@ final class UsageModel {
     private var activity = UsageActivity()
     private var providerRefreshError: String?
     private let commandRunner: (@MainActor ([String]) async throws -> Data)?
-    var displayStyle =
-        UsageDisplayStyle(rawValue: UserDefaults.standard.string(forKey: "displayStyle") ?? "") ?? .compact
-    {
-        didSet {
-            UserDefaults.standard.set(displayStyle.rawValue, forKey: "displayStyle")
-            presentationDidChange?()
-        }
-    }
 
     init(
         configHomeOverride: String? = nil, pathDefaults: UserDefaults = .standard,
