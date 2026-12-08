@@ -30,7 +30,7 @@ private func minutes(_ value: Double) -> Date { start.addingTimeInterval(value *
             }
             #expect(intervals.first == .seconds(60 * cadence.rawValue))
             #expect(intervals == intervals.sorted())
-            #expect(intervals.last == .seconds(3_600))
+            #expect(intervals.last == .seconds(min(60 * cadence.rawValue * 8, 3_600)))
         }
     }
 }
@@ -47,7 +47,7 @@ private func minutes(_ value: Double) -> Date { start.addingTimeInterval(value *
     below.observe(try snapshot(60), at: start)
     let rising = try snapshot(79)
     below.observe(rising, at: minutes(1))
-    #expect(RefreshPolicy.interval(snapshot: rising, activity: below, now: minutes(2)) == RefreshPolicy.standard)
+    #expect(RefreshPolicy.interval(snapshot: rising, activity: below, now: minutes(2)) == RefreshPolicy.inUse)
 }
 
 @Test func nearLimitWithoutUseOrAfterTheResetIsNotHot() throws {
@@ -61,7 +61,7 @@ private func minutes(_ value: Double) -> Date { start.addingTimeInterval(value *
     used.observe(try snapshot(80, resetsIn: 60), at: start)
     let reset = try snapshot(96, resetsIn: 60)
     used.observe(reset, at: minutes(0.5))
-    #expect(RefreshPolicy.interval(snapshot: reset, activity: used, now: minutes(2)) == RefreshPolicy.standard)
+    #expect(RefreshPolicy.interval(snapshot: reset, activity: used, now: minutes(2)) == RefreshPolicy.inUse)
 }
 
 @Test func goesIdleOnlyAfterHalfAnHourWithoutUse() throws {
@@ -92,12 +92,12 @@ private func minutes(_ value: Double) -> Date { start.addingTimeInterval(value *
         RefreshPolicy.interval(snapshot: reading, activity: activity, now: minutes(1), failures: $0)
     }
     #expect(
-        intervals == [.seconds(300), .seconds(600), .seconds(1_200), .seconds(1_200), .seconds(1_200), .seconds(1_200)])
+        intervals == [.seconds(300), .seconds(600), .seconds(600), .seconds(600), .seconds(600), .seconds(600)])
 
     var hot = UsageActivity()
     hot.observe(try snapshot(81), at: start)
     let near = try snapshot(90)
     hot.observe(near, at: minutes(1))
-    #expect(RefreshPolicy.interval(snapshot: near, activity: hot, now: minutes(2), failures: 1) == .seconds(300))
-    #expect(RefreshPolicy.interval(snapshot: near, activity: hot, now: minutes(2), failures: 3) == RefreshPolicy.idle)
+    #expect(RefreshPolicy.interval(snapshot: near, activity: hot, now: minutes(2), failures: 1) == .seconds(120))
+    #expect(RefreshPolicy.interval(snapshot: near, activity: hot, now: minutes(2), failures: 4) == RefreshPolicy.idle)
 }

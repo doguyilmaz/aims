@@ -18,7 +18,7 @@ import UsageCore
     #expect(model.providerRefreshInterval == .seconds(900))
     let reopened = UsageModel(configHomeOverride: "one", pathDefaults: defaults)
     #expect(reopened.automaticRefresh && reopened.refreshCadence == .fifteenMinutes)
-    defaults.set(1, forKey: "providerRefreshMinutes")
+    defaults.set(7, forKey: "providerRefreshMinutes")
     #expect(UsageModel(pathDefaults: defaults).refreshCadence == .adaptive)
 }
 
