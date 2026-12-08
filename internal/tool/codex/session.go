@@ -227,18 +227,7 @@ func workDir(w tool.Watch) string {
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
-	for i, a := range w.Args {
-		if a == "--" {
-			break
-		}
-		if (a == "-C" || a == "--cd") && i+1 < len(w.Args) {
-			if filepath.IsAbs(w.Args[i+1]) {
-				return filepath.Clean(w.Args[i+1])
-			}
-			return filepath.Join(dir, w.Args[i+1])
-		}
-	}
-	return dir
+	return filepath.Clean(sessionDir(dir, w.Args))
 }
 
 // follower reads the rollout of a supervised conversation.

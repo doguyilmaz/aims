@@ -362,3 +362,29 @@ func TestResumeArgsTrustHooks(t *testing.T) {
 		t.Errorf("a codex without the flag: %q", got)
 	}
 }
+
+// Where the open rollouts cannot be read (Windows), every spelling of the
+// folder option names the folder whose conversation the run follows, never
+// one in the folder above.
+func TestFollowFolderOption(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	meta := func(id, cwd string) string {
+		return `{"type":"session_meta","payload":{"id":"` + id + `","cwd":` + strconv.Quote(cwd) + `,"originator":"codex-tui","thread_source":"user","timestamp":"` + now.UTC().Format(time.RFC3339Nano) + `"}}` + "\n"
+	}
+	limit := `{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"limit","codex_error_info":"usage_limit_exceeded"}}}` + "\n"
+	for _, args := range [][]string{{"-C", "repo"}, {"--cd", "repo"}, {"--cd=repo"}, {"-Crepo"}, {"--cd=" + repo}} {
+		home := t.TempDir()
+		day := filepath.Join(home, "sessions", now.Format("2006/01/02"))
+		testutil.Write(t, filepath.Join(day, "rollout-a-parent.jsonl"), meta("parent", base)+limit)
+		testutil.Write(t, filepath.Join(day, "rollout-b-mine.jsonl"), meta("mine", repo)+limit)
+		_, poll, _ := New().Watch(tool.Watch{Args: args, Home: tool.Home{Dir: home}, Dir: base, Since: now})
+		if evs := poll(); len(evs) != 1 || evs[0].Session != "mine" {
+			t.Errorf("%q: %+v", args, evs)
+		}
+	}
+}
