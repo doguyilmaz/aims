@@ -75,7 +75,7 @@ func newUpgradeCmd(version string) *cobra.Command {
 			for i, s := range steps {
 				ui.Info("%s", strings.Join(s, " "))
 				c := exec.CommandContext(cmd.Context(), s[0], s[1:]...)
-				c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+				c.Env, c.Stdin, c.Stdout, c.Stderr = upgradeEnv(), os.Stdin, os.Stdout, os.Stderr
 				if err := c.Run(); err != nil {
 					// The first step refreshes every tap or bucket; one broken
 					// source must not block the upgrade.
@@ -106,7 +106,7 @@ func goBin() string {
 }
 
 // updateNotice checks for a new release while a command runs and mentions it
-// afterwards, at most once a day, on terminals only.
+// afterwards, asking at most once an hour, on terminals only.
 type updateNotice struct{ done chan string }
 
 func startUpdateCheck(ctx context.Context, version string, args []string) *updateNotice {
@@ -115,7 +115,7 @@ func startUpdateCheck(ctx context.Context, version string, args []string) *updat
 	}
 	if len(args) > 0 {
 		switch args[0] {
-		case "app", "doctor", "bridge", "exec", "history", "mcp", "statusline", "shell-init", "env", "completion", "__complete", "__completeNoDesc", "upgrade", "update", "claude", "codex", "run":
+		case "app", "doctor", "bridge", "exec", "history", "mcp", "statusline", "shell-init", "env", "completion", "__complete", "__completeNoDesc", "upgrade", "update", "claude", "codex", "run", cliUpdateCmd:
 			return nil
 		}
 	}
@@ -161,7 +161,7 @@ const appUpdateCmd = "__app-update"
 // must leave the machine as it is, serve another program, or install
 // themselves.
 var noAppUpdate = []string{
-	appUpdateCmd, "statusline", "hook", "mcp", "bridge", "exec", "env", "shell-init",
+	appUpdateCmd, cliUpdateCmd, "statusline", "hook", "mcp", "bridge", "exec", "env", "shell-init",
 	"completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd, "help",
 	"upgrade", "app install", "app update", "doctor", "wipe",
 }

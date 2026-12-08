@@ -94,6 +94,6 @@ On macOS, `aims app` and the dashboard’s **m** key offer install/open controls
 
 For a direct app install, **More → Terminal command…** or **Settings → General** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
 
-Sparkle updates the app, Dock and bundled CLI together; development builds have no update feed. Standalone aims and provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
+Sparkle checks every hour and installs a new release without asking, which reopens the app; it updates the app, Dock and bundled CLI together. Development builds have no update feed. When the app starts and the `aims` on your PATH is an older release installed by Homebrew, npm or the install script, it upgrades that copy in the background with its own installer, logged to `cli-update.log` in the aims cache folder. Homebrew is asked for the aims cask only, without cleanup or autoremove. Provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
 
 [Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
