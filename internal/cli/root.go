@@ -182,7 +182,7 @@ aims               # status and next steps`,
 	// Embedded clients and usage displays must not install background services.
 	// Other entries run for a tool or set the keepalive up themselves.
 	noHeal := []string{"app", "usage", "sessions", "doctor", "bridge", "exec", "history", "statusline", "hook", "mcp", "keepalive", "clean", "wipe", "setup", "init", appUpdateCmd, cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
-	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		top := cmd
 		for top.HasParent() && top.Parent() != root {
 			top = top.Parent()
@@ -194,7 +194,7 @@ aims               # status and next steps`,
 				ui.Warn("The login keepalive is gone and could not be set up again (%v): aims keepalive on", err)
 			}
 		}
-		if !slices.Contains(needAccounts, cmd.Name()) || cmd.Parent() != root {
+		if !slices.Contains(needAccounts, cmd.Name()) || cmd.Parent() != root || isMeterTarget(args) {
 			return nil
 		}
 		_, err := offerInit(cmd.Context())
@@ -295,6 +295,9 @@ func completeToolProfile(_ *cobra.Command, args []string, _ string) ([]string, c
 	case 0:
 		return tools.Names(), cobra.ShellCompDirectiveNoFileComp
 	case 1:
+		if names := meterProfileNames(args[0]); names != nil {
+			return names, cobra.ShellCompDirectiveNoFileComp
+		}
 		return profileNames(args[0]), cobra.ShellCompDirectiveNoFileComp
 	}
 	return nil, cobra.ShellCompDirectiveNoFileComp

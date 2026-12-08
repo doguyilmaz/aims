@@ -76,6 +76,23 @@ func RemoveCustom(id string) error {
 	})
 }
 
+// RenameRow points the reminders of provider's row from at row to instead,
+// when an account's row is renamed.
+func RenameRow(provider, from, to string) error {
+	f, err := readCustom()
+	if err != nil || !slices.ContainsFunc(f.Resets, func(r CustomReset) bool { return r.Provider == provider && r.Row == from }) {
+		return err
+	}
+	return updateCustom(func(f *customFile) error {
+		for i := range f.Resets {
+			if f.Resets[i].Provider == provider && f.Resets[i].Row == from {
+				f.Resets[i].Row = to
+			}
+		}
+		return nil
+	})
+}
+
 func updateCustom(change func(*customFile) error) error {
 	if err := os.MkdirAll(config.Home(), 0o700); err != nil {
 		return err

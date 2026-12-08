@@ -3,6 +3,9 @@ package usage
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
@@ -48,6 +51,8 @@ type Row struct {
 	Error       string             `json:"error,omitempty"`
 	ErrorKind   string             `json:"errorKind,omitempty"`
 	AttemptedAt time.Time          `json:"attemptedAt,omitzero"`
+	// Profile names the account of a Grok profile row.
+	Profile string `json:"profile,omitempty"`
 }
 
 // Load reads aims caches only: no provider, keychain, account inspection,
@@ -94,49 +99,112 @@ func Load(filter string) (Snapshot, error) {
 		}
 		s.Providers = append(s.Providers, p)
 	}
-	meters := map[string]meter.Status{}
+	meters := map[string][]meter.Status{}
 	for _, m := range meter.Cached() {
-		meters[m.ID] = m
+		meters[m.ID] = append(meters[m.ID], m)
 	}
 	for _, spec := range []struct{ id, name string }{{"kiro", "Kiro"}, {"grok", "Grok"}, {"agy", "Antigravity"}, {"opencode", "OpenCode"}} {
-		m := meters[spec.id]
-		p := Provider{ID: spec.id, Name: spec.name, Installed: m.Installed, Rows: []Row{}, Error: m.Error, AttemptedAt: m.AttemptedAt}
-		if p.Error != "" {
-			kind, ok := meter.ErrorKind(p.Error)
-			if !ok {
-				kind, p.Error = meter.KindFailed, "Usage refresh failed; the previous reading is retained. Check the provider CLI."
-			}
-			p.ErrorKind = kind
-		}
-		for i, r := range m.Rows {
-			p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
-		}
-		s.Providers = append(s.Providers, p)
+		s.Providers = append(s.Providers, meterProvider(spec.id, spec.name, meters[spec.id]))
 	}
 	if filter != "" {
+		provider, profile := meter.ParseTarget(filter)
 		filtered := []CustomReset{}
 		for _, r := range s.CustomResets {
-			if r.Provider == filter {
+			if r.Provider == provider && (profile == "" || r.Row == profile || strings.HasPrefix(r.Row, profile+"/")) {
 				filtered = append(filtered, r)
 			}
 		}
 		s.CustomResets = filtered
 		for _, p := range s.Providers {
-			if p.ID == filter {
-				s.Providers = []Provider{p}
-				return s, nil
+			if p.ID != provider {
+				continue
 			}
+			if profile != "" {
+				if _, ok := meter.ProfiledMeter(provider); !ok {
+					break
+				}
+				p.Rows = slices.DeleteFunc(p.Rows, func(r Row) bool { return r.Profile != profile })
+				if len(p.Rows) == 0 {
+					return Snapshot{}, fmt.Errorf("no %s profile %q (see: aims status %s --meters)", provider, profile, provider)
+				}
+			}
+			s.Providers = []Provider{p}
+			return s, nil
 		}
-		return Snapshot{}, fmt.Errorf("unknown usage provider %q (claude, codex, kiro, grok, agy, opencode)", filter)
+		return Snapshot{}, fmt.Errorf("unknown usage provider %q (claude, codex, kiro, grok, grok@<profile>, agy, opencode)", filter)
 	}
 	return s, nil
+}
+
+// meterProvider is one meter's provider: its readings without profiles as
+// before; with profiles, one row per profile reading, each with its own error,
+// plus the tool's own login while no profile adopted it.
+func meterProvider(id, name string, ms []meter.Status) Provider {
+	p := Provider{ID: id, Name: name, Rows: []Row{}}
+	for _, m := range ms {
+		p.Installed = p.Installed || m.Installed
+	}
+	profiled := slices.ContainsFunc(ms, func(m meter.Status) bool { return m.Profile != "" })
+	for _, m := range ms {
+		errMsg, kind := userError(m.Error)
+		if !profiled {
+			p.Error, p.ErrorKind, p.AttemptedAt = errMsg, kind, m.AttemptedAt
+			for i, r := range m.Rows {
+				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
+			}
+			continue
+		}
+		if m.Profile == "" {
+			// The tool's own login, which no profile adopted: its rows as
+			// before, and nothing when it has none to show.
+			for i, r := range m.Rows {
+				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage", Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt})
+			}
+			continue
+		}
+		row := Row{ID: m.Profile, Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile}
+		if len(m.Rows) == 0 {
+			p.Rows = append(p.Rows, row)
+			continue
+		}
+		for i, r := range m.Rows {
+			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = meter.ProfileRowID(m.Profile, r, i), r.Detail, r.Windows, m.At, "native-usage"
+			if i > 0 {
+				row.Name = m.Profile + " · " + r.Name
+			}
+			if row.Windows == nil {
+				row.Windows = []tool.Window{}
+			}
+			p.Rows = append(p.Rows, row)
+		}
+	}
+	return p
+}
+
+// userError is a meter error fit for a usage display, with its kind.
+func userError(msg string) (string, string) {
+	if msg == "" {
+		return "", ""
+	}
+	kind, ok := meter.ErrorKind(msg)
+	if !ok {
+		return "Usage refresh failed; the previous reading is retained. Check the provider CLI.", meter.KindFailed
+	}
+	return msg, kind
 }
 
 // AddHistory adds the usage history of the snapshot's provider, every one for
 // "". History of a replaced registration or account is never included. An
 // unreadable history file reads as empty; aims doctor --check reports it.
 func (s *Snapshot) AddHistory(filter string) {
-	s.History, _ = usagehist.Snapshot(filter)
+	provider, profile := meter.ParseTarget(filter)
+	s.History, _ = usagehist.Snapshot(provider)
+	if profile != "" {
+		row := provider + "/" + profile
+		maps.DeleteFunc(s.History, func(k string, _ map[string][]usagehist.Point) bool {
+			return k != row && !strings.HasPrefix(k, row+"/")
+		})
+	}
 }
 
 // profileErrorKind classifies a Claude Code or Codex account's usage error.

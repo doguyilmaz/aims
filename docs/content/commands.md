@@ -58,6 +58,9 @@ What is going on, in a few lines. Alias: `aims ls`.
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
 | `--verify` | Ask Claude and Codex which account each login belongs to and whether that is the email aims shows. Free; changes nothing. |
 | `--json` | Everything, as JSON: emails, every usage window, marks and who set them, and `held` for an account on hold |
+| `--meters` | Also list the [Grok accounts](#grok-accounts). With `--json`, each entry gets `kind` (`tool` or `meter`); a meter entry has `capabilities` and no `strategy`. Plain `--json` stays as it was. |
+
+`aims status grok` lists the Grok accounts alone.
 
 ### `aims sessions`
 
@@ -75,7 +78,7 @@ Inside Codex, type `!aims history` to list recent saved conversations in the cur
 
 See usage windows and reported reset times for Claude, Codex, Antigravity, Kiro, Grok and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other.
 
-aims queries `grok usage --json`, OpenCode's server, Antigravity's `agy usage` (1.5.22 or newer) and the service behind Kiro's `/usage` using Kiro's existing login. Filter by `claude`, `codex`, `kiro`, `grok`, `agy` or `opencode`.
+aims queries `grok usage --json`, OpenCode's server, Antigravity's `agy usage` (1.5.22 or newer) and the service behind Kiro's `/usage` using Kiro's existing login. Filter by `claude`, `codex`, `kiro`, `grok`, `grok@<profile>`, `agy` or `opencode`. With [Grok accounts](#grok-accounts), Grok has one row per account, with that account's own `error`, and the row's `profile` names it; without them the output is unchanged.
 
 Scheduled resets, banked reset inventory and user reminders are separate. Banked reset counts come from Codex's account API when available; detail lists can be absent or capped. aims never redeems or buys a reset. A reset time in the past means the reading needs refreshing, not that usage is now zero. Failed refreshes retain the previous numbers **and their original observation time**.
 
@@ -218,6 +221,17 @@ Forgets a profile. Alias: `aims remove`. Without a profile, aims asks which acco
 | `--purge` | Also log it out and delete its folder. Anything shared that was written there moves to the hub first; shared history and settings are never deleted. aims only deletes folders it created. |
 | `--force` | Purge even if some shared entries could not be moved; does not bypass a failed logout |
 | `-y`, `--yes` | Do not ask |
+
+### Grok accounts
+
+`aims add`, `login`, `logout`, `rm`, `use` and `hold` also take `grok <profile>`. Each Grok profile is its own `GROK_HOME` in `~/.aims/profiles/grok/<profile>`, kept in `~/.aims/meter-profiles.json`; nothing is shared between them. aims reads each account's usage with `grok usage --json` in that home, without `XAI_API_KEY`, `GROK_CODE_XAI_API_KEY`, `GROK_AUTH` or `GROK_AUTH_PATH`, so a logged-out profile never falls back to a key. aims does not start Grok sessions on a profile yet.
+
+- `aims add grok personal --existing` adopts the login in `~/.grok` (or `$GROK_HOME`). Its usage row, history and reminders move from `credits` to `personal`. Until a profile adopts it, aims keeps showing that login as before.
+- `aims login grok work [-- --device-auth]` runs `grok login` in the profile's home, creating the profile first. aims then names the account from the e-mail in the home's `auth.json` and warns when another profile is logged in to the same account (`sameAs` in `aims status grok --json`).
+- `aims logout grok work` runs `grok logout` there; `aims rm grok work --purge --yes` logs out and deletes the folder. An adopted login is only ever forgotten.
+- `aims use grok work` makes it the active Grok account; `aims hold grok work [--off]` takes it out of automatic choices.
+
+Kiro, Antigravity and OpenCode keep one login, and aims says so.
 
 Purge records its intent before logging out or deleting files. The native tool must complete logout even if the folder is already missing, because a keychain/keyring login can outlive it. A completed logout is checkpointed; an interrupted purge can then resume without running logout again. Pending profiles cannot start new work or renew their login. Run `aims doctor --check` to see the explicit retry command, then repeat `aims rm <tool> <profile> --purge`. Doctor repair keeps these files and never completes a destructive purge automatically. Removing without `--purge` forgets the label and keeps remaining files; it cannot restore a login already revoked by an earlier purge attempt.
 

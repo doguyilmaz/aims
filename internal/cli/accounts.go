@@ -42,6 +42,16 @@ aims login codex work -- --device-auth`,
 			if d := cmd.ArgsLenAtDash(); d >= 0 {
 				pos, extra = args[:d], args[d:]
 			}
+			if m, ok, err := meterArg(pos); ok {
+				if err != nil {
+					return err
+				}
+				name, err := meterName(pos, "aims login "+m.ID()+" work")
+				if err != nil {
+					return err
+				}
+				return meterLogin(ctx, m, name, extra)
+			}
 			only, name, err := parseTarget(pos)
 			if err != nil {
 				return err
@@ -203,6 +213,12 @@ aims logout claude work`,
 		Args:              cobra.MaximumNArgs(2),
 		ValidArgsFunction: completeToolProfile,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if m, ok, err := meterArg(args); ok {
+				if err != nil {
+					return err
+				}
+				return meterLogoutCmd(cmd.Context(), m, args)
+			}
 			t, r, err := resolve(cmd.Context(), args, "Log which account out?", "aims logout claude work", func(x account) bool {
 				return x.t.Installed && (x.p.LoggedIn == nil || *x.p.LoggedIn)
 			})
@@ -252,6 +268,12 @@ aims add codex work --share settings     # keep conversations separate`,
 		Args:              cobra.MaximumNArgs(2),
 		ValidArgsFunction: completeTools,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if m, ok, err := meterArg(args); ok {
+				if err != nil {
+					return err
+				}
+				return meterAdd(cmd.Context(), cmd, m, args, existing, doLogin)
+			}
 			only, name, err := parseTarget(args)
 			if err != nil {
 				return err
@@ -791,6 +813,12 @@ aims hold claude work --off`,
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completeToolProfile,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if m, ok, err := meterArg(args); ok {
+				if err != nil {
+					return err
+				}
+				return meterHold(m, args[1], off)
+			}
 			a, err := parseTool(args[0])
 			if err != nil {
 				return err
@@ -875,6 +903,12 @@ aims rm codex client-a --purge`,
 		Args:              cobra.MaximumNArgs(2),
 		ValidArgsFunction: completeToolProfile,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if m, ok, err := meterArg(args); ok {
+				if err != nil {
+					return err
+				}
+				return meterRemove(cmd.Context(), m, args, purge, yes)
+			}
 			t, r, err := resolve(cmd.Context(), args, "Remove which account?", "aims rm claude work", nil)
 			if errors.Is(err, errNoAccount) {
 				return errors.New("no account to remove")

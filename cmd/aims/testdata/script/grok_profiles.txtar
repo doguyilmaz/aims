@@ -1,0 +1,166 @@
+[windows] skip 'the fake grok is a shell script'
+
+# A stand-in grok keeps its login in $GROK_HOME/auth.json (default ~/.grok)
+# and logs every call with the environment aims gave it.
+chmod 755 fake-grok
+env AIMS_GROK_BIN=$WORK/fake-grok
+env XAI_API_KEY=parent-key
+env GROK_AUTH=parent-token
+mkdir home/.grok
+cp native-auth.json home/.grok/auth.json
+
+# Without profiles, usage is the native reading, as before.
+exec aims usage grok --json --refresh
+stdout '"id":"credits"'
+! stdout '"profile"'
+exec aims usage reset add grok credits --at 2099-01-01T00:00:00Z --label 'native reminder'
+exec aims status --json
+! stdout grok
+
+# Meters that keep one login say so.
+! exec aims add kiro x
+stderr 'Kiro keeps one login; aims reads it as it is'
+! exec aims login agy x
+stderr 'Antigravity keeps one login'
+
+# A new profile gets an empty home; the native login stays visible.
+exec aims add grok work
+stderr 'added Grok profile work'
+stderr 'aims add grok <name> --existing'
+exists home/.aims/profiles/grok/work
+! exists home/.aims/profiles/grok/work/auth.json
+! exec aims add grok WORK
+stderr 'already has a profile "work"'
+! exec aims add grok other --share none
+stderr 'Grok profiles share nothing'
+exec aims usage grok --json
+stdout '"id":"credits"'
+stdout '"id":"work","name":"work"'
+stdout '"profile":"work"'
+
+# Adopting the native login moves its row, history and reminder to the profile.
+exec aims add grok personal --existing
+stderr 'using the login in ~/.grok'
+stderr 'personal is logged in as me@example.com'
+! exec aims add grok again --existing
+stderr 'already uses Grok''s own login'
+exec aims usage grok --json --history
+! stdout '"credits"'
+stdout '"id":"personal","name":"personal","plan":"SuperGrok"'
+stdout '"grok/personal":\{"plan"'
+stdout '"provider":"grok","row":"personal"'
+grep '"active": "work"' home/.aims/meter-profiles.json
+grep '"GROK_HOME": ""' home/.aims/meter-profiles.json
+
+# Logging work in runs grok login in the profile's home, without the parent's keys.
+env FAKE_GROK_EMAIL=me@example.com
+env FAKE_GROK_USER=user-1
+exec aims login grok work -- --device-auth
+stderr 'grok/work is logged in as me@example.com'
+stderr 'already used by personal'
+grep 'login --device-auth home='$WORK'/home/.aims/profiles/grok/work key= auth= noupdate=1' calls
+grep 'usage --json home='$WORK'/home/.aims/profiles/grok/work key= auth= noupdate=1' calls
+exec aims status grok --json
+stdout '"kind": "meter"'
+stdout '"sameAs": "work"'
+stdout '"email": "me@example.com"'
+
+# Logging in again with another account clears the warning.
+env FAKE_GROK_EMAIL=work@example.com
+env FAKE_GROK_USER=user-2
+exec aims login grok work
+! stderr 'already used'
+exec aims status grok --json
+! stdout sameAs
+exec aims usage grok@work --json --refresh
+stdout '"id":"work","name":"work","plan":"SuperGrok"'
+stdout '"pct":12.5'
+! stdout '"personal"'
+
+# status --json stays as it was; --meters adds the meters.
+exec aims status --json
+! stdout grok
+exec aims status --json --meters
+stdout '"tool": "grok"'
+stdout '"capabilities": \['
+stdout '"name": "work"'
+
+# use and hold change the store only.
+exec aims use grok personal
+stderr 'grok/personal is the active Grok profile'
+grep '"active": "personal"' home/.aims/meter-profiles.json
+exec aims hold grok work
+stderr 'grok/work is on hold'
+exec aims status grok --json
+stdout '"held": true'
+stdout 'on hold'
+exec aims hold grok work --off
+stderr 'back in rotation'
+
+# Logout runs grok logout with the profile's home.
+exec aims logout grok work
+stderr 'grok/work is logged out'
+grep 'logout home='$WORK'/home/.aims/profiles/grok/work' calls
+! exists home/.aims/profiles/grok/work/auth.json
+exists home/.grok/auth.json
+
+# Removing the adopted profile shows the native login as before.
+! exec aims rm grok personal --purge --yes
+stderr 'never deletes'
+exec aims rm grok personal
+exec aims usage grok --json --history
+stdout '"id":"credits"'
+stdout '"grok/credits":\{'
+stdout '"provider":"grok","row":"credits"'
+exists home/.grok/auth.json
+
+# Purging a profile needs --yes and deletes only its folder.
+! exec aims rm grok work --purge
+stderr 'add --yes'
+exec aims rm grok work --purge --yes
+stderr 'deleted ~/.aims/profiles/grok/work'
+! exists home/.aims/profiles/grok/work
+exists home/.grok/auth.json
+! exec aims usage grok@work --json
+stderr 'unknown usage provider|no grok profile'
+
+# No token reached aims' files or output.
+! grep SECRET home/.aims/meter-profiles.json
+! grep SECRET home/.aims/meters.json
+! grep SECRET home/.aims/usage-history.json
+
+# wipe deletes the profiles aims made and keeps the tool's own login.
+exec aims add grok extra
+exec aims add grok mine --existing
+exec aims wipe -y
+stderr 'extra logged out and deleted ~/.aims/profiles/grok/extra'
+stderr 'mine forgotten, its login kept'
+! exists home/.aims/profiles/grok/extra
+! exists home/.aims/meter-profiles.json
+exists home/.grok/auth.json
+
+-- native-auth.json --
+{"https://auth.x.ai::client":{"email":"me@example.com","user_id":"user-1","team_id":"team-1","key":"SECRET-KEY","refresh_token":"SECRET-REFRESH"}}
+-- fake-grok --
+#!/bin/sh
+home=${GROK_HOME:-$HOME/.grok}
+echo "$* home=$GROK_HOME key=$XAI_API_KEY auth=$GROK_AUTH noupdate=$GROK_DISABLE_AUTOUPDATER" >> "$WORK/calls"
+case "$1" in
+login)
+	mkdir -p "$home"
+	printf '{"https://auth.x.ai::client":{"email":"%s","user_id":"%s","team_id":"team-1","key":"SECRET-KEY"}}' "$FAKE_GROK_EMAIL" "$FAKE_GROK_USER" > "$home/auth.json"
+	;;
+logout)
+	rm -f "$home/auth.json"
+	;;
+usage)
+	if [ ! -f "$home/auth.json" ]; then
+		echo 'Error: Not signed in.' >&2
+		exit 1
+	fi
+	printf '%s\n' '{"status":"ok","plan":"SuperGrok","period":"weekly","usedPercent":12.5,"resetsAt":"2099-01-01T00:00:00Z"}'
+	;;
+*)
+	exit 2
+	;;
+esac

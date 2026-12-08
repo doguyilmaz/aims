@@ -40,6 +40,67 @@ type target struct {
 	m   Meter
 	key string
 	env []string
+	// profile names the target's profile, "" for the tool's own login
+	// while no profile adopted it.
+	profile string
+}
+
+// historyKey is row i's key in the usage history: "<id>/<rowID>" as aims
+// usage --json names the row.
+func (t target) historyKey(r Row, i int) string {
+	if t.profile == "" {
+		return RowKey(t.key, r, i)
+	}
+	return t.m.ID() + "/" + ProfileRowID(t.profile, r, i)
+}
+
+// targets lists the readings of every installed meter that ids name (all
+// when empty): "grok" is each of Grok's targets, "grok@work" one of them. A
+// profiled meter has one per profile, and its own login while no profile
+// adopted it.
+func targets(ids []string, installedOnly bool) []target {
+	store, storeErr := LoadStore()
+	var out []target
+	for _, m := range all {
+		if installedOnly && binOf(m.ID(), m.Bin()) == "" {
+			continue
+		}
+		wanted, named := len(ids) == 0, map[string]bool{}
+		for _, id := range ids {
+			mid, profile := ParseTarget(id)
+			if mid != m.ID() {
+				continue
+			}
+			if profile == "" {
+				wanted = true
+			} else {
+				named[profile] = true
+			}
+		}
+		if !wanted && len(named) == 0 {
+			continue
+		}
+		pm, profiled := m.(Profiled)
+		acc := store.Of(m.ID())
+		if !profiled || storeErr != nil || len(acc.Order) == 0 {
+			if wanted {
+				out = append(out, target{m: m, key: m.ID()})
+			}
+			continue
+		}
+		adopted := slices.ContainsFunc(acc.Order, func(n string) bool { return acc.Profiles[n].Existing })
+		if !adopted && wanted {
+			out = append(out, target{m: m, key: m.ID()})
+		}
+		for _, n := range acc.Order {
+			if !wanted && !named[n] {
+				continue
+			}
+			p := acc.Profiles[n]
+			out = append(out, target{m: m, key: cacheKey(m.ID(), n, p), env: envFor(pm, n, p), profile: n})
+		}
+	}
+	return out
 }
 
 // Reading is what a tool reported. Rows are model groups or workspaces.
@@ -65,11 +126,18 @@ type Status struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	Installed bool   `json:"installed"`
+	// Profile names the reading's profile; "" is the tool's own login while
+	// no profile adopted it.
+	Profile string `json:"profile,omitempty"`
 	Reading
 }
 
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
+
+// readsPerMeter caps one tool's reads at once: each Grok profile read starts
+// that home's background service.
+const readsPerMeter = 2
 
 // A refresh of every tool (the app's timer, keepalive) asks each one at most
 // this often; naming a tool asks it now. Antigravity puts accounts that read
@@ -111,8 +179,12 @@ func Load() []Status {
 func Cached() []Status {
 	cache := loadReadings()
 	var out []Status
-	for _, m := range all {
-		out = append(out, Status{ID: m.ID(), Title: m.Title(), Installed: binOf(m.ID(), m.Bin()) != "", Reading: observedReading(cache[m.ID()])})
+	for _, t := range targets(nil, false) {
+		title := t.m.Title()
+		if t.profile != "" {
+			title += " · " + t.profile
+		}
+		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, Reading: observedReading(cache[t.key])})
 	}
 	return out
 }
@@ -124,23 +196,27 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
 	bins := map[string]string{}
-	var asked []target
-	for _, m := range all {
-		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
-			continue
+	asked := targets(ids, true)
+	slots := map[string]chan struct{}{}
+	for _, t := range asked {
+		bins[t.m.ID()] = binOf(t.m.ID(), t.m.Bin())
+		if slots[t.m.ID()] == nil {
+			slots[t.m.ID()] = make(chan struct{}, readsPerMeter)
 		}
-		if bin := binOf(m.ID(), m.Bin()); bin != "" {
-			bins[m.ID()] = bin
-			asked = append(asked, target{m: m, key: m.ID()})
-		}
+	}
+	byKey := map[string]target{}
+	for _, t := range asked {
+		byKey[t.key] = t
 	}
 	mine, busy := claim(asked, len(ids) == 0)
 	for _, t := range asked {
 		if _, owned := mine[t.key]; !owned {
 			continue
 		}
-		bin := bins[t.m.ID()]
+		bin, slot := bins[t.m.ID()], slots[t.m.ID()]
 		wg.Go(func() {
+			slot <- struct{}{}
+			defer func() { <-slot }()
 			c, cancel := context.WithTimeout(ctx, readTimeout)
 			defer cancel()
 			r := t.m.Read(c, bin, t.env)
@@ -169,7 +245,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 				continue
 			}
 			for i, row := range r.Rows {
-				committed = append(committed, usagehist.Reading{Key: RowKey(id, row, i), Windows: row.Windows, At: r.At})
+				committed = append(committed, usagehist.Reading{Key: byKey[id].historyKey(row, i), Windows: row.Windows, At: r.At})
 			}
 			if r.Error != "" && len(r.Rows) == 0 {
 				r.Plan, r.Rows = old.Plan, old.Rows
