@@ -31,17 +31,17 @@ const (
 	AgyNoQuota   = "agy did not report its quota"
 )
 
-func (agy) Read(ctx context.Context, bin string) Reading {
+func (agy) Read(ctx context.Context, bin string, env []string) Reading {
 	ctx, cancel := context.WithTimeout(ctx, agyReadTimeout)
 	defer cancel()
-	v, err := run(ctx, bin, "--version")
+	v, err := run(ctx, bin, env, "--version")
 	if err != nil {
 		return Reading{Error: "agy: " + err.Error()}
 	}
 	if !agyHasUsage(string(v)) {
 		return Reading{Error: AgyTooOld}
 	}
-	out, err := run(ctx, bin, "usage", "--json")
+	out, err := run(ctx, bin, env, "usage", "--json")
 	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			stderr := strings.ToLower(string(exit.Stderr))

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
@@ -38,14 +37,15 @@ func (kiro) ID() string    { return "kiro" }
 func (kiro) Title() string { return "Kiro" }
 func (kiro) Bin() string   { return "kiro-cli" }
 
-func kiroDB() string {
+// kiroDB is kiro-cli's database under the home folder of env.
+func kiroDB(env []string) string {
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(fsx.Home(), "Library", "Application Support", "kiro-cli", "data.sqlite3")
+		return filepath.Join(homeIn(env), "Library", "Application Support", "kiro-cli", "data.sqlite3")
 	}
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+	if d := getenv(env, "XDG_DATA_HOME"); d != "" {
 		return filepath.Join(d, "kiro-cli", "data.sqlite3")
 	}
-	return filepath.Join(fsx.Home(), ".local", "share", "kiro-cli", "data.sqlite3")
+	return filepath.Join(homeIn(env), ".local", "share", "kiro-cli", "data.sqlite3")
 }
 
 // kiroLogin is what kiro-cli's database holds about its login.
@@ -92,18 +92,18 @@ func kiroCheck(l kiroLogin, now time.Time) kiroState {
 	return kiroState{Access: tok.Access, ARN: prof.ARN}
 }
 
-func (kiro) Read(ctx context.Context, bin string) Reading {
-	if _, err := os.Stat(kiroDB()); os.IsNotExist(err) {
-		if os.Getenv("KIRO_API_KEY") != "" {
+func (kiro) Read(ctx context.Context, bin string, env []string) Reading {
+	if _, err := os.Stat(kiroDB(env)); os.IsNotExist(err) {
+		if getenv(env, "KIRO_API_KEY") != "" {
 			return Reading{Error: KiroLoginMethod}
 		}
 		return Reading{Error: KiroSignedOut}
 	}
-	l, err := kiroLoad(ctx)
+	l, err := kiroLoad(ctx, env)
 	if err != nil {
 		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
 	}
-	if l.Token == "" && os.Getenv("KIRO_API_KEY") != "" {
+	if l.Token == "" && getenv(env, "KIRO_API_KEY") != "" {
 		l.Other = true
 	}
 	s := kiroCheck(l, time.Now())
@@ -112,8 +112,8 @@ func (kiro) Read(ctx context.Context, bin string) Reading {
 		// kiro-cli the chance to renew the access token itself. Only the
 		// saved login read again afterwards decides; whoami may answer no
 		// account for a renewal that merely failed.
-		if kiroWhoami(ctx, bin) != kiroAccountUnknown {
-			if l, err := kiroLoad(ctx); err == nil {
+		if kiroWhoami(ctx, bin, env) != kiroAccountUnknown {
+			if l, err := kiroLoad(ctx, env); err == nil {
 				if again := kiroCheck(l, time.Now()); again.Error == "" || again.Error == KiroSignedOut || again.Error == KiroLoginEnded {
 					s = again
 				}
@@ -133,9 +133,13 @@ func (kiro) Read(ctx context.Context, bin string) Reading {
 	return parseKiro(raw)
 }
 
-func kiroLoad(ctx context.Context) (kiroLogin, error) {
+func kiroLoad(ctx context.Context, env []string) (kiroLogin, error) {
+	db, sqlEnv := kiroDB(env), env
+	if sqlEnv == nil {
+		sqlEnv = os.Environ()
+	}
 	q := func(sql string) (string, error) {
-		out, code, err := proc.OutputContext(ctx, "sqlite3", []string{"-readonly", kiroDB(), sql}, os.Environ(), 5*time.Second)
+		out, code, err := proc.OutputContext(ctx, "sqlite3", []string{"-readonly", db, sql}, sqlEnv, 5*time.Second)
 		if err == nil && code != 0 {
 			err = fmt.Errorf("sqlite3 exited %d", code)
 		}
@@ -167,7 +171,7 @@ const kiroWhoamiTimeout = 15 * time.Second
 
 // kiroWhoami asks kiro-cli whether it is signed in. The answer holds the
 // account's email, so only its shape is read and nothing of it is kept.
-func kiroWhoami(ctx context.Context, bin string) kiroAccount {
+func kiroWhoami(ctx context.Context, bin string, env []string) kiroAccount {
 	if bin == "" {
 		return kiroAccountUnknown
 	}
@@ -177,7 +181,7 @@ func kiroWhoami(ctx context.Context, bin string) kiroAccount {
 	}
 	ctx, cancel := context.WithTimeout(ctx, kiroWhoamiTimeout)
 	defer cancel()
-	cmd, err := proc.CommandContext(ctx, bin, []string{"whoami", "--format", "json"}, nil)
+	cmd, err := proc.CommandContext(ctx, bin, []string{"whoami", "--format", "json"}, env)
 	if err != nil {
 		return kiroAccountUnknown
 	}

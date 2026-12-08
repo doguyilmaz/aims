@@ -27,10 +27,10 @@ func (grok) ID() string    { return "grok" }
 func (grok) Title() string { return "Grok" }
 func (grok) Bin() string   { return "grok" }
 
-func (grok) Read(ctx context.Context, bin string) Reading {
+func (grok) Read(ctx context.Context, bin string, env []string) Reading {
 	ctx, cancel := context.WithTimeout(ctx, grokReadTimeout)
 	defer cancel()
-	out, err := run(ctx, bin, "usage", "--json")
+	out, err := run(ctx, bin, env, "usage", "--json")
 	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			stderr := strings.ToLower(string(exit.Stderr))

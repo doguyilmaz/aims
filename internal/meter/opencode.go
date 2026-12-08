@@ -17,8 +17,8 @@ func (opencode) ID() string    { return "opencode" }
 func (opencode) Title() string { return "OpenCode" }
 func (opencode) Bin() string   { return "opencode" }
 
-func (opencode) Read(ctx context.Context, bin string) Reading {
-	out, err := run(ctx, bin, "api", "GET", "/api/experimental/usage/limits")
+func (opencode) Read(ctx context.Context, bin string, env []string) Reading {
+	out, err := run(ctx, bin, env, "api", "GET", "/api/experimental/usage/limits")
 	if err != nil {
 		return Reading{Error: "opencode: " + err.Error()}
 	}

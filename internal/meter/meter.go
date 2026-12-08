@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -27,7 +28,18 @@ type Meter interface {
 	ID() string
 	Title() string
 	Bin() string
-	Read(ctx context.Context, bin string) Reading
+	// Read asks the tool with env as the child's environment, and reads any
+	// home folder the tool keeps from it. nil is aims' own environment.
+	Read(ctx context.Context, bin string, env []string) Reading
+}
+
+// target is one reading to refresh: a tool, and the environment its CLI runs
+// in. key names the reading in meters.json, its claim and its history; the
+// tool's own login is keyed by the meter ID.
+type target struct {
+	m   Meter
+	key string
+	env []string
 }
 
 // Reading is what a tool reported. Rows are model groups or workspaces.
@@ -112,30 +124,30 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
 	bins := map[string]string{}
-	var asked []Meter
+	var asked []target
 	for _, m := range all {
 		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
 			continue
 		}
 		if bin := binOf(m.ID(), m.Bin()); bin != "" {
 			bins[m.ID()] = bin
-			asked = append(asked, m)
+			asked = append(asked, target{m: m, key: m.ID()})
 		}
 	}
 	mine, busy := claim(asked, len(ids) == 0)
-	for _, m := range asked {
-		if _, owned := mine[m.ID()]; !owned {
+	for _, t := range asked {
+		if _, owned := mine[t.key]; !owned {
 			continue
 		}
-		bin := bins[m.ID()]
+		bin := bins[t.m.ID()]
 		wg.Go(func() {
 			c, cancel := context.WithTimeout(ctx, readTimeout)
 			defer cancel()
-			r := m.Read(c, bin)
+			r := t.m.Read(c, bin, t.env)
 			r.At = config.Now().UTC()
 			r.AttemptedAt = r.At
 			mu.Lock()
-			got[m.ID()] = r
+			got[t.key] = r
 			mu.Unlock()
 		})
 	}
@@ -157,7 +169,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 				continue
 			}
 			for i, row := range r.Rows {
-				committed = append(committed, usagehist.Reading{Key: id + "/" + RowID(row, i), Windows: row.Windows, At: r.At})
+				committed = append(committed, usagehist.Reading{Key: RowKey(id, row, i), Windows: row.Windows, At: r.At})
 			}
 			if r.Error != "" && len(r.Rows) == 0 {
 				r.Plan, r.Rows = old.Plan, old.Rows
@@ -186,6 +198,9 @@ func RowID(r Row, i int) string {
 	}
 	return fmt.Sprintf("%s/%d", r.Name, i)
 }
+
+// RowKey is row i's key in the usage history of the reading keyed key.
+func RowKey(key string, r Row, i int) string { return key + "/" + RowID(r, i) }
 
 // Older caches overwrote At on failure. That observation time cannot be
 // recovered, so retain the numbers with unknown age instead of inventing one.
@@ -268,13 +283,37 @@ func workDir() (string, error) {
 	return d, os.Chmod(d, 0o700)
 }
 
-// run runs a tool's CLI in workDir.
-func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
+// getenv reads key from env, the child's environment; nil is aims' own.
+func getenv(env []string, key string) string {
+	if env == nil {
+		return os.Getenv(key)
+	}
+	v, _ := proc.EnvValue(env, key)
+	return v
+}
+
+// homeIn is the home folder of env, as fsx.Home reads it for aims' own.
+func homeIn(env []string) string {
+	if env == nil {
+		return fsx.Home()
+	}
+	key := "HOME"
+	if runtime.GOOS == "windows" {
+		key = "USERPROFILE"
+	}
+	if h := getenv(env, key); h != "" {
+		return h
+	}
+	return fsx.Home()
+}
+
+// run runs a tool's CLI in workDir, with env as its environment.
+func run(ctx context.Context, bin string, env []string, args ...string) ([]byte, error) {
 	dir, err := workDir()
 	if err != nil {
 		return nil, err
 	}
-	cmd, err := proc.CommandContext(ctx, bin, args, nil)
+	cmd, err := proc.CommandContext(ctx, bin, args, env)
 	if err != nil {
 		return nil, err
 	}

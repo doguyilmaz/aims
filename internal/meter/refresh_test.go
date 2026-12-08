@@ -21,7 +21,7 @@ type fixtureMeter struct {
 func (f fixtureMeter) ID() string    { return f.id }
 func (f fixtureMeter) Title() string { return f.id }
 func (f fixtureMeter) Bin() string   { p, _ := os.Executable(); return p }
-func (f fixtureMeter) Read(context.Context, string) Reading {
+func (f fixtureMeter) Read(context.Context, string, []string) Reading {
 	if f.calls != nil {
 		(*f.calls)++
 	}

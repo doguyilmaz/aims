@@ -37,12 +37,12 @@ func (c claimRecord) live(now time.Time) bool {
 	return c.PID > 0 && !c.At.After(now.Add(time.Minute)) && now.Sub(c.At) < claimTTL && proc.Alive(c.PID)
 }
 
-// claim takes the tools this process should ask. A bulk refresh skips a tool
-// another process is asking or that is not due, judged on the cache as it is
-// now rather than as it was when this process started; a named refresh
-// ignores the due check and shares a read already in progress.
-func claim(ms []Meter, bulk bool) (mine, busy map[string]claimRecord) {
-	if len(ms) == 0 {
+// claim takes the readings this process should ask for, keyed by target. A
+// bulk refresh skips one another process is asking or that is not due, judged
+// on the cache as it is now rather than as it was when this process started; a
+// named refresh ignores the due check and shares a read already in progress.
+func claim(ts []target, bulk bool) (mine, busy map[string]claimRecord) {
+	if len(ts) == 0 {
 		return nil, nil
 	}
 	mine, busy = make(map[string]claimRecord), make(map[string]claimRecord)
@@ -53,19 +53,18 @@ func claim(ms []Meter, bulk bool) (mine, busy map[string]claimRecord) {
 				delete(claims, id)
 			}
 		}
-		for _, m := range ms {
-			id := m.ID()
-			if other, taken := claims[id]; taken {
+		for _, t := range ts {
+			if other, taken := claims[t.key]; taken {
 				if !bulk {
-					busy[id] = other
+					busy[t.key] = other
 				}
 				continue
 			}
-			if bulk && !due(id, observedReading(cache[id]), now) {
+			if bulk && !due(t.m.ID(), observedReading(cache[t.key]), now) {
 				continue
 			}
-			claims[id] = claimRecord{PID: os.Getpid(), At: now.UTC()}
-			mine[id] = claims[id]
+			claims[t.key] = claimRecord{PID: os.Getpid(), At: now.UTC()}
+			mine[t.key] = claims[t.key]
 		}
 		if len(mine) == 0 {
 			return nil
@@ -76,9 +75,9 @@ func claim(ms []Meter, bulk bool) (mine, busy map[string]claimRecord) {
 		// Without the shared claim this process still asks what is due.
 		mine, busy = make(map[string]claimRecord), nil
 		cache, now := loadReadings(), config.Now()
-		for _, m := range ms {
-			if !bulk || due(m.ID(), observedReading(cache[m.ID()]), now) {
-				mine[m.ID()] = claimRecord{}
+		for _, t := range ts {
+			if !bulk || due(t.m.ID(), observedReading(cache[t.key]), now) {
+				mine[t.key] = claimRecord{}
 			}
 		}
 	}

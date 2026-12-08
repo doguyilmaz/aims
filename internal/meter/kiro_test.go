@@ -108,7 +108,7 @@ func TestKiroRenewalGoesThroughKiroCli(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_DATA_HOME", "")
 			t.Setenv(config.HomeVar, t.TempDir())
-			db := kiroDB()
+			db := kiroDB(nil)
 			if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +127,7 @@ func TestKiroRenewalGoesThroughKiroCli(t *testing.T) {
 			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if r := (kiro{}).Read(t.Context(), bin); r.Error != tc.want || len(r.Rows) != 0 {
+			if r := (kiro{}).Read(t.Context(), bin, nil); r.Error != tc.want || len(r.Rows) != 0 {
 				t.Fatalf("got %+v, want %q", r, tc.want)
 			}
 		})
@@ -139,7 +139,7 @@ func TestKiroAPIKeyIsNotASignOut(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("KIRO_API_KEY", "k")
-	if got := (kiro{}).Read(t.Context(), "kiro-cli"); got.Error != KiroLoginMethod {
+	if got := (kiro{}).Read(t.Context(), "kiro-cli", nil); got.Error != KiroLoginMethod {
 		t.Fatalf("Read = %q, want %q", got.Error, KiroLoginMethod)
 	}
 }

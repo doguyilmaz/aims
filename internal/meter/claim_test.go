@@ -24,7 +24,7 @@ type blockingMeter struct {
 func (b blockingMeter) ID() string    { return b.id }
 func (b blockingMeter) Title() string { return b.id }
 func (b blockingMeter) Bin() string   { p, _ := os.Executable(); return p }
-func (b blockingMeter) Read(context.Context, string) Reading {
+func (b blockingMeter) Read(context.Context, string, []string) Reading {
 	b.calls.Add(1)
 	if b.started != nil {
 		close(b.started)
