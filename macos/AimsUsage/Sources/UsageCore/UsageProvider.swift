@@ -9,5 +9,6 @@ public struct UsageProvider: Decodable, Identifiable, Sendable {
     public let errorKind: String?
     public let attemptedAt: Date?
 
+    public var isDiscovered: Bool { installed || !rows.isEmpty }
     public var issue: UsageIssue? { UsageIssue(error: error, kind: errorKind) }
 }

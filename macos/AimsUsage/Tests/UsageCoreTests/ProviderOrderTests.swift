@@ -3,6 +3,22 @@ import Testing
 
 @testable import UsageCore
 
+@Test func discoveryIncludesInstalledProvidersAndProvidersWithRows() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-12T00:00:00Z","providers":[
+              {"id":"claude","name":"Claude","installed":true,"rows":[]},
+              {"id":"codex","name":"Codex","installed":false,"rows":[{"id":"personal","name":"Personal"}]},
+              {"id":"kiro","name":"Kiro","installed":false,"rows":[]}
+            ]}
+            """#.utf8))
+
+    #expect(snapshot.providers.map(\.isDiscovered) == [true, true, false])
+    #expect(snapshot.displayProviders.map(\.id) == ["claude", "codex"])
+    #expect(snapshot.displayProviders(order: ["kiro"], hidden: ["codex"]).map(\.id) == ["claude"])
+}
+
 @Test func displayKeepsProfilesAndFutureProvidersWithOpenCodeLast() throws {
     let ids = ["opencode", "future", "agy", "grok", "codex", "kiro", "claude"]
     let providers = ids.map { #"{"id":""# + $0 + #"","name":""# + $0 + #"","installed":true,"rows":[]}"# }

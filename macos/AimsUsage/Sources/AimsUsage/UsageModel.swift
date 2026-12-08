@@ -20,7 +20,7 @@ final class UsageModel {
             presentationDidChange?()
         }
     }
-    /// Every reported provider in the user's order, hidden ones included (Settings → Providers).
+    /// Discovered providers in the user's order, including those switched off in Settings.
     var orderedProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
     var displayProviders: [UsageProvider] {
         snapshot?.displayProviders(order: providerOrder, hidden: hiddenProviders) ?? []
@@ -39,7 +39,12 @@ final class UsageModel {
     func moveProviders(from source: IndexSet, to destination: Int) {
         var ids = orderedProviders.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
-        providerOrder = ids
+        let discovered = Set(ids)
+        var remaining = ids[...]
+        let reordered = providerOrder.map { id in
+            discovered.contains(id) ? remaining.popFirst() ?? id : id
+        }
+        providerOrder = reordered + remaining
     }
     var dockVisibilityDidChange: (@MainActor (Bool) -> Void)?
     var dockConfigurationDidChange: (@MainActor () -> Void)?

@@ -22,7 +22,7 @@ struct DockDisplayPicker: View {
                 DockDisplayPreview(
                     display: display, selected: selected, side: model.edgeDockSide, size: model.edgeDockSize,
                     position: model.edgeDockPosition,
-                    providerCount: model.snapshot == nil ? 6 : model.displayProviders.count
+                    providerCount: model.displayProviders.count
                 ).frame(height: 48)
                 Text(display.name).font(.callout.weight(selected ? .semibold : .medium)).lineLimit(2)
                     .foregroundStyle(selected ? Color.accentColor : Color.primary)

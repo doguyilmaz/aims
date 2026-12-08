@@ -1,4 +1,5 @@
 import SwiftUI
+import UsageCore
 
 struct ProviderPeekView: View {
     @Bindable var model: UsageModel
@@ -11,11 +12,12 @@ struct ProviderPeekView: View {
     @State private var contentHeight: CGFloat = 160
     private var size: EdgeDockSize { model.edgeDockSize }
     private var isMini: Bool { size == .mini }
+    private var provider: UsageProvider? { model.displayProviders.first { $0.id == providerID } }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: isMini ? 6 : 8) {
-                if let provider = model.snapshot?.providers.first(where: { $0.id == providerID }) {
+                if let provider {
                     ProviderMark(id: provider.id, size: isMini ? 18 : 22)
                     if let error = model.error {
                         Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(error)
@@ -36,7 +38,7 @@ struct ProviderPeekView: View {
                 UsageIconButton(title: "Close provider details", icon: .close, action: close)
             }.padding(.horizontal, size.peekInset).frame(height: size.peekHeaderHeight)
             ScrollView {
-                if let provider = model.snapshot?.providers.first(where: { $0.id == providerID }) {
+                if let provider {
                     VStack(alignment: .leading, spacing: isMini ? 8 : 12) {
                         if model.dockAccount(for: provider.id).canChoose(in: provider) {
                             DockAccountSelector(model: model, provider: provider, label: "Dock")
@@ -64,9 +66,7 @@ struct ProviderPeekView: View {
                 Text("% used ·")
                 if model.isRefreshing {
                     Text("Refreshing…")
-                } else if let provider = model.snapshot?.providers.first(where: { $0.id == providerID }),
-                    let oldest = provider.rows.compactMap(\.observedAt).min()
-                {
+                } else if let oldest = provider?.rows.compactMap(\.observedAt).min() {
                     Text("Data age")
                     Text(oldest, style: .relative)
                         .help("Oldest reported update: \(oldest.formatted(date: .abbreviated, time: .shortened))")
