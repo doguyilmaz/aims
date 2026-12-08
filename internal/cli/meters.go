@@ -186,11 +186,29 @@ func meterLogoutCmd(ctx context.Context, m meter.Profiled, args []string) error 
 	if err != nil {
 		return err
 	}
-	if err := meter.Logout(m, name, meter.LogoutWith(ctx)); err != nil {
+	if err := meter.Logout(m, name, logoutRunner(ctx)); err != nil {
 		return err
 	}
 	ui.Done("%s/%s is logged out", m.ID(), name)
 	return nil
+}
+
+// logoutRunner runs a tool's own logout in the terminal when there is one:
+// OpenCode asks there which login to log out.
+func logoutRunner(ctx context.Context) func(bin string, args, env []string) error {
+	if !ui.Interactive() {
+		return meter.LogoutWith(ctx)
+	}
+	return func(bin string, args, env []string) error {
+		code, err := proc.RunAttached(bin, args, env, "")
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return exitCode(code)
+		}
+		return nil
+	}
 }
 
 func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, yes bool) error {
@@ -216,7 +234,7 @@ func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, ye
 			return err
 		}
 	}
-	res, err := meter.RemoveProfile(m, name, purge, meter.LogoutWith(ctx))
+	res, err := meter.RemoveProfile(m, name, purge, logoutRunner(ctx))
 	if res.LogoutErr != nil {
 		ui.Warn("could not log %s/%s out first (%v)", m.ID(), name, res.LogoutErr)
 	}
