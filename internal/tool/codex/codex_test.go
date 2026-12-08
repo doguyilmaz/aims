@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -323,5 +325,34 @@ tool_timeout_sec = 3_600
 	}
 	if got, err := New().MCPMissing(h, s); err != nil || len(got) != 0 {
 		t.Fatalf("repaired settings reported missing: %q, error %v", got, err)
+	}
+}
+
+func TestHeadlessArgsReadOnlyContinue(t *testing.T) {
+	a := New()
+	args := a.HeadlessArgs(tool.HeadlessOptions{Prompt: "go", Continue: true, ReadOnly: true, Model: "m"})
+	want := []string{"exec", "--sandbox", "read-only", "resume", "--last", "--json", "--skip-git-repo-check", "--model", "m", "--", "go"}
+	if !slices.Equal(args, want) || !a.IsHeadless(args) {
+		t.Fatalf("args %q", args)
+	}
+	if cmd, i := command(args); cmd != "exec" || args[i+3] != "resume" {
+		t.Fatalf("resume is not exec's subcommand: %q", args)
+	}
+
+	// A native codex's own parser, opted into with its path: --help only, in
+	// an empty home, so nothing is sent and no login is read.
+	bin := os.Getenv("AIMS_TEST_NATIVE_CODEX")
+	if bin == "" {
+		t.Skip("set AIMS_TEST_NATIVE_CODEX to a codex binary to check its parser")
+	}
+	home := t.TempDir()
+	for _, readOnly := range []bool{false, true} {
+		args := a.HeadlessArgs(tool.HeadlessOptions{Prompt: "go", Continue: true, ReadOnly: readOnly, Model: "m"})
+		check := append(slices.Clone(args[:len(args)-2]), "--help")
+		cmd := exec.Command(bin, check...)
+		cmd.Env = []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("codex rejects %q: %v\n%s", check, err, out)
+		}
 	}
 }

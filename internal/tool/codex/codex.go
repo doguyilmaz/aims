@@ -101,13 +101,14 @@ func (*Adapter) IsHeadless(args []string) bool {
 
 func (*Adapter) HeadlessArgs(o tool.HeadlessOptions) []string {
 	args := []string{"exec"}
+	// exec resume does not take --sandbox: it belongs before the subcommand.
+	if o.ReadOnly {
+		args = append(args, "--sandbox", "read-only")
+	}
 	if o.Continue {
 		args = append(args, "resume", "--last")
 	}
 	args = append(args, "--json", "--skip-git-repo-check")
-	if o.ReadOnly {
-		args = append(args, "--sandbox", "read-only")
-	}
 	if o.Model != "" {
 		args = append(args, "--model", o.Model)
 	}
