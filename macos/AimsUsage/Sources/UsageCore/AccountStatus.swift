@@ -31,6 +31,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
     public let name: String
     public let active: Bool
     public let pinned: Bool
+    public let existing: Bool
     public let dir: String
     public let email: String?
     public let plan: String?
@@ -55,7 +56,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
     public var id: String { name }
 
     private enum CodingKeys: String, CodingKey {
-        case name, active, pinned, dir, email, plan, method, loggedIn, stale, usable, reasons, readyAt, lastUsed, sameAs,
+        case name, active, pinned, existing, dir, email, plan, method, loggedIn, stale, usable, reasons, readyAt, lastUsed, sameAs,
             needsLogin, verified, held, thresholds, ownThresholds
     }
 
@@ -64,6 +65,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
         name = try c.decode(String.self, forKey: .name)
         active = try c.decode(Bool.self, forKey: .active)
         pinned = try c.decode(Bool.self, forKey: .pinned)
+        existing = try c.decodeIfPresent(Bool.self, forKey: .existing) ?? false
         dir = try c.decode(String.self, forKey: .dir)
         email = try c.decodeIfPresent(String.self, forKey: .email)
         plan = try c.decodeIfPresent(String.self, forKey: .plan)

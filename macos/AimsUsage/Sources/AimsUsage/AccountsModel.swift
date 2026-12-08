@@ -16,15 +16,20 @@ final class AccountsModel {
     private var verifiedAccounts: [String: AccountStatus] = [:]
     @ObservationIgnored private var loadSequence = 0
     @ObservationIgnored private var appliedLoad = 0
-    var error: String?
+    private(set) var error: String?
     /// The preview build: nothing can be changed.
     let readOnly: Bool
+    private let terminalCommand: (([String]) throws -> AccountTerminalCommand)?
     private let run: @MainActor ([String]) async throws -> Data
 
     static let global = "every account"
 
-    init(readOnly: Bool = false, run: @escaping @MainActor ([String]) async throws -> Data) {
+    init(
+        readOnly: Bool = false, terminalCommand: (([String]) throws -> AccountTerminalCommand)? = nil,
+        run: @escaping @MainActor ([String]) async throws -> Data
+    ) {
         self.readOnly = readOnly
+        self.terminalCommand = terminalCommand
         self.run = run
     }
 
@@ -108,6 +113,36 @@ final class AccountsModel {
         await change(key, AccountCommand.logout(tool, name), invalidatesLogin: true)
     }
 
+    func openLogin(_ tool: String, _ name: String, share: AccountShare? = nil) async -> Bool {
+        guard !readOnly, !isBusy(tool, name), let terminalCommand else { return false }
+        let key = key(tool, name)
+        changing.insert(key)
+        changeErrors[key] = nil
+        defer { changing.remove(key) }
+        do {
+            try await terminalCommand(AccountCommand.login(tool, name, share: share)).open()
+            verifiedAccounts[key] = nil
+            return true
+        } catch {
+            changeErrors[key] = error.localizedDescription
+            return false
+        }
+    }
+
+    func copyLogin(_ tool: String, _ name: String, share: AccountShare) throws {
+        guard !readOnly, let terminalCommand else { return }
+        try terminalCommand(AccountCommand.login(tool, name, share: share)).copy()
+    }
+
+    func remove(_ tool: String, _ name: String, purge: Bool) async -> Bool {
+        guard !isBusy(tool, name) else { return false }
+        return await change(key(tool, name), AccountCommand.remove(tool, name, purge: purge), invalidatesLogin: true)
+    }
+
+    func clearError(_ tool: String, _ name: String) {
+        changeErrors[key(tool, name)] = nil
+    }
+
     func setThreshold(_ tool: String, _ name: String, _ window: ThresholdWindow, _ percent: Int) async {
         guard !isBusy(tool, name) else { return }
         await change(key(tool, name), AccountCommand.threshold(window, percent, account: [tool, name]))
@@ -132,27 +167,30 @@ final class AccountsModel {
         await change(Self.global, AccountCommand.threshold(window, percent))
     }
 
-    private func change(_ key: String, _ arguments: [String], invalidatesLogin: Bool = false) async {
-        guard !readOnly, !changing.contains(key) else { return }
+    @discardableResult
+    private func change(_ key: String, _ arguments: [String], invalidatesLogin: Bool = false) async -> Bool {
+        guard !readOnly, !changing.contains(key) else { return false }
         changing.insert(key)
+        changeErrors[key] = nil
         defer { changing.remove(key) }
         do {
             _ = try await run(arguments)
             if invalidatesLogin { verifiedAccounts[key] = nil }
-            changeErrors[key] = nil
+            await load()
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch {
             changeErrors[key] = error.localizedDescription
+            await load()
+            return false
         }
-        await load()
     }
 
     private func sameLogin(_ lhs: AccountStatus, _ rhs: AccountStatus) -> Bool {
         lhs.dir == rhs.dir && lhs.email == rhs.email && lhs.plan == rhs.plan && lhs.loggedIn == rhs.loggedIn
             && lhs.needsLogin == rhs.needsLogin && lhs.stale == rhs.stale
     }
-
 }
 
 enum ThresholdWindow {

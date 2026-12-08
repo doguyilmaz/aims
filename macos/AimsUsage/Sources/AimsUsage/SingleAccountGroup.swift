@@ -4,6 +4,7 @@ import UsageCore
 struct SingleAccountGroup: View {
     let model: UsageModel
     let provider: UsageProvider
+    let readOnly: Bool
     @State private var showsReading = false
 
     private var cli: String { provider.id == "kiro" ? "kiro-cli" : provider.id }
@@ -22,13 +23,14 @@ struct SingleAccountGroup: View {
                 Menu {
                     Button("Show reading") { showsReading = true }
                     Button("Refresh") { Task { await model.refresh(provider: provider.id) } }
-                        .disabled(model.isRefreshing || model.fixtureURL != nil)
+                        .disabled(readOnly || model.fixtureURL != nil)
                         .help("aims usage \(provider.id) --refresh --json")
                 } label: {
                     Image(systemName: "ellipsis")
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)
                 .accessibilityLabel("\(title) account actions")
+                .disabled(model.isRefreshing)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .id(provider.id)
@@ -40,8 +42,7 @@ struct SingleAccountGroup: View {
                 ScrollView {
                     CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
                 }
-                .frame(maxHeight: 380)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 320)
                 HStack {
                     Spacer()
                     Button("Done") { showsReading = false }.keyboardShortcut(.defaultAction)

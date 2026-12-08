@@ -6,6 +6,7 @@ struct AccountRow: View {
     let tool: ToolAccounts
     let account: AccountStatus
     let accounts: AccountsModel
+    let remove: () -> Void
     @State private var showsLimits = false
 
     private var key: String { accounts.key(tool.tool, account.name) }
@@ -19,12 +20,11 @@ struct AccountRow: View {
                 AccountStatusLabel(status: status)
                 if status == .needsLogin {
                     Button("Log in") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("aims login \(tool.tool) \(account.name)", forType: .string)
+                        Task { _ = await accounts.openLogin(tool.tool, account.name) }
                     }
                     .controlSize(.small)
                     .disabled(accounts.readOnly)
-                    .help("aims login \(tool.tool) \(account.name)")
+                    .help(AccountCommand.help(AccountCommand.login(tool.tool, account.name)))
                 }
                 actions
             }
@@ -88,6 +88,9 @@ struct AccountRow: View {
             Button("Log out", role: .destructive) { Task { await accounts.logout(tool.tool, account.name) } }
                 .disabled(accounts.readOnly || account.loggedIn == false)
                 .help(AccountCommand.help(AccountCommand.logout(tool.tool, account.name)))
+            Button("Remove…", role: .destructive, action: remove)
+                .disabled(accounts.readOnly)
+                .help(AccountCommand.help(AccountCommand.remove(tool.tool, account.name, purge: false)))
         } label: {
             Image(systemName: "ellipsis")
         }
