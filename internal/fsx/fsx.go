@@ -249,6 +249,19 @@ func ReadJSONLenient(path string, v any) bool {
 // A slow copy or merge can hold a live lock much longer than this.
 const lockStale = 10 * time.Second
 
+// ownerSuffix names the file next to a lock with its owner's pid and start
+// mark, which tells a dead owner from a later process given its pid. The lock
+// itself holds only the pid, the format every aims version reads.
+const ownerSuffix = ".owner"
+
+// reclaimSuffix names the lock contenders take to check and remove a dead
+// lock one at a time.
+const reclaimSuffix = ".reclaim"
+
+// reclaiming runs while a dead lock is checked again and removed; tests use
+// it to bring in a second contender.
+var reclaiming = func() {}
+
 // Lock takes an exclusive lock file next to path, waiting up to wait. It
 // returns the unlock function, or ok=false when another aims process held the
 // lock the whole time.
@@ -261,9 +274,7 @@ func Lock(path string, wait time.Duration) (unlock func(), ok bool, err error) {
 	for {
 		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			fmt.Fprint(f, strconv.Itoa(os.Getpid()))
-			f.Close()
-			return func() { os.Remove(lock) }, true, nil
+			return own(lock, f)
 		}
 		// On Windows a lock file another process is deleting reads as
 		// "access denied" for a moment, not "exists": wait for it too.
@@ -271,16 +282,12 @@ func Lock(path string, wait time.Duration) (unlock func(), ok bool, err error) {
 			return nil, false, err
 		}
 		if fi := Stat(lock); fi != nil && time.Since(fi.ModTime()) > lockStale {
-			b, readErr := os.ReadFile(lock)
-			pid, parseErr := strconv.Atoi(strings.TrimSpace(string(b)))
-			if readErr == nil && parseErr == nil && pid > 0 && !proc.Alive(pid) {
-				// Another contender may have recovered the dead lock already.
-				if current := Stat(lock); current != nil && os.SameFile(fi, current) && current.ModTime().Equal(fi.ModTime()) {
-					if err := os.Remove(lock); err != nil && !errors.Is(err, fs.ErrNotExist) {
-						return nil, false, err
-					}
-					continue
-				}
+			recovered, err := reclaim(lock, fi)
+			if err != nil {
+				return nil, false, err
+			}
+			if recovered {
+				continue
 			}
 		}
 		if time.Now().After(deadline) {
@@ -288,6 +295,93 @@ func Lock(path string, wait time.Duration) (unlock func(), ok bool, err error) {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
+}
+
+// own finishes taking lock, just created as f: its pid, and beside it the
+// start mark. A lock that cannot say its owner is given up.
+func own(lock string, f *os.File) (func(), bool, error) {
+	pid := os.Getpid()
+	_, werr := f.WriteString(strconv.Itoa(pid))
+	cerr := f.Close()
+	fi := Stat(lock)
+	if err := errors.Join(werr, cerr); err != nil || fi == nil {
+		os.Remove(lock)
+		if err == nil {
+			err = fmt.Errorf("lock %s vanished", Tildify(lock))
+		}
+		return nil, false, err
+	}
+	if start, ok := proc.StartTime(pid); ok {
+		_ = os.WriteFile(lock+ownerSuffix, []byte(strconv.Itoa(pid)+" "+strconv.FormatUint(start, 10)), 0o600)
+	}
+	return func() {
+		if current := Stat(lock); current != nil && os.SameFile(fi, current) {
+			os.Remove(lock + ownerSuffix)
+			os.Remove(lock)
+		}
+	}, true, nil
+}
+
+// reclaim removes lock, seen stale as fi, when its owner is gone. Contenders
+// that do this take turns, and each looks again in its turn, so none removes
+// the lock another took meanwhile. Older aims versions do not take turns.
+func reclaim(lock string, fi fs.FileInfo) (bool, error) {
+	turn := lock + reclaimSuffix
+	g, err := os.OpenFile(turn, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		// A contender holds its turn for moments; one that died in it
+		// leaves the turn to the next.
+		if gi := Stat(turn); gi != nil && time.Since(gi.ModTime()) > lockStale {
+			os.Remove(turn)
+		}
+		if errors.Is(err, fs.ErrExist) || busy(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	g.Close()
+	defer os.Remove(turn)
+	current := Stat(lock)
+	if current == nil || !os.SameFile(fi, current) || !current.ModTime().Equal(fi.ModTime()) || !abandoned(lock, current) {
+		return current == nil, nil
+	}
+	reclaiming()
+	os.Remove(lock + ownerSuffix)
+	if err := os.Remove(lock); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	return true, nil
+}
+
+// abandoned reports whether the owner of lock, last written at fi, is gone:
+// it never wrote its pid, the pid is dead, or the pid now names a process
+// started after the owner. Without a start mark (an older aims, a system that
+// cannot tell) a live pid keeps the lock.
+func abandoned(lock string, fi fs.FileInfo) bool {
+	b, err := os.ReadFile(lock)
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 0 || !proc.Alive(pid) {
+		return true
+	}
+	mark := lock + ownerSuffix
+	mi := Stat(mark)
+	if mi == nil || mi.ModTime().Before(fi.ModTime()) {
+		return false
+	}
+	m, err := os.ReadFile(mark)
+	if err != nil {
+		return false
+	}
+	owner, start, ok := strings.Cut(strings.TrimSpace(string(m)), " ")
+	if !ok || owner != strconv.Itoa(pid) {
+		return false
+	}
+	was, err := strconv.ParseUint(start, 10, 64)
+	now, known := proc.StartTime(pid)
+	return err == nil && known && now != was
 }
 
 // LockWait is how long WithLock waits for another aims process to let go.
