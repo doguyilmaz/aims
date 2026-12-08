@@ -122,9 +122,8 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		}
 	}
 	mine, busy := claim(asked, len(ids) == 0)
-	defer func() { release(mine) }()
 	for _, m := range asked {
-		if !slices.Contains(mine, m.ID()) {
+		if _, owned := mine[m.ID()]; !owned {
 			continue
 		}
 		bin := bins[m.ID()]
@@ -144,8 +143,8 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		if len(busy) == 0 {
 			return nil, nil
 		}
-		awaitRelease(ctx, busy)
-		return Load(), nil
+		err := awaitRelease(ctx, busy)
+		return Load(), err
 	}
 	var hist []usagehist.Reading
 	err := fsx.WithLock(path(), func() error {
@@ -175,8 +174,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 		_ = usagehist.Record(hist...) // optional trend data, written after the meter commit
 	}
 	release(mine)
-	mine = nil
-	awaitRelease(ctx, busy)
+	err = errors.Join(err, awaitRelease(ctx, busy))
 	return Load(), err
 }
 

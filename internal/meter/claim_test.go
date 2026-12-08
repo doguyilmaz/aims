@@ -2,6 +2,7 @@ package meter
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"sync"
@@ -148,5 +149,38 @@ func TestUnwritableClaimStillRefreshes(t *testing.T) {
 	}
 	if _, err := Refresh(t.Context()); err != nil || calls.Load() != 1 {
 		t.Fatalf("without claims the due check was skipped: %d %v", calls.Load(), err)
+	}
+}
+
+func TestWaitForRefreshRequiresASavedAttempt(t *testing.T) {
+	useMeters(t)
+	now := time.Now().UTC()
+	busy := map[string]claimRecord{"fixture": {PID: os.Getpid(), At: now}}
+	if err := fsx.WriteJSON(path(), map[string]Reading{"fixture": {AttemptedAt: now.Add(-time.Hour)}}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := awaitRelease(t.Context(), busy); err == nil {
+		t.Fatal("an abandoned refresh reported success using an old reading")
+	}
+	if err := fsx.WriteJSON(claimsPath(), busy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := awaitRelease(ctx, busy); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting on an active refresh after cancellation: %v", err)
+	}
+}
+
+func TestExpiredOwnerCannotReleaseItsReplacement(t *testing.T) {
+	useMeters(t)
+	now := time.Now().UTC()
+	newOwner := claimRecord{PID: os.Getpid(), At: now}
+	if err := fsx.WriteJSON(claimsPath(), map[string]claimRecord{"fixture": newOwner}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release(map[string]claimRecord{"fixture": {PID: os.Getpid(), At: now.Add(-2 * claimTTL)}})
+	if got := loadClaims()["fixture"]; got != newOwner {
+		t.Fatalf("expired owner removed the new claim: %+v", got)
 	}
 }
