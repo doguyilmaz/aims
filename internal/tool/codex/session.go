@@ -244,7 +244,7 @@ type follower struct {
 	byID   bool
 	path   string
 	id     string
-	offset int64
+	at     tool.Cursor
 	metas  map[string]rollout
 	walked time.Time
 	// pid is codex's process; holder, once known, the one that writes into
@@ -271,7 +271,7 @@ type follower struct {
 }
 
 type place struct {
-	offset int64
+	at     tool.Cursor
 	strict bool
 }
 
@@ -281,6 +281,10 @@ const retryAfter = time.Minute
 
 // openEvery is how often the follower asks which rollouts codex has open.
 var openEvery = 5 * time.Second
+
+// lineLimit is the longest rollout line read: turn ends are short, and
+// longer lines (a command's output) are skipped unread.
+const lineLimit = 4 << 20
 
 // tailRead is how much of a conversation codex switched to is read back for
 // what happened since the last look: far more than a resume and a failed
@@ -306,7 +310,7 @@ func (f *follower) find(id string) {
 	if len(matches) == 1 {
 		f.path, f.id, f.byID = matches[0], id, true
 		if fi, err := os.Stat(f.path); err == nil {
-			f.offset = fi.Size()
+			f.at = tool.Cursor{Offset: fi.Size()}
 		}
 	}
 }
@@ -325,7 +329,7 @@ func (f *follower) poll() []tool.SessionEvent {
 		return out
 	}
 	var lines [][]byte
-	lines, f.offset = tool.ReadLines(f.path, f.offset)
+	lines, f.at = tool.ReadLinesFrom(f.path, f.at, lineLimit)
 	for _, l := range lines {
 		ev, at, ok := turn(l)
 		if !ok || (at.IsZero() && f.strict) {
@@ -412,13 +416,13 @@ func (f *follower) track() []tool.SessionEvent {
 		if f.read == nil {
 			f.read = map[string]place{}
 		}
-		f.read[f.path] = place{f.offset, f.strict}
+		f.read[f.path] = place{f.at, f.strict}
 	}
 	f.path, f.id = pick, f.meta(pick).id
 	if at, ok := f.read[pick]; ok {
-		f.offset, f.strict = at.offset, at.strict
+		f.at, f.strict = at.at, at.strict
 	} else {
-		f.offset, f.strict = tail(pick), true
+		f.at, f.strict = tool.Cursor{Offset: tail(pick)}, true
 	}
 	if last.After(f.since) {
 		f.since = last
@@ -513,10 +517,10 @@ func (f *follower) discover() {
 	if pick == "" {
 		return
 	}
-	f.path, f.id, f.offset = pick, meta.id, 0
+	f.path, f.id, f.at = pick, meta.id, tool.Cursor{}
 	if meta.started.Before(f.since) {
 		if fi, err := os.Stat(pick); err == nil {
-			f.offset = fi.Size()
+			f.at = tool.Cursor{Offset: fi.Size()}
 		}
 	}
 }

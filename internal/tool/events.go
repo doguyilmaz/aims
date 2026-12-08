@@ -1,8 +1,10 @@
 package tool
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -37,24 +39,65 @@ func RecordEvent(dir string, ev SessionEvent) error {
 // ReadLines returns the complete lines of path written after offset, and
 // the new offset. A line still being written is left for the next read.
 func ReadLines(path string, offset int64) ([][]byte, int64) {
+	lines, c := ReadLinesFrom(path, Cursor{Offset: offset}, 0)
+	return lines, c.Offset
+}
+
+// Cursor is where a reader of a file that only grows is: the offset of the
+// next line, and whether that is the rest of a line too long to keep.
+type Cursor struct {
+	Offset int64
+	Skip   bool
+}
+
+// readBatch is about how much one ReadLinesFrom returns; the rest waits for
+// the next call.
+const readBatch = 4 << 20
+
+// ReadLinesFrom returns the complete lines of path after c, and where the
+// next read starts. A line still being written is left for the next read.
+// With limit > 0, a line longer than limit bytes is skipped without being
+// held in memory, also while it is still being written.
+func ReadLinesFrom(path string, c Cursor, limit int) ([][]byte, Cursor) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, offset
+		return nil, c
 	}
 	defer f.Close()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return nil, offset
+	if _, err := f.Seek(c.Offset, io.SeekStart); err != nil {
+		return nil, c
 	}
-	b, _ := io.ReadAll(f)
+	r := bufio.NewReaderSize(f, 64<<10)
 	var out [][]byte
-	for {
-		i := bytes.IndexByte(b, '\n')
-		if i < 0 {
-			return out, offset
+	var line []byte
+	read, n := 0, int64(0)
+	for read < readBatch {
+		chunk, err := r.ReadSlice('\n')
+		n += int64(len(chunk))
+		if !c.Skip {
+			line = append(line, chunk...)
+			if limit > 0 && len(bytes.TrimSuffix(line, []byte("\n"))) > limit {
+				c.Skip, line = true, nil
+			}
 		}
-		out = append(out, b[:i])
-		b, offset = b[i+1:], offset+int64(i+1)
+		switch {
+		case err == nil:
+			if !c.Skip {
+				out = append(out, line[:len(line)-1])
+			}
+			read += int(n)
+			c.Offset, c.Skip, line, n = c.Offset+n, false, nil, 0
+		case errors.Is(err, bufio.ErrBufferFull):
+		default:
+			// The end, inside a line: a skipped one is passed for good, a
+			// kept one is read again once it is whole.
+			if c.Skip {
+				c.Offset += n
+			}
+			return out, c
+		}
 	}
+	return out, c
 }
 
 // TailLines returns the whole lines in the last n bytes of path.

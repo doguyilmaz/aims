@@ -388,3 +388,37 @@ func TestFollowFolderOption(t *testing.T) {
 		}
 	}
 }
+
+// A command's huge output in the rollout, even half written, is skipped,
+// and the turn's end after it is still read, once.
+func TestFollowPastHugeLine(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now()
+	p := filepath.Join(home, "sessions", now.Format("2006/01/02"), "rollout-a-mine.jsonl")
+	testutil.Write(t, p, `{"type":"session_meta","payload":{"id":"mine","cwd":"/work","originator":"codex-tui","thread_source":"user","timestamp":"`+now.UTC().Format(time.RFC3339Nano)+`"}}`+"\n")
+	add := func(s string) {
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		_, _ = f.WriteString(s)
+	}
+	_, poll, _ := New().Watch(tool.Watch{Home: tool.Home{Dir: home}, Dir: "/work", Since: now})
+	add(`{"type":"event_msg","payload":{"type":"task_started"}}` + "\n")
+	if evs := poll(); len(evs) != 1 || !evs[0].Started {
+		t.Fatalf("started: %+v", evs)
+	}
+	huge := `{"type":"response_item","payload":{"output":"` + strings.Repeat("o", lineLimit+1)
+	add(huge)
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("half a line: %+v", evs)
+	}
+	add(`"}}` + "\n" + `{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"limit","codex_error_info":"usage_limit_exceeded"}}}` + "\n")
+	if evs := poll(); len(evs) != 1 || evs[0].Failure != tool.FailLimit {
+		t.Fatalf("turn end after the huge line: %+v", evs)
+	}
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("read twice: %+v", evs)
+	}
+}
