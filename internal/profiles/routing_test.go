@@ -123,3 +123,98 @@ func TestSuccessfulWorkerClearsOnlyTheMarksItStartedWith(t *testing.T) {
 		})
 	}
 }
+
+// A model's own weekly window, in the legacy windows ("Opus 7d") or the newer
+// model groups, never keeps the account out of routing: aims picks an account
+// before it knows the model. The account's own windows still do.
+func TestModelQuotaNeverDisqualifiesTheAccount(t *testing.T) {
+	full := now.Add(72 * time.Hour)
+	legacy := []tool.Window{
+		{Label: "5h", Percent: 4, ResetsAt: now.Add(time.Hour)},
+		{Label: "7d", Percent: 10, ResetsAt: now.Add(96 * time.Hour)},
+		{Label: "Opus 7d", Percent: 100, ResetsAt: full},
+		{Label: "Sonnet 7d", Percent: 99, ResetsAt: full},
+	}
+	scoped := []tool.QuotaGroup{{ID: "opus", Name: "Opus", Windows: []tool.Window{{Label: "7d", Percent: 100, ResetsAt: full}}}}
+	store := func(t *testing.T, cfg *config.Config, name string, u config.Usage) {
+		t.Helper()
+		u.At = now
+		if err := config.UpdateStateFor(cfg, "codex", name, func(s *config.ProfileState) {
+			s.Usage, s.Account = &u, &config.Account{Email: "same@example.test", Tenant: "workspace"}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, u := range map[string]config.Usage{
+		"legacy cache":  {Windows: legacy, Source: "live"},
+		"scoped groups": {Windows: legacy[:2], Groups: scoped, Source: "live"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, a := setup(t)
+			store(t, cfg, "a", u)
+			st := config.LoadStateFor(cfg)
+			if ev := Evaluate(t.Context(), cfg, st, a, "a"); !ev.Usable {
+				t.Fatalf("model quota disqualified the account: %v", ev.Reasons)
+			}
+			store(t, cfg, "b", config.Usage{Windows: legacy[:2]})
+			if ev := Evaluate(t.Context(), cfg, config.LoadStateFor(cfg), a, "b"); !ev.Usable {
+				t.Fatalf("model quota disqualified the same account's other profile: %v", ev.Reasons)
+			}
+			if pick := Choose(t.Context(), cfg, config.LoadStateFor(cfg), a, "a", nil); pick.Name != "a" {
+				t.Fatalf("chose %q", pick.Name)
+			}
+		})
+	}
+
+	t.Run("account window still counts", func(t *testing.T) {
+		cfg, a := setup(t)
+		u := config.Usage{Windows: append([]tool.Window(nil), legacy...)}
+		u.Windows[1].Percent = 99
+		store(t, cfg, "a", u)
+		if ev := Evaluate(t.Context(), cfg, config.LoadStateFor(cfg), a, "a"); ev.Usable || !ev.ReadyAt.Equal(legacy[1].ResetsAt) {
+			t.Fatalf("account limit ignored: %+v", ev)
+		}
+		store(t, cfg, "b", config.Usage{Windows: legacy[:2]})
+		if ev := Evaluate(t.Context(), cfg, config.LoadStateFor(cfg), a, "b"); ev.Usable {
+			t.Fatal("same account's limit ignored")
+		}
+	})
+
+	t.Run("limit mark", func(t *testing.T) {
+		cfg, a := setup(t)
+		store(t, cfg, "a", config.Usage{Windows: legacy})
+		if w := LimitWindow(cfg, a.ID(), "a", "usage limit reached", legacy); w != "" {
+			t.Fatalf("limit window %q", w)
+		}
+		if err := MarkLimited(cfg, a.ID(), "a", Limit{By: "a session"}); err != nil {
+			t.Fatal(err)
+		}
+		ps := config.LoadStateFor(cfg).Get(a.ID(), "a")
+		if want := now.Add(time.Duration(cfg.Failover.CooldownMinutes) * time.Minute); !ps.Until.Equal(want) || ps.Window != "" {
+			t.Fatalf("marked until %v window %q, want the cooldown %v", ps.Until, ps.Window, want)
+		}
+	})
+
+	t.Run("live check", func(t *testing.T) {
+		cfg, a := setup(t)
+		record(cfg, a, "a", tool.Probe{Status: tool.ProbeLimit, Detail: "usage limit reached", Windows: legacy})
+		ps := config.LoadStateFor(cfg).Get(a.ID(), "a")
+		if ps.Until.Equal(full) || ps.Window != "" {
+			t.Fatalf("live check marked the model's reset %v window %q", ps.Until, ps.Window)
+		}
+	})
+
+	t.Run("legacy model mark", func(t *testing.T) {
+		// A mark an older aims saved for "Opus 7d" keeps its exact-window rule.
+		cfg, a := setup(t)
+		store(t, cfg, "a", config.Usage{Windows: legacy})
+		if err := config.UpdateStateFor(cfg, a.ID(), "a", func(s *config.ProfileState) {
+			s.Until, s.Reason, s.Window, s.MarkedBy, s.MarkedAt = full, "limit", "Opus 7d", "a session", now.Add(-time.Minute)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !CooldownActive(cfg, a.ID(), "a", config.LoadStateFor(cfg).Get(a.ID(), "a"), now) {
+			t.Fatal("legacy mark dropped while its window is still full")
+		}
+	})
+}

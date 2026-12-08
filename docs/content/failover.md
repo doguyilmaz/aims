@@ -14,7 +14,7 @@ Plans have usage windows (five hours, a week) and logins expire. aims keeps trac
 | **Busy** for 2 minutes | a run that failed on a short rate limit (HTTP 429, "too many requests") | at that time |
 | **Login expired** | a run that failed on a login error; `aims failover --reason login`; a live check | `aims login`, a run that succeeds, or `aims clear` |
 | **Not logged in** | the account's folder has no login | `aims login` |
-| **Near limit** | the last usage report has a window at or over its [threshold](#thresholds) (95% by default); `aims status` shows it as `limited` with the time left | when that window resets |
+| **Near limit** | the last usage report has an account window (`5h`, `7d`, not one model's own) at or over its [threshold](#thresholds) (95% by default); `aims status` shows it as `limited` with the time left | when that window resets |
 | **On hold** | `aims hold <tool> <profile>` | `aims hold <tool> <profile> --off` |
 
 ## What aims does
@@ -151,7 +151,7 @@ In `~/.aims/config.json` (see [Configuration](../configuration)):
 | --- | --- | --- |
 | `auto` | `true` | Pick another account when the preferred one is unusable. With `false`, aims warns but starts the preferred one. |
 | `threshold` | `95` | Usage percentage of the five-hour window, and of every window but the weekly one, that counts as "near limit". |
-| `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`, and a model's own weekly window such as `Opus 7d`). `0` or absent follows `threshold`. |
+| `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`). `0` or absent follows `threshold`. A model's own weekly window, such as `Opus 7d` or Fable's, is shown in usage but never moves a session or keeps an account out: aims picks the account before it knows the model, so only the account's own windows count. |
 | `cooldownMinutes` | `300` | How long a limit mark lasts when the reset time is unknown. |
 | `tools.<tool>.strategy` | `order` | How aims picks among usable accounts: `order` or `reset-first`. See [Strategy](#strategy). |
 

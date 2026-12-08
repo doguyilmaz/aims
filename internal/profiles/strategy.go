@@ -2,7 +2,6 @@ package profiles
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
@@ -63,7 +62,7 @@ func nextReset(ev Evaluation, kind func(string) bool, now time.Time) time.Time {
 		return out
 	}
 	for _, w := range ev.State.Usage.Windows {
-		if len(strings.Fields(w.Label)) != 1 || !kind(w.Label) || !w.ResetsAt.After(now) {
+		if w.ModelScoped() || !kind(w.Label) || !w.ResetsAt.After(now) {
 			continue
 		}
 		if out.IsZero() || w.ResetsAt.Before(out) {

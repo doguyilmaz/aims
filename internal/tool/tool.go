@@ -394,6 +394,11 @@ type Window struct {
 // Claude Code and Codex, rather than the weekly one.
 func (w Window) Short() bool { return ShortWindow(w.Label) }
 
+// ModelScoped reports whether the window belongs to one model ("Opus 7d")
+// rather than the whole account. Such windows are shown but never decide
+// which account a session uses: the model is not known when aims picks one.
+func (w Window) ModelScoped() bool { return len(strings.Fields(w.Label)) > 1 }
+
 // ShortWindow reports whether a window label ("5h", "7d") names a window of
 // less than a day. An empty or unknown label is not short.
 func ShortWindow(label string) bool {

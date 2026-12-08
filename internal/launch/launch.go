@@ -499,7 +499,7 @@ func describe(cfg *config.Config, id tool.ID, evs []profiles.Evaluation) string 
 		early, stop := false, 0.0
 		if e.State != nil && e.State.Usage != nil {
 			for _, w := range e.State.Usage.Windows {
-				if t := cfg.ThresholdFor(id, e.Name, w.Label); !early && w.Percent >= t && w.Percent < 100 {
+				if t := cfg.ThresholdFor(id, e.Name, w.Label); !early && !w.ModelScoped() && w.Percent >= t && w.Percent < 100 {
 					early, stop = true, t
 				}
 			}
