@@ -7,14 +7,15 @@ import UsageCore
 final class AccountsModel {
     private(set) var tools: [ToolAccounts] = []
     private(set) var loaded = false
-    private(set) var verifying: Set<String> = []
-    private(set) var switching: String?
     /// The thresholds of every account; nil from a CLI without aims failover threshold --json.
     private(set) var globalThresholds: FailoverThresholds?
-    /// Accounts ("tool/name", or Self.global) with a command running.
+    /// Accounts, providers or global limits with a command running.
     private(set) var changing: Set<String> = []
     /// What the last failed change of each account (or Self.global) said.
     private(set) var changeErrors: [String: String] = [:]
+    private var verifiedAccounts: [String: AccountStatus] = [:]
+    @ObservationIgnored private var loadSequence = 0
+    @ObservationIgnored private var appliedLoad = 0
     var error: String?
     /// The preview build: nothing can be changed.
     let readOnly: Bool
@@ -28,85 +29,116 @@ final class AccountsModel {
     }
 
     func load() async {
+        loadSequence += 1
+        let sequence = loadSequence
         do {
-            tools = try ToolAccounts.decode(try await run(["status", "--json"])).filter {
+            let fresh = try ToolAccounts.decode(try await run(["status", "--json"])).filter {
                 $0.installed || !$0.profiles.isEmpty
             }
+            let thresholds = try? FailoverThresholds.decode(try await run(["failover", "threshold", "--json"]))
+            try Task.checkCancellation()
+            guard sequence > appliedLoad else { return }
+            appliedLoad = sequence
+            tools = fresh
+            globalThresholds = thresholds
             error = nil
+            loaded = true
+            let current = fresh.flatMap { tool in tool.profiles.map { (key(tool.tool, $0.name), $0) } }
+            let byKey = Dictionary(uniqueKeysWithValues: current)
+            verifiedAccounts = verifiedAccounts.filter { key, verified in
+                byKey[key].map { sameLogin(verified, $0) } ?? false
+            }
         } catch is CancellationError {
-            return
         } catch {
+            guard sequence > appliedLoad else { return }
+            appliedLoad = sequence
             self.error = error.localizedDescription
+            loaded = true
         }
-        globalThresholds = try? FailoverThresholds.decode(try await run(["failover", "threshold", "--json"]))
-        loaded = true
     }
 
-    /// Asks the provider which account each login of tool belongs to.
+    func key(_ tool: String, _ name: String) -> String { "\(tool)/\(name)" }
+
+    func isBusy(_ tool: String, _ name: String? = nil) -> Bool {
+        if let name { return changing.contains(tool) || changing.contains(key(tool, name)) }
+        return changing.contains(tool) || changing.contains { $0.hasPrefix(tool + "/") }
+    }
+
+    func verification(_ tool: String, _ account: AccountStatus) -> VerifiedAccount? {
+        if let verified = verifiedAccounts[key(tool, account.name)], sameLogin(verified, account) {
+            return verified.verified
+        }
+        return account.verified
+    }
+
     func verify(_ tool: String) async {
-        guard !verifying.contains(tool) else { return }
-        verifying.insert(tool)
-        defer { verifying.remove(tool) }
+        guard !isBusy(tool) else { return }
+        changing.insert(tool)
+        defer { changing.remove(tool) }
         do {
-            let fresh = try ToolAccounts.decode(try await run(["status", tool, "--verify", "--json"]))
-            guard let verified = fresh.first(where: { $0.tool == tool }),
-                let index = tools.firstIndex(where: { $0.tool == tool })
-            else { return }
-            tools[index] = verified
-            error = nil
+            let fresh = try ToolAccounts.decode(try await run(AccountCommand.verify(tool)))
+            if let verified = fresh.first(where: { $0.tool == tool }) {
+                for account in verified.profiles { verifiedAccounts[key(tool, account.name)] = account }
+            }
+            changeErrors[tool] = nil
         } catch is CancellationError {
         } catch {
-            self.error = error.localizedDescription
+            changeErrors[tool] = error.localizedDescription
         }
     }
 
-    /// Makes name the account new sessions of tool start on, in every folder without an order of its own.
     func use(_ tool: String, _ name: String) async {
-        guard switching == nil else { return }
-        switching = "\(tool)/\(name)"
-        defer { switching = nil }
-        do {
-            _ = try await run(["use", "--global", tool, name])
-            await load()
-        } catch is CancellationError {
-        } catch {
-            self.error = error.localizedDescription
-        }
+        guard !isBusy(tool) else { return }
+        await change(tool, AccountCommand.makeDefault(tool, name))
     }
 
-    /// Puts an account back in rotation, or takes it out (aims hold).
-    func setInRotation(_ tool: String, _ name: String, _ inRotation: Bool) async {
-        await change("\(tool)/\(name)", ["hold", tool, name] + (inRotation ? ["--off"] : []))
+    func setInRotation(_ tool: String, _ name: String, _ resume: Bool) async {
+        guard !isBusy(tool, name) else { return }
+        await change(key(tool, name), AccountCommand.rotation(tool, name, resume: resume))
     }
 
-    /// Sets an account's own threshold of one window.
+    func clear(_ tool: String, _ name: String) async {
+        guard !isBusy(tool, name) else { return }
+        await change(key(tool, name), AccountCommand.clear(tool, name))
+    }
+
+    func logout(_ tool: String, _ name: String) async {
+        guard !isBusy(tool, name) else { return }
+        let key = key(tool, name)
+        await change(key, AccountCommand.logout(tool, name), invalidatesLogin: true)
+    }
+
     func setThreshold(_ tool: String, _ name: String, _ window: ThresholdWindow, _ percent: Int) async {
-        await change("\(tool)/\(name)", ["failover", "threshold", tool, name, window.flag, String(percent)])
+        guard !isBusy(tool, name) else { return }
+        await change(key(tool, name), AccountCommand.threshold(window, percent, account: [tool, name]))
     }
 
-    /// Drops an account's own thresholds so it follows every account's.
     func useGlobalThresholds(_ tool: String, _ name: String) async {
-        await change("\(tool)/\(name)", ["failover", "threshold", tool, name, "--reset"])
+        guard !isBusy(tool, name) else { return }
+        await change(key(tool, name), AccountCommand.resetThresholds(tool, name))
     }
 
-    /// Sets how aims picks among a tool's usable accounts (aims failover strategy).
     func setStrategy(_ tool: String, _ strategy: String) async {
-        await change(tool, ["failover", "strategy", tool, strategy])
+        guard !isBusy(tool) else { return }
+        await change(tool, AccountCommand.strategy(tool, strategy))
     }
 
-    /// Sets the thresholds of every account without its own.
-    func setGlobalThresholds(_ thresholds: FailoverThresholds) async {
-        await change(
-            Self.global,
-            ["failover", "threshold", "--5h", String(Int(thresholds.short)), "--7d", String(Int(thresholds.weekly))])
+    func setOrder(_ tool: String, _ names: [String]) async {
+        guard !isBusy(tool) else { return }
+        await change(tool, AccountCommand.order(tool, names))
     }
 
-    private func change(_ key: String, _ arguments: [String]) async {
+    func setGlobalThreshold(_ window: ThresholdWindow, _ percent: Int) async {
+        await change(Self.global, AccountCommand.threshold(window, percent))
+    }
+
+    private func change(_ key: String, _ arguments: [String], invalidatesLogin: Bool = false) async {
         guard !readOnly, !changing.contains(key) else { return }
         changing.insert(key)
         defer { changing.remove(key) }
         do {
             _ = try await run(arguments)
+            if invalidatesLogin { verifiedAccounts[key] = nil }
             changeErrors[key] = nil
         } catch is CancellationError {
             return
@@ -115,6 +147,12 @@ final class AccountsModel {
         }
         await load()
     }
+
+    private func sameLogin(_ lhs: AccountStatus, _ rhs: AccountStatus) -> Bool {
+        lhs.dir == rhs.dir && lhs.email == rhs.email && lhs.plan == rhs.plan && lhs.loggedIn == rhs.loggedIn
+            && lhs.needsLogin == rhs.needsLogin && lhs.stale == rhs.stale
+    }
+
 }
 
 enum ThresholdWindow {

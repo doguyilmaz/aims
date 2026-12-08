@@ -6,8 +6,8 @@ struct AccountRotationControls: View {
     let account: AccountStatus
     let accounts: AccountsModel
 
-    private var key: String { "\(tool)/\(account.name)" }
-    private var busy: Bool { accounts.changing.contains(key) || accounts.readOnly }
+    private var key: String { accounts.key(tool, account.name) }
+    private var busy: Bool { accounts.isBusy(tool, account.name) || accounts.readOnly }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -49,10 +49,10 @@ struct GlobalThresholdsSection: View {
                     Text("Switch accounts at")
                     Spacer()
                     ThresholdStepper(window: .short, value: Int(global.short), inherited: false) { percent in
-                        await accounts.setGlobalThresholds(.init(short: Double(percent), weekly: global.weekly))
+                        await accounts.setGlobalThreshold(.short, percent)
                     }
                     ThresholdStepper(window: .weekly, value: Int(global.weekly), inherited: false) { percent in
-                        await accounts.setGlobalThresholds(.init(short: global.short, weekly: Double(percent)))
+                        await accounts.setGlobalThreshold(.weekly, percent)
                     }
                 }
                 .disabled(accounts.changing.contains(AccountsModel.global) || accounts.readOnly)

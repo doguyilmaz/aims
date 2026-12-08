@@ -8,13 +8,9 @@ struct AccountRow: View {
     let accounts: AccountsModel
     @State private var showsLimits = false
 
-    private var key: String { "\(tool.tool)/\(account.name)" }
+    private var key: String { accounts.key(tool.tool, account.name) }
     private var title: String { tool.tool == "claude" ? "Claude" : tool.title }
     private var status: AccountAvailability { AccountAvailability(account) }
-    private var busy: Bool {
-        accounts.changing.contains(key) || accounts.verifying.contains(tool.tool) || accounts.switching == key
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
@@ -32,8 +28,8 @@ struct AccountRow: View {
                 }
                 actions
             }
-            .disabled(busy)
-            if let verified = account.verified { verification(verified) }
+            .disabled(accounts.isBusy(tool.tool, account.name))
+            if let verified = accounts.verification(tool.tool, account) { verification(verified) }
             if let error = accounts.changeErrors[key] {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
@@ -66,24 +62,32 @@ struct AccountRow: View {
     private var actions: some View {
         Menu {
             Button("Make default") { Task { await accounts.use(tool.tool, account.name) } }
-                .disabled(account.active || accounts.readOnly || accounts.switching != nil)
-                .help("aims use --global \(tool.tool) \(account.name)")
+                .disabled(account.active || accounts.readOnly || accounts.isBusy(tool.tool))
+                .help(AccountCommand.help(AccountCommand.makeDefault(tool.tool, account.name)))
             if let held = account.held {
                 Button(held ? "Resume rotation" : "Pause rotation") {
                     Task { await accounts.setInRotation(tool.tool, account.name, held) }
                 }
                 .disabled(accounts.readOnly)
-                .help("aims hold \(tool.tool) \(account.name)\(held ? " --off" : "")")
+                .help(AccountCommand.help(AccountCommand.rotation(tool.tool, account.name, resume: held)))
             }
             Button("Limits…") { showsLimits = true }
                 .disabled(account.thresholds == nil)
                 .help("aims failover threshold \(tool.tool) \(account.name)")
             Button("Verify") { Task { await accounts.verify(tool.tool) } }
-                .help("aims status \(tool.tool) --verify --json")
+                .disabled(accounts.isBusy(tool.tool))
+                .help(AccountCommand.help(AccountCommand.verify(tool.tool)))
+            Button("Clear limit marks") { Task { await accounts.clear(tool.tool, account.name) } }
+                .disabled(accounts.readOnly)
+                .help(AccountCommand.help(AccountCommand.clear(tool.tool, account.name)))
             Button("Show folder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: account.dir)])
             }
             .disabled(accounts.readOnly)
+            Divider()
+            Button("Log out", role: .destructive) { Task { await accounts.logout(tool.tool, account.name) } }
+                .disabled(accounts.readOnly || account.loggedIn == false)
+                .help(AccountCommand.help(AccountCommand.logout(tool.tool, account.name)))
         } label: {
             Image(systemName: "ellipsis")
         }

@@ -14,7 +14,7 @@ struct AccountsSettings: View {
     }
 
     private var singleAccountProviders: [UsageProvider] {
-        let managed = Set(accounts.tools.map(\.tool))
+        let managed = Set(accounts.tools.map(\.tool)).union(["claude", "codex"])
         return (model.snapshot?.providers ?? []).filter { $0.isDiscovered && !managed.contains($0.id) }
     }
 
@@ -53,6 +53,11 @@ struct AccountsSettings: View {
             if tool.profiles.isEmpty {
                 Text("No accounts yet.").foregroundStyle(.secondary).padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let error = accounts.changeErrors[tool.tool] {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
             ForEach(tool.profiles) { account in
                 if account.id != tool.profiles.first?.id { Divider().padding(.horizontal, 12) }
