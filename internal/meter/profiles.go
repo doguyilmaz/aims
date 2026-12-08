@@ -1,6 +1,7 @@
 package meter
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
@@ -421,6 +423,20 @@ type RemoveResult struct {
 	Dir       string
 	Purged    bool
 	LogoutErr error
+}
+
+// LogoutWith runs a tool's own logout for a profile, for at most a minute.
+func LogoutWith(ctx context.Context) func(bin string, args, env []string) error {
+	return func(bin string, args, env []string) error {
+		out, code, err := proc.CombinedOutputContext(ctx, bin, args, env, time.Minute)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return &tool.CommandError{Output: out, Code: code}
+		}
+		return nil
+	}
 }
 
 // ErrPurgeExisting: an existing profile's login is the tool's own.

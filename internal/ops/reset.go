@@ -10,7 +10,9 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/shell"
+	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
@@ -47,7 +49,7 @@ func clean(ctx context.Context) ([]Step, error) {
 	}
 	err = fsx.WithLock(filepath.Join(config.Home(), "config.json"), func() error {
 		return fsx.WithLock(filepath.Join(config.Home(), "state.json"), func() error {
-			for _, f := range []string{"config.json", "state.json"} {
+			for _, f := range []string{"config.json", "state.json", "meter-profiles.json"} {
 				p := filepath.Join(config.Home(), f)
 				switch err := os.Remove(p); {
 				case err == nil:
@@ -91,6 +93,18 @@ func WipePlan() (deleted, kept []string, err error) {
 			}
 		}
 	}
+	store, err := meter.LoadStore()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range meter.Profiles() {
+		accounts := store.Of(m.ID())
+		for _, n := range accounts.Order {
+			if p := accounts.Profiles[n]; p != nil && !p.Existing {
+				deleted = append(deleted, fsx.Tildify(meter.Dir(m, n, p)))
+			}
+		}
+	}
 	return deleted, kept, nil
 }
 
@@ -129,6 +143,28 @@ func wipe(ctx context.Context, force bool) ([]Step, error) {
 				what = n + " removal did not complete"
 			}
 			steps = append(steps, Step{Tool: a.ID(), What: what, Target: fsx.Tildify(res.Dir), Err: err})
+			if err != nil {
+				return steps, fmt.Errorf("wipe stopped, nothing else was changed: %w", err)
+			}
+		}
+	}
+	store, err := meter.LoadStore()
+	if err != nil {
+		return steps, err
+	}
+	for _, m := range meter.Profiles() {
+		accounts := store.Of(m.ID())
+		for _, n := range slices.Clone(accounts.Order) {
+			purge := accounts.Profiles[n] != nil && !accounts.Profiles[n].Existing
+			res, err := meter.RemoveProfile(m, n, purge, meter.LogoutWith(ctx))
+			what := n + " logged out and deleted"
+			if !purge {
+				what = n + " forgotten, its login kept"
+			}
+			if err != nil {
+				what = n + " removal did not complete"
+			}
+			steps = append(steps, Step{Tool: tool.ID(m.ID()), What: what, Target: fsx.Tildify(res.Dir), Err: err})
 			if err != nil {
 				return steps, fmt.Errorf("wipe stopped, nothing else was changed: %w", err)
 			}

@@ -171,25 +171,12 @@ func meterLogin(ctx context.Context, m meter.Profiled, name string, extra []stri
 }
 
 // meterLogout runs the tool's own logout with the profile's environment.
-func meterLogout(ctx context.Context) func(bin string, args, env []string) error {
-	return func(bin string, args, env []string) error {
-		out, code, err := proc.CombinedOutputContext(ctx, bin, args, env, time.Minute)
-		if err != nil {
-			return err
-		}
-		if code != 0 {
-			return &tool.CommandError{Output: out, Code: code}
-		}
-		return nil
-	}
-}
-
 func meterLogoutCmd(ctx context.Context, m meter.Profiled, args []string) error {
 	name, err := meterName(args, "aims logout "+m.ID()+" work")
 	if err != nil {
 		return err
 	}
-	if err := meter.Logout(m, name, meterLogout(ctx)); err != nil {
+	if err := meter.Logout(m, name, meter.LogoutWith(ctx)); err != nil {
 		return err
 	}
 	ui.Done("%s/%s is logged out", m.ID(), name)
@@ -219,7 +206,7 @@ func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, ye
 			return err
 		}
 	}
-	res, err := meter.RemoveProfile(m, name, purge, meterLogout(ctx))
+	res, err := meter.RemoveProfile(m, name, purge, meter.LogoutWith(ctx))
 	if res.LogoutErr != nil {
 		ui.Warn("could not log %s/%s out first (%v)", m.ID(), name, res.LogoutErr)
 	}

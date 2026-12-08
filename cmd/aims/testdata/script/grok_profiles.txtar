@@ -129,6 +129,16 @@ stderr 'unknown usage provider|no grok profile'
 ! grep SECRET home/.aims/meters.json
 ! grep SECRET home/.aims/usage-history.json
 
+# wipe deletes the profiles aims made and keeps the tool's own login.
+exec aims add grok extra
+exec aims add grok mine --existing
+exec aims wipe -y
+stderr 'extra logged out and deleted ~/.aims/profiles/grok/extra'
+stderr 'mine forgotten, its login kept'
+! exists home/.aims/profiles/grok/extra
+! exists home/.aims/meter-profiles.json
+exists home/.grok/auth.json
+
 -- native-auth.json --
 {"https://auth.x.ai::client":{"email":"me@example.com","user_id":"user-1","team_id":"team-1","key":"SECRET-KEY","refresh_token":"SECRET-REFRESH"}}
 -- fake-grok --
