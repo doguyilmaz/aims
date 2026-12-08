@@ -352,3 +352,29 @@ func testWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+// An owner that stalled before writing its pid while another recovered the
+// lock takes nothing and leaves the new owner's lock alone.
+func TestStalledOwnerDoesNotTakeARecoveredLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an open file cannot be removed on Windows")
+	}
+	lock := filepath.Join(t.TempDir(), "x.lock")
+	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok, err := own(lock, f)
+	if ok || err != nil || unlock != nil {
+		t.Fatalf("own = %v, %v", ok, err)
+	}
+	if b, _ := os.ReadFile(lock); string(b) != "1" {
+		t.Fatalf("new owner's lock = %q", b)
+	}
+}

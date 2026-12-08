@@ -274,7 +274,11 @@ func Lock(path string, wait time.Duration) (unlock func(), ok bool, err error) {
 	for {
 		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			return own(lock, f)
+			unlock, ok, err := own(lock, f)
+			if ok || err != nil {
+				return unlock, ok, err
+			}
+			continue
 		}
 		// On Windows a lock file another process is deleting reads as
 		// "access denied" for a moment, not "exists": wait for it too.
@@ -298,17 +302,22 @@ func Lock(path string, wait time.Duration) (unlock func(), ok bool, err error) {
 }
 
 // own finishes taking lock, just created as f: its pid, and beside it the
-// start mark. A lock that cannot say its owner is given up.
+// start mark. A lock that cannot say its owner is given up; one another
+// contender recovered meanwhile is not ours, and ok=false without an error
+// asks the caller to try again.
 func own(lock string, f *os.File) (func(), bool, error) {
+	fi, serr := f.Stat()
 	pid := os.Getpid()
 	_, werr := f.WriteString(strconv.Itoa(pid))
 	cerr := f.Close()
-	fi := Stat(lock)
-	if err := errors.Join(werr, cerr); err != nil || fi == nil {
+	if serr != nil {
+		return nil, false, serr
+	}
+	if current := Stat(lock); current == nil || !os.SameFile(fi, current) {
+		return nil, false, nil
+	}
+	if err := errors.Join(werr, cerr); err != nil {
 		os.Remove(lock)
-		if err == nil {
-			err = fmt.Errorf("lock %s vanished", Tildify(lock))
-		}
 		return nil, false, err
 	}
 	if start, ok := proc.StartTime(pid); ok {
@@ -332,7 +341,9 @@ func reclaim(lock string, fi fs.FileInfo) (bool, error) {
 		// A contender holds its turn for moments; one that died in it
 		// leaves the turn to the next.
 		if gi := Stat(turn); gi != nil && time.Since(gi.ModTime()) > lockStale {
-			os.Remove(turn)
+			if again := Stat(turn); again != nil && os.SameFile(gi, again) && again.ModTime().Equal(gi.ModTime()) {
+				os.Remove(turn)
+			}
 		}
 		if errors.Is(err, fs.ErrExist) || busy(err) {
 			return false, nil
