@@ -30,7 +30,7 @@ func TestChooseSkipsHeldPreferred(t *testing.T) {
 	cfg := holdOnly(t, "a")
 	var said []string
 	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
-	if got, err := choose(t.Context(), o, cfg, "a"); err != nil || got != "b" {
+	if got, err := choose(t.Context(), o, cfg, "a", nil); err != nil || got != "b" {
 		t.Fatalf("new session on %q: %v", got, err)
 	}
 	if len(said) == 0 || said[0] != "codex: a is on hold, so this session uses b" {
@@ -44,11 +44,11 @@ func TestChooseNeverFallsBackToHeld(t *testing.T) {
 	limit(t, "a", 10*time.Minute)
 	limit(t, "b", 2*time.Hour)
 	limit(t, "c", time.Hour)
-	if got, err := choose(t.Context(), o, cfg, "a"); err != nil || got != "c" {
+	if got, err := choose(t.Context(), o, cfg, "a", nil); err != nil || got != "c" {
 		t.Fatalf("soonest reset fallback chose %q: %v", got, err)
 	}
 	cfg = holdOnly(t, "a", "b", "c")
-	got, err := choose(t.Context(), o, cfg, "a")
+	got, err := choose(t.Context(), o, cfg, "a", nil)
 	if err == nil || got != "" || !strings.Contains(err.Error(), "every codex profile is on hold") || !strings.Contains(err.Error(), "aims codex@a") {
 		t.Fatalf("every profile held: %q %v", got, err)
 	}

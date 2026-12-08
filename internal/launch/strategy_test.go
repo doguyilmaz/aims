@@ -30,7 +30,7 @@ func TestResetFirstSession(t *testing.T) {
 	weekly(t, "b", 3*24*time.Hour)
 	weekly(t, "c", 24*time.Hour)
 	// A new session starts on the account that resets first, not the active one.
-	if got, err := choose(t.Context(), o, cfg, "a"); err != nil || got != "c" {
+	if got, err := choose(t.Context(), o, cfg, "a", nil); err != nil || got != "c" {
 		t.Fatalf("new session on %q: %v", got, err)
 	}
 	// A running conversation stays on a usable account, even when another

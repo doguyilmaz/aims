@@ -1,0 +1,83 @@
+package launch
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/testutil"
+	"github.com/doguyilmaz/aims/internal/tool"
+)
+
+// A headless run that continues a conversation finds it only on an account
+// that shares its history: b keeps its own sessions, so neither the first
+// pick nor a retry goes there. A new task still goes to b first.
+func TestHeadlessContinueStaysWithHistory(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		cont    bool
+		markedA bool
+		want    string
+		retried bool
+	}{
+		{"retry continue", true, false, "c", true},
+		{"retry new task", false, false, "b", true},
+		{"start continue", true, true, "c", false},
+		{"start new task", false, true, "b", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := setup(t)
+			testutil.Fakes(t)
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(cfg.Dir("codex", "b"), "sessions"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
+			if c.markedA {
+				limit(t, "a", time.Hour)
+			}
+			var out, said bytes.Buffer
+			o.Args = o.Tool.HeadlessArgs(tool.HeadlessOptions{Prompt: "go on", Continue: c.cont})
+			o.Headless, o.NoStdin, o.Stdout, o.Stderr = true, true, &out, &said
+			o.Notify = func(_ Level, msg string) { said.WriteString(msg + "\n") }
+			res, err := Run(t.Context(), o)
+			if err != nil || res.Profile != c.want || !strings.Contains(out.String(), "answer from "+c.want) {
+				t.Fatalf("ran on %q (%v): %s\n%s", res.Profile, err, out.String(), said.String())
+			}
+			if got := strings.Contains(said.String(), "retrying with"); got != c.retried {
+				t.Fatalf("retried=%v: %s", got, said.String())
+			}
+		})
+	}
+}
+
+// With every account that shares the history limited, the conversation is
+// not continued in another history; the run says why it was not retried.
+func TestHeadlessContinueNotRetriedApart(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	cfg, _ := config.Load()
+	if err := os.MkdirAll(filepath.Join(cfg.Dir("codex", "b"), "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
+	limit(t, "c", time.Hour)
+	var said bytes.Buffer
+	o.Args = o.Tool.HeadlessArgs(tool.HeadlessOptions{Prompt: "go on", Continue: true})
+	o.Headless, o.NoStdin, o.Stdout, o.Stderr = true, true, &bytes.Buffer{}, &said
+	o.Notify = func(_ Level, msg string) { said.WriteString(msg + "\n") }
+	res, err := Run(t.Context(), o)
+	if err != nil || res.Profile != "a" || res.Failure != tool.FailLimit {
+		t.Fatalf("%+v %v\n%s", res, err, said.String())
+	}
+	if !strings.Contains(said.String(), "b cannot see this conversation") {
+		t.Fatalf("no reason given:\n%s", said.String())
+	}
+}

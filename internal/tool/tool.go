@@ -175,6 +175,12 @@ type Reviver interface {
 	Revive(ctx context.Context, h Home, id string) error
 }
 
+// Continuer is a tool whose args can open a conversation saved before, which
+// only an account sharing its history can find.
+type Continuer interface {
+	Continues(args []string) bool
+}
+
 // FolderTruster is a tool that asks at start whether to trust a folder, which
 // nobody is there to answer when aims restarts a session.
 type FolderTruster interface {

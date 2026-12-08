@@ -295,7 +295,7 @@ func TestChooseAsksWhenAllLimited(t *testing.T) {
 	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
 	var said []string
 	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
-	if got, _ := choose(t.Context(), o, cfg, "a"); got != "b" {
+	if got, _ := choose(t.Context(), o, cfg, "a", nil); got != "b" {
 		t.Fatalf("started on %q: %q", got, said)
 	}
 	if len(said) == 0 || !strings.HasPrefix(said[0], "codex: a is at its limit (") || !strings.HasSuffix(said[0], "so this session uses b") {

@@ -422,3 +422,17 @@ func TestFollowPastHugeLine(t *testing.T) {
 		t.Fatalf("read twice: %+v", evs)
 	}
 }
+
+func TestContinues(t *testing.T) {
+	a := New()
+	for _, args := range [][]string{{"exec", "resume", "--last", "--", "go"}, {"exec", "--sandbox", "read-only", "resume", "id"}, {"e", "resume", "--last"}, {"resume", "--last"}, {"-C", "x", "fork"}} {
+		if !a.Continues(args) {
+			t.Errorf("%q continues", args)
+		}
+	}
+	for _, args := range [][]string{{"exec", "--", "resume"}, {"exec", "fix it"}, {"-m", "resume", "exec", "go"}, {"login"}, nil} {
+		if a.Continues(args) {
+			t.Errorf("%q is new", args)
+		}
+	}
+}

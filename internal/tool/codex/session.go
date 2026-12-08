@@ -58,6 +58,19 @@ func command(args []string) (string, int) {
 	return "", -1
 }
 
+// Continues reports whether args open a saved conversation: resume, fork
+// or exec resume.
+func (*Adapter) Continues(args []string) bool {
+	switch cmd, i := command(args); cmd {
+	case "resume", "fork":
+		return true
+	case "exec", "e":
+		next, _ := command(args[i+1:])
+		return next == "resume"
+	}
+	return false
+}
+
 // resumeFlags choose which conversation resume or fork opens; a resumed run
 // names it instead.
 var resumeFlags = []string{"--last", "--all", "--include-non-interactive"}
