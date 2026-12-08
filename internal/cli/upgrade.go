@@ -335,6 +335,10 @@ func upgradeApp(cmd *cobra.Command, latest string, check, quiet bool) error {
 	if err != nil {
 		return fmt.Errorf("updating Aims Usage: %w", err)
 	}
+	if replaced.Version == "" {
+		ui.Done("Aims Usage %s or newer is already installed", strings.TrimPrefix(latest, "v"))
+		return nil
+	}
 	ui.Done("Aims Usage %s installed; the old %s is at %s", strings.TrimPrefix(latest, "v"), replaced.Version, fsx.Tildify(replaced.Kept))
 	return nil
 }

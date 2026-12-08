@@ -325,3 +325,18 @@ func TestUpgradeAppFallsBackToTheCLIReleaseWithoutALookup(t *testing.T) {
 		t.Fatalf("current app: %q %v", got, asked)
 	}
 }
+
+func TestUpgradeAppReportsAnAppInstalledMeanwhile(t *testing.T) {
+	installedApp(t, "0.9.1")
+	replace(t, &appVersion, "v0.10.1")
+	replace(t, &updateApp, func(context.Context, string, io.Writer) (desktop.Replaced, error) {
+		return desktop.Replaced{}, nil
+	})
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	var err error
+	got := stderrOf(t, func() { err = upgradeApp(cmd, "v0.10.1", false, true) })
+	if err != nil || !strings.Contains(got, "Aims Usage 0.10.1 or newer is already installed") || strings.Contains(got, "the old") {
+		t.Fatalf("%q: %v", got, err)
+	}
+}

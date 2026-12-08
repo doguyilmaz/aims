@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -195,33 +196,89 @@ func TestUpdateKeepsTheOldCopyNextToTheAppWithoutATrash(t *testing.T) {
 	}
 }
 
-func TestUpdateKeepsAnAppReplacedWhileItDownloaded(t *testing.T) {
-	// The staged copy's signature check stands in for the download window:
-	// another updater installs a newer copy just before the swap.
-	newer := fakeBundle(t, t.TempDir())
-	if err := os.WriteFile(filepath.Join(newer, "newer"), nil, 0600); err != nil {
+// bundleAt makes an app of version with a marker file named after it.
+func bundleAt(t *testing.T, version string) string {
+	t.Helper()
+	b := fakeBundle(t, t.TempDir())
+	if err := exec.Command("/usr/bin/plutil", "-replace", "CFBundleShortVersionString", "-string", version, filepath.Join(b, "Contents", "Info.plist")).Run(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_NEWER", newer)
-	fakeTools(t, map[string]string{
-		"hdiutil":  fakeAttach,
-		"codesign": `case "$*" in *.aims-usage-install-*) mv "$FAKE_DEST" "$FAKE_DEST.moved" && cp -R "$FAKE_NEWER" "$FAKE_DEST";; esac`,
-	})
-	release, _ := fakeRelease(t)
-	useRelease(t, release)
-	home, dest := installedApp(t, "0.2.0")
-	t.Setenv("FAKE_DEST", dest)
-	fakeSession(t, dest, 0)
-	if _, err := Update(t.Context(), "v0.3.0", io.Discard); err == nil || !strings.Contains(err.Error(), "changed during the update") {
-		t.Fatalf("swapped over a concurrent install: %v", err)
+	if err := os.WriteFile(filepath.Join(b, "v"+version), nil, 0600); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dest, "newer")); err != nil {
-		t.Fatal("the concurrent install was replaced")
+	return b
+}
+
+// installMeanwhile has codesign install $FAKE_NEWER over the app once, when
+// it checks a path matching pattern.
+func installMeanwhile(pattern string) string {
+	return `case "$*" in ` + pattern + `) [ -e "$FAKE_DEST.moved" ] || { mv "$FAKE_DEST" "$FAKE_DEST.moved" && cp -R "$FAKE_NEWER" "$FAKE_DEST"; };; esac`
+}
+
+func TestUpdateNeverDowngradesAnAppInstalledWhileItDownloaded(t *testing.T) {
+	// The disk image check runs between the download and the install: another
+	// updater (Sparkle or a second aims) installs a release there.
+	for _, version := range []string{"0.3.0", "0.4.0"} {
+		t.Run(version, func(t *testing.T) {
+			t.Setenv("FAKE_NEWER", bundleAt(t, version))
+			fakeTools(t, map[string]string{"hdiutil": fakeAttach, "codesign": installMeanwhile("*.dmg")})
+			release, _ := fakeRelease(t)
+			useRelease(t, release)
+			home, dest := installedApp(t, "0.2.0")
+			t.Setenv("FAKE_DEST", dest)
+			app := exec.Command("/bin/sleep", "30")
+			if err := app.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = app.Process.Kill() })
+			openLog := fakeSession(t, dest, app.Process.Pid)
+			if r, err := Update(t.Context(), "v0.3.0", io.Discard); err != nil || r != (Replaced{}) {
+				t.Fatalf("replaced %+v: %v", r, err)
+			}
+			if _, err := os.Stat(filepath.Join(dest, "v"+version)); err != nil {
+				t.Fatalf("%s was replaced", version)
+			}
+			if trashed, _ := filepath.Glob(filepath.Join(home, ".Trash", "*")); len(trashed) != 0 {
+				t.Fatalf("trashed %v", trashed)
+			}
+			if leftovers, _ := filepath.Glob(filepath.Join(home, "Applications", ".aims-usage-install-*")); len(leftovers) != 0 {
+				t.Fatalf("staging left behind: %v", leftovers)
+			}
+			if _, err := os.Stat(openLog); !os.IsNotExist(err) || app.Process.Signal(syscall.Signal(0)) != nil {
+				t.Fatal("restarted the app for an update it did not install")
+			}
+		})
 	}
-	if trashed, _ := filepath.Glob(filepath.Join(home, ".Trash", "*")); len(trashed) != 0 {
-		t.Fatalf("trashed %v", trashed)
-	}
-	if leftovers, _ := filepath.Glob(filepath.Join(home, "Applications", ".aims-usage-install-*")); len(leftovers) != 0 {
-		t.Fatalf("staging left behind: %v", leftovers)
+}
+
+func TestUpdateKeepsAnAppReplacedWhileItCopied(t *testing.T) {
+	// The staged copy's signature check runs after the installed version was
+	// read: another updater installs a copy just before the swap.
+	for _, tc := range []struct {
+		version string
+		fails   bool
+	}{{"0.4.0", false}, {"0.2.5", true}} {
+		t.Run(tc.version, func(t *testing.T) {
+			t.Setenv("FAKE_NEWER", bundleAt(t, tc.version))
+			fakeTools(t, map[string]string{"hdiutil": fakeAttach, "codesign": installMeanwhile("*.aims-usage-install-*")})
+			release, _ := fakeRelease(t)
+			useRelease(t, release)
+			home, dest := installedApp(t, "0.2.0")
+			t.Setenv("FAKE_DEST", dest)
+			fakeSession(t, dest, 0)
+			r, err := Update(t.Context(), "v0.3.0", io.Discard)
+			if tc.fails != (err != nil && strings.Contains(err.Error(), "changed during the update")) || (!tc.fails && err != nil) || r != (Replaced{}) {
+				t.Fatalf("replaced %+v: %v", r, err)
+			}
+			if _, err := os.Stat(filepath.Join(dest, "v"+tc.version)); err != nil {
+				t.Fatal("the concurrent install was replaced")
+			}
+			if trashed, _ := filepath.Glob(filepath.Join(home, ".Trash", "*")); len(trashed) != 0 {
+				t.Fatalf("trashed %v", trashed)
+			}
+			if leftovers, _ := filepath.Glob(filepath.Join(home, "Applications", ".aims-usage-install-*")); len(leftovers) != 0 {
+				t.Fatalf("staging left behind: %v", leftovers)
+			}
+		})
 	}
 }
