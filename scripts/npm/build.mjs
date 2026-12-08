@@ -136,6 +136,25 @@ if (flag === '--publish') {
     // only from a public repository.
     const args = ['publish', '--access', 'public'];
     if (version.includes('-')) args.push('--tag', 'next');
+    else if (olderThan(version, latestOnNpm())) args.push('--tag', 'older');
     execFileSync('npm', args, { cwd: out, stdio: 'inherit' });
   }
+}
+
+// latestOnNpm is the package's "latest" version, "" when it has none yet.
+function latestOnNpm() {
+  try {
+    return execFileSync('npm', ['view', name, 'dist-tags.latest'], { stdio: 'pipe' }).toString().trim();
+  } catch {
+    return '';
+  }
+}
+
+// olderThan reports whether release version a comes before b; releases
+// published out of order must not move "latest" back.
+function olderThan(a, b) {
+  if (!/^\d+\.\d+\.\d+$/.test(b)) return false;
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
 }
