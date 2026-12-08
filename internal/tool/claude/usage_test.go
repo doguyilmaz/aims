@@ -146,3 +146,17 @@ func TestUsageReadsModelLimitsAndUsableResets(t *testing.T) {
 		t.Fatal("an exhausted inventory was reported as unavailable")
 	}
 }
+
+// Legacy model windows stay in the account's windows for display, marked as
+// one model's own so routing leaves them out; the account's are not.
+func TestLegacyModelWindowsAreModelScoped(t *testing.T) {
+	windows, ok := parseUsage([]byte(`{"five_hour":{"utilization":4},"seven_day":{"utilization":10},"seven_day_opus":{"utilization":100},"seven_day_sonnet":{"utilization":99}}`))
+	if !ok || len(windows) != 4 {
+		t.Fatalf("parsed %+v", windows)
+	}
+	for _, w := range windows {
+		if want := w.Label == "Opus 7d" || w.Label == "Sonnet 7d"; w.ModelScoped() != want {
+			t.Errorf("%s: model scoped %v", w.Label, w.ModelScoped())
+		}
+	}
+}
