@@ -191,3 +191,21 @@ func TestStaleEvaluationCannotDeleteNewRegistrationCache(t *testing.T) {
 		t.Fatalf("stale evaluation removed current usage: %+v", ps)
 	}
 }
+
+func TestRateLimitedUsageRestsBeforeAskingAgain(t *testing.T) {
+	cfg, adapter := setup(t)
+	limited := tool.Probe{Status: tool.ProbeError, UsageError: "rate limited", UsageRest: 5 * time.Minute}
+	a := &passiveUsageReader{Adapter: adapter, result: limited}
+	ReadUsage(t.Context(), cfg, a, "a")
+	a.result = tool.Probe{Status: tool.ProbeOK, UsageReported: true, Windows: []tool.Window{{Label: "7d", Percent: 2}}}
+	if p, _ := ReadUsage(t.Context(), cfg, a, "a"); a.usageCalls != 1 || p.UsageError != "rate limited" {
+		t.Fatalf("asked again during the rest: calls=%d probe=%+v", a.usageCalls, p)
+	}
+	old := config.Now
+	config.Now = func() time.Time { return now.Add(5 * time.Minute) }
+	t.Cleanup(func() { config.Now = old })
+	ReadUsage(t.Context(), cfg, a, "a")
+	if ps := config.LoadStateFor(cfg).Get(a.ID(), "a"); a.usageCalls != 2 || ps.UsageError != "" || !ps.UsageRestUntil.IsZero() {
+		t.Fatalf("did not ask after the rest: calls=%d state=%+v", a.usageCalls, ps)
+	}
+}

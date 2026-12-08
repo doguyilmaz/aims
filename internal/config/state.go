@@ -44,9 +44,11 @@ type ProfileState struct {
 	Usage            *Usage    `json:"usage,omitempty"`
 	UsageError       string    `json:"usageError,omitempty"`
 	UsageAttemptedAt time.Time `json:"usageAttemptedAt,omitzero"`
-	Account          *Account  `json:"account,omitempty"`
-	AccountRevision  string    `json:"accountRevision,omitempty"`
-	LastUsedAt       time.Time `json:"lastUsedAt,omitzero"`
+	// UsageRestUntil: the provider rate limited usage reads until then.
+	UsageRestUntil  time.Time `json:"usageRestUntil,omitzero"`
+	Account         *Account  `json:"account,omitempty"`
+	AccountRevision string    `json:"accountRevision,omitempty"`
+	LastUsedAt      time.Time `json:"lastUsedAt,omitzero"`
 }
 
 // State is ~/.aims/state.json.

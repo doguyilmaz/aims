@@ -449,6 +449,8 @@ type Probe struct {
 	// report. UsageError does not change the provider's session eligibility.
 	UsageReported bool
 	UsageError    string
+	// UsageRest is how long the provider asked not to be asked again.
+	UsageRest time.Duration
 }
 
 // Identity is the account a provider says a login belongs to.

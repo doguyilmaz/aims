@@ -160,3 +160,18 @@ func TestLegacyModelWindowsAreModelScoped(t *testing.T) {
 		}
 	}
 }
+
+func TestRateLimitedUsageAsksForARest(t *testing.T) {
+	for _, tc := range []struct {
+		retryAfter string
+		want       time.Duration
+	}{{"", 5 * time.Minute}, {"120", 2 * time.Minute}, {"5", time.Minute}, {"7200", 30 * time.Minute}, {"Wed, 21 Oct 2026 07:28:00 GMT", 5 * time.Minute}} {
+		client := usageClient()
+		client.Transport = usageTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {tc.retryAfter}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		})
+		if p := fetchUsage(t.Context(), client, "fixture-secret", ""); p.UsageRest != tc.want {
+			t.Errorf("Retry-After %q: rest %v, want %v", tc.retryAfter, p.UsageRest, tc.want)
+		}
+	}
+}
