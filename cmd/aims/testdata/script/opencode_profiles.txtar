@@ -1,0 +1,185 @@
+[windows] skip 'the fake opencode is a shell script'
+
+# A stand-in opencode keeps its login under $XDG_DATA_HOME/opencode (default
+# ~/.local/share/opencode). Without --standalone it reaches the background
+# service of its state dir, which it marks with service.json. Every call is
+# logged with the environment aims gave it.
+chmod 755 fake-opencode
+env AIMS_OPENCODE_BIN=$WORK/fake-opencode
+env OPENCODE_API_KEY=parent-key
+env OPENCODE_DB=parent.db
+mkdir home/.local/share/opencode
+cp native-ws home/.local/share/opencode/ws
+cp native-name home/.local/share/opencode/name
+cp native-token home/.local/share/opencode/token
+
+# Without profiles, usage is the native reading, as before, on the user's service.
+exec aims usage opencode --json --refresh
+stdout '"id":"go","name":"Acme · Go"'
+stdout '"id":"b1","name":"Acme"'
+! stdout '"profile"'
+grep '^api GET /api/experimental/usage/limits standalone= data= state= db=parent.db key=parent-key$' calls
+exec aims usage reset add opencode go --at 2099-01-01T00:00:00Z --label 'native reminder'
+exec aims status --json
+! stdout opencode
+
+# A new profile gets an empty store; the native login stays visible.
+exec aims add opencode work
+stderr 'added OpenCode profile work'
+stderr 'aims add opencode <name> --existing'
+exists home/.aims/profiles/opencode/work
+! exec aims add opencode other --share none
+stderr 'OpenCode profiles share nothing'
+exec aims usage opencode --json
+stdout '"id":"go"'
+stdout '"id":"work","name":"work"'
+stdout '"profile":"work"'
+
+# Its read moves data and state, drops the parent's key and database, and runs
+# on a private server: no service is left in the profile.
+exec aims usage opencode@work --json --refresh
+stdout '"errorKind":"signIn"'
+grep '^--standalone api GET /api/experimental/usage/limits standalone=1 data='$WORK'/home/.aims/profiles/opencode/work/data state='$WORK'/home/.aims/profiles/opencode/work/state db= key=$' calls
+! exists home/.aims/profiles/opencode/work/state/opencode/service.json
+
+# Logging work in runs opencode auth login for the Console in the profile's store.
+env FAKE_OC_WS=ws-1
+env FAKE_OC_NAME=Acme
+exec aims login opencode work
+stderr 'opencode/work is logged in as workspace Acme'
+! stderr 'already used'
+grep '^--standalone auth login opencode standalone=1 data='$WORK'/home/.aims/profiles/opencode/work/data state='$WORK'/home/.aims/profiles/opencode/work/state db= key=$' calls
+! exists home/.aims/profiles/opencode/work/state/opencode/service.json
+
+# Adopting the native login moves its rows, history and reminder to the
+# profile, and warns that work is the same workspace.
+exec aims add opencode personal --existing
+stderr 'using the login in ~/.local/share/opencode'
+stderr 'personal is logged in as workspace Acme'
+stderr 'opencode/personal is workspace Acme, already used by work'
+! exec aims add opencode again --existing
+stderr 'already uses OpenCode''s own login'
+exec aims usage opencode --json --history
+! stdout '"id":"go"'
+stdout '"id":"personal/go","name":"personal · Acme · Go"'
+stdout '"id":"personal/b1","name":"personal · Acme"'
+stdout '"opencode/personal/go":\{'
+stdout '"provider":"opencode","row":"personal/go"'
+grep '"XDG_DATA_HOME": ""' home/.aims/meter-profiles.json
+grep '"OPENCODE_DB": "parent.db"' home/.aims/meter-profiles.json
+exec aims status opencode --json
+stdout '"kind": "meter"'
+stdout '"sameAs": "work"'
+! stdout '"email"'
+
+# The adopted login keeps the user's own store and service, without the key.
+exec aims usage opencode@personal --json --refresh
+grep '^api GET /api/experimental/usage/limits standalone= data= state= db=parent.db key=$' calls
+
+# Logging in again to the same workspace warns; another one clears it.
+exec aims login opencode work
+stderr 'already used by personal'
+env FAKE_OC_WS=ws-2
+env FAKE_OC_NAME=Beta
+exec aims login opencode work
+! stderr 'already used'
+exec aims status opencode --json
+! stdout sameAs
+exec aims usage opencode@work --json --refresh
+stdout '"id":"work/go","name":"work · Beta · Go"'
+stdout '"pct":40'
+! stdout '"personal'
+
+# status --json stays as it was; --meters adds the meters.
+exec aims status --json
+! stdout opencode
+exec aims status --json --meters
+stdout '"tool": "opencode"'
+stdout '"name": "work"'
+
+# use and hold change the store only.
+exec aims use opencode personal
+stderr 'opencode/personal is the active OpenCode profile'
+exec aims hold opencode work
+stderr 'opencode/work is on hold'
+exec aims hold opencode work --off
+
+# Logout runs opencode auth logout in the profile's store.
+exec aims logout opencode work
+stderr 'opencode/work is logged out'
+grep '^--standalone auth logout opencode standalone=1 data='$WORK'/home/.aims/profiles/opencode/work/data' calls
+! exists home/.aims/profiles/opencode/work/data/opencode/token
+exists home/.local/share/opencode/token
+
+# Removing the adopted profile shows the native login as before.
+! exec aims rm opencode personal --purge --yes
+stderr 'never deletes'
+exec aims rm opencode personal
+exec aims usage opencode --json --history
+stdout '"id":"go"'
+stdout '"opencode/go":\{'
+stdout '"provider":"opencode","row":"go"'
+exists home/.local/share/opencode/token
+
+# Purging a profile deletes only its folder.
+exec aims rm opencode work --purge --yes
+stderr 'deleted ~/.aims/profiles/opencode/work'
+! exists home/.aims/profiles/opencode/work
+exists home/.local/share/opencode/token
+
+# No token, and no raw workspace ID, reached aims' files.
+! grep SECRET home/.aims/meter-profiles.json
+! grep SECRET home/.aims/meters.json
+! grep SECRET home/.aims/usage-history.json
+! grep 'ws-1|ws-2' home/.aims/meters.json
+! grep 'ws-1|ws-2' home/.aims/meter-profiles.json
+
+# wipe deletes the profiles aims made and keeps the tool's own login.
+exec aims add opencode extra
+exec aims add opencode mine --existing
+exec aims wipe -y
+stderr 'extra logged out and deleted ~/.aims/profiles/opencode/extra'
+stderr 'mine forgotten, its login kept'
+! exists home/.aims/profiles/opencode
+! exists home/.aims/meter-profiles.json
+exists home/.local/share/opencode/token
+
+-- native-ws --
+ws-1
+-- native-name --
+Acme
+-- native-token --
+SECRET-TOKEN
+-- fake-opencode --
+#!/bin/sh
+data=${XDG_DATA_HOME:-$HOME/.local/share}/opencode
+state=${XDG_STATE_HOME:-$HOME/.local/state}/opencode
+standalone=
+if [ "$1" = --standalone ]; then standalone=1; fi
+echo "$* standalone=$standalone data=$XDG_DATA_HOME state=$XDG_STATE_HOME db=$OPENCODE_DB key=$OPENCODE_API_KEY" >> "$WORK/calls"
+[ "$1" = --standalone ] && shift
+if [ -z "$standalone" ]; then
+	mkdir -p "$state"
+	echo '{"url":"http://127.0.0.1:1"}' > "$state/service.json"
+fi
+case "$1 $2" in
+"auth login")
+	mkdir -p "$data"
+	echo "$FAKE_OC_WS" > "$data/ws"
+	echo "$FAKE_OC_NAME" > "$data/name"
+	echo SECRET-TOKEN > "$data/token"
+	;;
+"auth logout")
+	rm -f "$data/ws" "$data/name" "$data/token"
+	;;
+"api GET")
+	if [ ! -f "$data/token" ]; then
+		echo '{"location":{"directory":"/"},"data":null}'
+		exit 0
+	fi
+	printf '{"data":{"workspace":{"id":"%s","name":"%s","usageURL":"https://example.invalid"},"go":{"weekly":{"percent":40,"limited":false,"resetsAt":4070908800000}},"budgets":[{"id":"b1","limit":50,"spent":10,"per":"set","resetsAt":4070908800000}]}}\n' "$(cat "$data/ws")" "$(cat "$data/name")"
+	;;
+*)
+	exit 2
+	;;
+esac

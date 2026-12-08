@@ -51,7 +51,7 @@ type Row struct {
 	Error       string             `json:"error,omitempty"`
 	ErrorKind   string             `json:"errorKind,omitempty"`
 	AttemptedAt time.Time          `json:"attemptedAt,omitzero"`
-	// Profile names the account of a Grok profile row.
+	// Profile names the account of a Grok or OpenCode profile row.
 	Profile string `json:"profile,omitempty"`
 }
 
@@ -131,7 +131,7 @@ func Load(filter string) (Snapshot, error) {
 			s.Providers = []Provider{p}
 			return s, nil
 		}
-		return Snapshot{}, fmt.Errorf("unknown usage provider %q (claude, codex, kiro, grok, grok@<profile>, agy, opencode)", filter)
+		return Snapshot{}, fmt.Errorf("unknown usage provider %q (claude, codex, kiro, grok, grok@<profile>, agy, opencode, opencode@<profile>)", filter)
 	}
 	return s, nil
 }
@@ -168,8 +168,9 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 			continue
 		}
 		for i, r := range m.Rows {
-			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = meter.ProfileRowID(m.Profile, r, i), r.Detail, r.Windows, m.At, "native-usage"
-			if i > 0 {
+			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = meter.ProfileRowID(id, m.Profile, r, i), r.Detail, r.Windows, m.At, "native-usage"
+			row.Name = m.Profile
+			if row.ID != m.Profile {
 				row.Name = m.Profile + " · " + r.Name
 			}
 			if row.Windows == nil {

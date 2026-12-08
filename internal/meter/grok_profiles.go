@@ -1,8 +1,6 @@
 package meter
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
@@ -43,8 +41,9 @@ func (grok) NativeHome(env []string) string {
 	return filepath.Join(homeIn(env), ".grok")
 }
 
-func (grok) LoginArgs() []string  { return []string{"login"} }
-func (grok) LogoutArgs() []string { return []string{"logout"} }
+func (grok) SingleRow() string           { return grokRow }
+func (grok) LoginArgs(Profile) []string  { return []string{"login"} }
+func (grok) LogoutArgs(Profile) []string { return []string{"logout"} }
 
 // grokAuthLimit bounds the auth file aims reads; Grok's is a few KB.
 const grokAuthLimit = 1 << 20
@@ -90,7 +89,7 @@ func parseGrokIdentity(b []byte) (Identity, bool) {
 	best, found := Identity{}, false
 	for _, k := range keys {
 		l := logins[k]
-		id := Identity{Email: strings.TrimSpace(l.Email), User: opaque("user", l.UserID), Team: opaque("team", l.TeamID)}
+		id := Identity{Email: strings.TrimSpace(l.Email), User: opaque("grok", "user", l.UserID), Team: opaque("grok", "team", l.TeamID)}
 		if id.Email == "" && id.User == "" {
 			continue
 		}
@@ -99,13 +98,4 @@ func parseGrokIdentity(b []byte) (Identity, bool) {
 		}
 	}
 	return best, found
-}
-
-// opaque is a stable, non-reversible label for an account ID.
-func opaque(kind, id string) string {
-	if id == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte("aims/grok/" + kind + "/" + id))
-	return hex.EncodeToString(sum[:8])
 }

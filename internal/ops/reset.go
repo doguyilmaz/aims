@@ -175,7 +175,11 @@ func wipe(ctx context.Context, force bool) ([]Step, error) {
 	if err != nil {
 		return steps, err
 	}
-	for _, d := range []string{filepath.Join(config.ProfilesRoot(), "claude"), filepath.Join(config.ProfilesRoot(), "codex"), filepath.Join(config.ProfilesRoot(), "grok"), config.ProfilesRoot()} {
+	dirs := []string{filepath.Join(config.ProfilesRoot(), "claude"), filepath.Join(config.ProfilesRoot(), "codex")}
+	for _, m := range meter.Profiles() {
+		dirs = append(dirs, filepath.Join(config.ProfilesRoot(), m.ID()))
+	}
+	for _, d := range append(dirs, config.ProfilesRoot()) {
 		_ = os.Remove(d) // only when empty
 	}
 

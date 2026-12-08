@@ -43,6 +43,15 @@ type target struct {
 	// profile names the target's profile, "" for the tool's own login
 	// while no profile adopted it.
 	profile string
+	prof    *Profile
+}
+
+// read asks the target's tool for its reading.
+func (t target) read(ctx context.Context, bin string) Reading {
+	if pr, ok := t.m.(profileReader); ok && t.prof != nil {
+		return pr.ReadProfile(ctx, bin, t.env, *t.prof)
+	}
+	return t.m.Read(ctx, bin, t.env)
 }
 
 // historyKey is row i's key in the usage history: "<id>/<rowID>" as aims
@@ -51,7 +60,7 @@ func (t target) historyKey(r Row, i int) string {
 	if t.profile == "" {
 		return RowKey(t.key, r, i)
 	}
-	return t.m.ID() + "/" + ProfileRowID(t.profile, r, i)
+	return t.m.ID() + "/" + ProfileRowID(t.m.ID(), t.profile, r, i)
 }
 
 // targets lists the readings of every installed meter that ids name (all
@@ -97,7 +106,7 @@ func targets(ids []string, installedOnly bool) []target {
 				continue
 			}
 			p := acc.Profiles[n]
-			out = append(out, target{m: m, key: cacheKey(m.ID(), n, p), env: envFor(pm, n, p), profile: n})
+			out = append(out, target{m: m, key: cacheKey(m.ID(), n, p), env: envFor(pm, n, p), profile: n, prof: p})
 		}
 	}
 	return out
@@ -110,6 +119,16 @@ type Reading struct {
 	Error       string    `json:"error,omitempty"`
 	At          time.Time `json:"at,omitzero"`
 	AttemptedAt time.Time `json:"attemptedAt,omitzero"`
+	// Account is whom the tool reported the reading for, when it says.
+	Account *Account `json:"account,omitempty"`
+}
+
+// Account names a reading's account without any credential: its IDs only as
+// opaque hashes.
+type Account struct {
+	Name string `json:"name,omitempty"`
+	User string `json:"user,omitempty"`
+	Team string `json:"team,omitempty"`
 }
 
 // Row is one set of windows: a model group, a workspace.
@@ -136,7 +155,7 @@ type Status struct {
 const readTimeout = 45 * time.Second
 
 // readsPerMeter caps one tool's reads at once: each Grok profile read starts
-// that home's background service.
+// that home's background service, each OpenCode one a private server.
 const readsPerMeter = 2
 
 // A refresh of every tool (the app's timer, keepalive) asks each one at most
@@ -219,7 +238,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 			defer func() { <-slot }()
 			c, cancel := context.WithTimeout(ctx, readTimeout)
 			defer cancel()
-			r := t.m.Read(c, bin, t.env)
+			r := t.read(c, bin)
 			r.At = config.Now().UTC()
 			r.AttemptedAt = r.At
 			mu.Lock()
@@ -248,7 +267,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 				committed = append(committed, usagehist.Reading{Key: byKey[id].historyKey(row, i), Windows: row.Windows, At: r.At})
 			}
 			if r.Error != "" && len(r.Rows) == 0 {
-				r.Plan, r.Rows = old.Plan, old.Rows
+				r.Plan, r.Rows, r.Account = old.Plan, old.Rows, old.Account
 				r.At = old.At // retain the age of the numbers, not the failed attempt
 			}
 			cache[id] = r
@@ -317,6 +336,7 @@ const (
 func ErrorKind(msg string) (kind string, ok bool) {
 	kind, ok = map[string]string{
 		GrokSignedOut:        KindSignIn,
+		OpenCodeSignedOut:    KindSignIn,
 		AgySignedOut:         KindSignIn,
 		AgyVerify:            KindSignIn,
 		KiroSignedOut:        KindSignIn,

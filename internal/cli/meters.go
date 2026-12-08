@@ -1,6 +1,6 @@
 package cli
 
-// Profiled meters (Grok) keep named logins the way Claude Code and Codex
+// Profiled meters (Grok, OpenCode) keep named logins the way Claude Code and Codex
 // profiles do, but stay outside the tool adapters: aims reads their usage and
 // logs them in and out, and does not run or move their sessions.
 
@@ -75,10 +75,8 @@ func meterAdd(ctx context.Context, cmd *cobra.Command, m meter.Profiled, args []
 	what := "in " + fsx.Tildify(res.Dir)
 	if existing {
 		what = "using the login in " + fsx.Tildify(res.Dir)
-		if row := meter.LegacyRow(m.ID()); row != "" {
-			_ = usage.RenameRow(m.ID(), row, name)
-		}
 	}
+	renameReminders(m, res.Renamed)
 	ui.Done("added %s profile %s %s", m.Title(), ui.Err.Bold.Render(name), ui.Err.Dim.Render(what))
 	if res.Active {
 		ui.Hint("it is the active profile")
@@ -100,10 +98,20 @@ func meterAdd(ctx context.Context, cmd *cobra.Command, m meter.Profiled, args []
 	return nil
 }
 
-// who names an identity for the terminal: its e-mail, never an ID.
+// renameReminders points the reminders of renamed usage rows at their new IDs.
+func renameReminders(m meter.Profiled, renamed []meter.RowRename) {
+	for _, r := range renamed {
+		_ = usage.RenameRow(m.ID(), r.From, r.To)
+	}
+}
+
+// who names an identity for the terminal: its e-mail or name, never an ID.
 func who(id meter.Identity) string {
 	if id.Email != "" {
 		return id.Email
+	}
+	if id.Name != "" {
+		return id.Name
 	}
 	return "an account aims cannot name"
 }
@@ -113,8 +121,8 @@ func warnSameAs(m meter.Profiled, name string, same []string, id *meter.Identity
 		return
 	}
 	acct := "the same " + m.Title() + " account"
-	if id != nil && id.Email != "" {
-		acct = id.Email
+	if id != nil && (id.Email != "" || id.Name != "") {
+		acct = who(*id)
 	}
 	ui.Warn("%s/%s is %s, already used by %s; log in again with the other account (aims login %s %s)", m.ID(), name, acct, strings.Join(same, ", "), m.ID(), name)
 }
@@ -142,12 +150,12 @@ func meterLogin(ctx context.Context, m meter.Profiled, name string, extra []stri
 	if bin == "" {
 		return fmt.Errorf("%s is not installed", m.Title())
 	}
-	env, _, err := meter.ProfileEnv(m, name)
+	env, p, err := meter.ProfileEnv(m, name)
 	if err != nil {
 		return err
 	}
 	ui.Info("logging %s in to %s", ui.Err.Bold.Render(name), m.Title())
-	code, err := proc.RunAttached(bin, append(m.LoginArgs(), extra...), env, "")
+	code, err := proc.RunAttached(bin, append(m.LoginArgs(*p), extra...), env, "")
 	if err != nil {
 		return err
 	}
@@ -157,6 +165,8 @@ func meterLogin(ctx context.Context, m meter.Profiled, name string, extra []stri
 	if err := meter.LoggedIn(m, name); err != nil {
 		return err
 	}
+	// Read before naming the account: OpenCode names it only in its usage.
+	_, readErr := meter.Refresh(ctx, m.ID()+"@"+name)
 	id, ok := meter.Identify(m, name)
 	if ok {
 		ui.Done("%s/%s is logged in as %s", m.ID(), name, who(id))
@@ -164,8 +174,8 @@ func meterLogin(ctx context.Context, m meter.Profiled, name string, extra []stri
 	} else {
 		ui.Done("%s/%s is logged in", m.ID(), name)
 	}
-	if _, err := meter.Refresh(ctx, m.ID()+"@"+name); err != nil {
-		ui.Warn("could not read the usage of %s/%s yet: %v", m.ID(), name, err)
+	if readErr != nil {
+		ui.Warn("could not read the usage of %s/%s yet: %v", m.ID(), name, readErr)
 	}
 	return nil
 }
@@ -176,11 +186,29 @@ func meterLogoutCmd(ctx context.Context, m meter.Profiled, args []string) error 
 	if err != nil {
 		return err
 	}
-	if err := meter.Logout(m, name, meter.LogoutWith(ctx)); err != nil {
+	if err := meter.Logout(m, name, logoutRunner(ctx)); err != nil {
 		return err
 	}
 	ui.Done("%s/%s is logged out", m.ID(), name)
 	return nil
+}
+
+// logoutRunner runs a tool's own logout in the terminal when there is one:
+// OpenCode asks there which login to log out.
+func logoutRunner(ctx context.Context) func(bin string, args, env []string) error {
+	if !ui.Interactive() {
+		return meter.LogoutWith(ctx)
+	}
+	return func(bin string, args, env []string) error {
+		code, err := proc.RunAttached(bin, args, env, "")
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return exitCode(code)
+		}
+		return nil
+	}
 }
 
 func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, yes bool) error {
@@ -206,16 +234,14 @@ func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, ye
 			return err
 		}
 	}
-	res, err := meter.RemoveProfile(m, name, purge, meter.LogoutWith(ctx))
+	res, err := meter.RemoveProfile(m, name, purge, logoutRunner(ctx))
 	if res.LogoutErr != nil {
 		ui.Warn("could not log %s/%s out first (%v)", m.ID(), name, res.LogoutErr)
 	}
 	if err != nil {
 		return err
 	}
-	if row := meter.LegacyRow(m.ID()); p.Existing && row != "" {
-		_ = usage.RenameRow(m.ID(), name, row)
-	}
+	renameReminders(m, res.Renamed)
 	msg := "removed " + m.ID() + " profile " + name
 	if res.Purged {
 		msg += " and deleted " + fsx.Tildify(res.Dir)
