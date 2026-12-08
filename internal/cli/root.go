@@ -115,11 +115,12 @@ var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-(rc|beta|alpha)\.?\d*)?$`)
 
 var toolAt = regexp.MustCompile(`^([a-z][a-z0-9-]*)[@:]([A-Za-z0-9][A-Za-z0-9_.-]*)$`)
 
-// rewrite turns `aims claude@work ...` into `aims run claude@work ...`.
+// rewrite turns `aims claude@work ...` into `aims run claude@work ...`, and
+// `aims grok@work ...` likewise.
 func rewrite(args []string) []string {
 	if len(args) > 0 {
 		if m := toolAt.FindStringSubmatch(args[0]); m != nil {
-			if _, ok := tools.Parse(m[1]); ok {
+			if _, ok := tools.Parse(m[1]); ok || m[1] == grokID {
 				return append([]string{"run"}, args...)
 			}
 		}
@@ -168,6 +169,7 @@ aims               # status and next steps`,
 	for _, a := range tools.All() {
 		add("daily", newToolCmd(a))
 	}
+	add("daily", newGrokCmd())
 	add("daily", newStatusCmd(), newUsageCmd(), newSessionsCmd(), newHistoryCmd())
 	if desktop.Supported() {
 		add("daily", newAppCmd())

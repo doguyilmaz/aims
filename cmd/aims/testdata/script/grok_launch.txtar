@@ -1,0 +1,70 @@
+[windows] skip 'the fake grok is a shell script'
+
+# A stand-in grok logs every call with the GROK_HOME aims gave it. Its usage
+# is $GROK_HOME/used percent, 12.5 when there is none.
+chmod 755 fake-grok
+env AIMS_GROK_BIN=$WORK/fake-grok
+
+# Without profiles, aims grok is grok on its own login, arguments untouched.
+exec aims grok chat --model x
+grep '^chat --model x home=$' calls
+! stderr .
+
+# The active profile starts when it is usable.
+env FAKE_GROK_EMAIL=work@example.com
+exec aims login grok work
+env FAKE_GROK_EMAIL=me@example.com
+exec aims login grok personal
+exec aims grok -p hi
+grep '^-p hi home='$WORK'/home/.aims/profiles/grok/work$' calls
+! stderr 'uses|usable'
+
+# A limited active profile passes the launch to the next usable one.
+cp full home/.aims/profiles/grok/work/used
+exec aims usage grok@work --json --refresh
+exec aims grok -p again
+stderr 'grok: work is .*100% .*so this session uses personal'
+grep '^-p again home='$WORK'/home/.aims/profiles/grok/personal$' calls
+
+# With none usable, the active one starts anyway, with a warning.
+exec aims hold grok personal
+exec aims grok -p held
+stderr 'no account looks usable; work is .*100%.*starting on it anyway'
+grep '^-p held home='$WORK'/home/.aims/profiles/grok/work$' calls
+
+# grok@profile pins it: no choice, no note.
+exec aims grok@personal -p pinned
+! stderr .
+grep '^-p pinned home='$WORK'/home/.aims/profiles/grok/personal$' calls
+! exec aims grok@nope
+stderr 'no grok profile "nope"'
+
+# A profile without a reading is read before the launch.
+exec aims add grok extra
+cp home/.aims/profiles/grok/personal/auth.json home/.aims/profiles/grok/extra/auth.json
+exec aims use grok extra
+exec aims grok -p fresh
+grep '^usage --json home='$WORK'/home/.aims/profiles/grok/extra$' calls
+grep '^-p fresh home='$WORK'/home/.aims/profiles/grok/extra$' calls
+
+-- full --
+100
+-- fake-grok --
+#!/bin/sh
+home=${GROK_HOME:-$HOME/.grok}
+echo "$* home=$GROK_HOME" >> "$WORK/calls"
+case "$1" in
+login)
+	mkdir -p "$home"
+	printf '{"https://auth.x.ai::client":{"email":"%s","user_id":"%s","team_id":"team-1"}}' "$FAKE_GROK_EMAIL" "$FAKE_GROK_EMAIL" > "$home/auth.json"
+	;;
+usage)
+	if [ ! -f "$home/auth.json" ]; then
+		echo 'Error: Not signed in.' >&2
+		exit 1
+	fi
+	used=12.5
+	[ -f "$home/used" ] && used=$(cat "$home/used")
+	printf '{"status":"ok","plan":"SuperGrok","period":"weekly","usedPercent":%s,"resetsAt":"2099-01-01T00:00:00Z"}\n' "$used"
+	;;
+esac

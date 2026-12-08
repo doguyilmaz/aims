@@ -293,6 +293,20 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	return Load(), err
 }
 
+// Due lists the profiles of meter id whose cached reading is missing or as
+// old as a refresh of every tool allows, as "id@profile" for Refresh.
+func Due(id string) []string {
+	cache := loadReadings()
+	now := config.Now()
+	var out []string
+	for _, t := range targets([]string{id}, true) {
+		if t.profile != "" && due(id, observedReading(cache[t.key]), now) {
+			out = append(out, id+"@"+t.profile)
+		}
+	}
+	return out
+}
+
 // RowID is a row's ID in aims usage: its own, else its name and position.
 func RowID(r Row, i int) string {
 	if r.ID != "" {

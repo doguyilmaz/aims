@@ -113,9 +113,13 @@ Run the tool as the active account (or the next usable one). All arguments go to
 
 Without `@profile`, an interactive session is watched and moves to the next usable account by itself when its account hits a limit or its login dies; see [In an interactive session](../failover#in-an-interactive-session).
 
+### `aims grok [args]`
+
+Run `grok` as the active [Grok account](#grok-and-opencode-accounts), or the first usable one in order when it is limited, logged out or on hold; aims says which. With none usable it starts on the active one and warns. Limits come from the last reading, read again first (at most 5 seconds) when it is missing or older than 5 minutes. All arguments go to `grok`. `aims grok@work` pins the account. A running Grok session never changes account. Without Grok profiles it is plain `grok`.
+
 ### `aims run <tool>[@profile] [args]`
 
-The same as the line above, spelled out.
+The same as the lines above, spelled out.
 
 ### `aims env [tool] [profile]`
 
@@ -224,7 +228,7 @@ Forgets a profile. Alias: `aims remove`. Without a profile, aims asks which acco
 
 ### Grok and OpenCode accounts
 
-`aims add`, `login`, `logout`, `rm`, `use` and `hold` also take `grok <profile>`. Each Grok profile is its own `GROK_HOME` in `~/.aims/profiles/grok/<profile>`, kept in `~/.aims/meter-profiles.json`; nothing is shared between them. aims reads each account's usage with `grok usage --json` in that home, without `XAI_API_KEY`, `GROK_CODE_XAI_API_KEY`, `GROK_AUTH` or `GROK_AUTH_PATH`, so a logged-out profile never falls back to a key. aims does not start Grok sessions on a profile yet.
+`aims add`, `login`, `logout`, `rm`, `use` and `hold` also take `grok <profile>`. Each Grok profile is its own `GROK_HOME` in `~/.aims/profiles/grok/<profile>`, kept in `~/.aims/meter-profiles.json`; nothing is shared between them. aims reads each account's usage with `grok usage --json` in that home, without `XAI_API_KEY`, `GROK_CODE_XAI_API_KEY`, `GROK_AUTH` or `GROK_AUTH_PATH`, so a logged-out profile never falls back to a key. [`aims grok`](#aims-grok-args) starts Grok on a profile.
 
 - `aims add grok personal --existing` adopts the login in `~/.grok` (or `$GROK_HOME`). Its usage row, history and reminders move from `credits` to `personal`. Until a profile adopts it, aims keeps showing that login as before.
 - `aims login grok work [-- --device-auth]` runs `grok login` in the profile's home, creating the profile first. aims then names the account from the e-mail in the home's `auth.json` and warns when another profile is logged in to the same account (`sameAs` in `aims status grok --json`).

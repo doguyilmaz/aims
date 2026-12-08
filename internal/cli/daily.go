@@ -509,6 +509,9 @@ aims run claude -p "explain this error"`,
 			if p, q, ok := strings.Cut(args[0], ":"); ok && profile == "" {
 				name, profile = p, q
 			}
+			if name == grokID {
+				return runGrok(cmd.Context(), profile, args[1:])
+			}
 			a, err := parseTool(name)
 			if err != nil {
 				return err
