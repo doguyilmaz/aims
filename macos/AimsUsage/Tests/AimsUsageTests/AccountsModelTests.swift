@@ -71,3 +71,21 @@ import UsageCore
     #expect(model.error == "Could not read meter profiles")
     #expect(calls == [["status", "--json", "--meters"]])
 }
+
+@Test @MainActor func openCodeLogsOutInTerminalAndGrokInTheBackground() async {
+    var ran: [[String]] = []
+    var opened: [[String]] = []
+    let model = AccountsModel(
+        terminalCommand: { arguments in
+            opened.append(arguments)
+            throw CocoaError(.featureUnsupported)
+        },
+        run: { arguments in
+            ran.append(arguments)
+            return Data("[]".utf8)
+        })
+    await model.logout("opencode", "work")
+    await model.logout("grok", "work")
+    #expect(opened == [["logout", "opencode", "work"]])
+    #expect(ran.contains(["logout", "grok", "work"]) && !ran.contains(["logout", "opencode", "work"]))
+}

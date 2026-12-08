@@ -228,7 +228,7 @@ func TestUnreadableStoreIsNeverOverwritten(t *testing.T) {
 func TestOpenCodeProfileEnvMovesDataAndStateTogether(t *testing.T) {
 	base := []string{"PATH=/bin", "OPENCODE_API_KEY=k", "OPENCODE_DB=/shared.db", "XDG_DATA_HOME=/native/data", "XDG_CONFIG_HOME=/cfg"}
 	env := (opencode{}).Env(base, "/p/work", Profile{})
-	for k, want := range map[string]string{"XDG_DATA_HOME": "/p/work/data", "XDG_STATE_HOME": "/p/work/state", "XDG_CONFIG_HOME": "/cfg"} {
+	for k, want := range map[string]string{"XDG_DATA_HOME": filepath.Join("/p/work", "data"), "XDG_STATE_HOME": filepath.Join("/p/work", "state"), "XDG_CONFIG_HOME": "/cfg"} {
 		if v, _ := proc.EnvValue(env, k); v != want {
 			t.Fatalf("%s = %q, want %q", k, v, want)
 		}
@@ -247,7 +247,7 @@ func TestOpenCodeProfileEnvMovesDataAndStateTogether(t *testing.T) {
 	if v, _ := proc.EnvValue(env, "OPENCODE_DB"); v != "/shared.db" {
 		t.Fatalf("adopted OPENCODE_DB = %q", v)
 	}
-	if got := (opencode{}).NativeHome([]string{"HOME=/h"}); got != filepath.Join("/h", ".local", "share", "opencode") {
+	if got := (opencode{}).NativeHome([]string{"HOME=/h", "USERPROFILE=/h"}); got != filepath.Join("/h", ".local", "share", "opencode") {
 		t.Fatalf("native home: %s", got)
 	}
 }

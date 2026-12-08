@@ -139,3 +139,19 @@ import UsageCore
     #expect(
         DockSummary(provider: codex, now: now, account: .account("missing"), deadlines: deadlines).resetAlert == nil)
 }
+
+@Test @MainActor func openCodeProfileFocusKeepsEveryRowOfThatProfile() throws {
+    let snapshot = try UsageSnapshot.decode(
+        Data(
+            #"""
+            {"schemaVersion":1,"generatedAt":"2026-11-15T00:00:00Z","providers":[{"id":"opencode","name":"OpenCode","installed":true,"rows":[
+              {"id":"work/go","name":"work · Go","profile":"work","observedAt":"2026-11-15T00:00:00Z","windows":[{"label":"5h","pct":20}]},
+              {"id":"work/b1","name":"work · Team","profile":"work","observedAt":"2026-11-15T00:00:00Z","windows":[{"label":"budget","pct":70}]},
+              {"id":"personal/go","name":"personal · Go","profile":"personal","observedAt":"2026-11-15T00:00:00Z","windows":[{"label":"5h","pct":5}]}]}]}
+            """#.utf8))
+    let provider = snapshot.providers[0]
+    #expect(DockAccountFocus.supports(provider))
+    #expect(DockAccountFocus.options(for: provider, including: .all) == [.all, .account("work"), .account("personal")])
+    #expect(DockAccountFocus.account("work").rows(in: provider).map(\.id) == ["work/go", "work/b1"])
+    #expect(DockSummary(provider: provider, now: snapshot.generatedAt, account: .account("work")).value == "70%")
+}
