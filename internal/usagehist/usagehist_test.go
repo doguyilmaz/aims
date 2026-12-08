@@ -235,6 +235,20 @@ func TestGenerationAndAccountRevisionFence(t *testing.T) {
 	}
 }
 
+func TestRenameMovesARowAndReplacesTheTarget(t *testing.T) {
+	sandbox(t)
+	_ = Add("grok/credits", "", "", []tool.Window{{Label: "7d", Percent: 40}}, base)
+	_ = Add("grok/work", "", "", []tool.Window{{Label: "7d", Percent: 90}}, base)
+	_ = Add("grok/creditsx", "", "", []tool.Window{{Label: "7d", Percent: 10}}, base)
+	if err := Rename("grok/credits", "grok/work"); err != nil {
+		t.Fatal(err)
+	}
+	b := testutil.Read(t, Path())
+	if strings.Contains(b, `"grok/credits"`) || !strings.Contains(b, `"grok/creditsx"`) || !strings.Contains(b, `"grok/work"`) || strings.Contains(b, ",90]") {
+		t.Fatalf("after rename: %s", b)
+	}
+}
+
 func TestRemoveForgetsTheProfileAndItsGroups(t *testing.T) {
 	sandbox(t)
 	add(t, base, 30, time.Time{})

@@ -139,7 +139,7 @@ func wipe(ctx context.Context, force bool) ([]Step, error) {
 	if err != nil {
 		return steps, err
 	}
-	for _, d := range []string{filepath.Join(config.ProfilesRoot(), "claude"), filepath.Join(config.ProfilesRoot(), "codex"), config.ProfilesRoot()} {
+	for _, d := range []string{filepath.Join(config.ProfilesRoot(), "claude"), filepath.Join(config.ProfilesRoot(), "codex"), filepath.Join(config.ProfilesRoot(), "grok"), config.ProfilesRoot()} {
 		_ = os.Remove(d) // only when empty
 	}
 

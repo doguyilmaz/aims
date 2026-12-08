@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -350,6 +351,46 @@ func Snapshot(provider string) (map[string]map[string][]Point, error) {
 		out[key] = windows
 	}
 	return out, nil
+}
+
+// Rename moves the rows keyed from, and those below it, to to, replacing what
+// to had. A busy or unreadable file is left as is.
+func Rename(from, to string) error {
+	if from == to || from == "" || to == "" {
+		return nil
+	}
+	if _, err := os.Stat(Path()); os.IsNotExist(err) {
+		return nil
+	}
+	unlock, ok, err := fsx.Lock(Path(), lockWait)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrBusy
+	}
+	defer unlock()
+	h, err := read()
+	if err != nil {
+		return nil
+	}
+	moved := map[string]*series{}
+	for k, s := range h.Series {
+		if k == from || strings.HasPrefix(k, from+"/") {
+			moved[to+strings.TrimPrefix(k, from)] = s
+			delete(h.Series, k)
+		}
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	for k := range h.Series {
+		if k == to || strings.HasPrefix(k, to+"/") {
+			delete(h.Series, k)
+		}
+	}
+	maps.Copy(h.Series, moved)
+	return write(h)
 }
 
 // Remove forgets a profile's rows, its model groups included. The generation

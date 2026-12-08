@@ -27,7 +27,7 @@ import (
 )
 
 func newStatusCmd() *cobra.Command {
-	var live, verify, asJSON bool
+	var live, verify, asJSON, meters bool
 	cmd := &cobra.Command{
 		Use:     "status [tool]",
 		Aliases: []string{"ls"},
@@ -35,10 +35,17 @@ func newStatusCmd() *cobra.Command {
 		Example: `aims status
 aims status codex --live
 aims status --verify
-aims status --json`,
+aims status --json
+aims status --json --meters   # Grok profiles too`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeTools,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if m, ok, err := meterArg(args); ok {
+				if err != nil {
+					return err
+				}
+				return printMeterStatus(cmd, m, asJSON)
+			}
 			var ids []tool.ID
 			if len(args) == 1 {
 				a, err := parseTool(args[0])
@@ -52,9 +59,13 @@ aims status --json`,
 					return err
 				}
 			}
+			if meters {
+				return printStatusWithMeters(cmd.Context(), cmd, ids, asJSON, verify)
+			}
 			return printStatus(cmd.Context(), cmd, ids, asJSON, verify)
 		},
 	}
+	cmd.Flags().BoolVar(&meters, "meters", false, "also list the Grok profiles")
 	cmd.Flags().BoolVar(&live, "live", false, "ask the providers (Codex: free account API; Claude: a one-word prompt; other tools: their usage commands)")
 	cmd.Flags().BoolVar(&verify, "verify", false, "ask Claude and Codex which account each login belongs to (free; changes nothing)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
@@ -161,6 +172,7 @@ func newUsageCmd() *cobra.Command {
 aims usage --refresh --json
 aims usage --json --history
 aims usage codex
+aims usage grok@work --refresh
 aims usage agy`,
 		Args: cobra.MaximumNArgs(1),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -247,7 +259,8 @@ aims usage agy`,
 			if filter == "" || !core {
 				ms = meter.Load()
 				if filter != "" {
-					ms = slices.DeleteFunc(ms, func(m meter.Status) bool { return m.ID != filter })
+					id, profile := meter.ParseTarget(filter)
+					ms = slices.DeleteFunc(ms, func(m meter.Status) bool { return m.ID != id || (profile != "" && m.Profile != profile) })
 				}
 			}
 			out := cmd.OutOrStdout()
@@ -300,6 +313,12 @@ aims use --global work   # every folder without an order of its own`,
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if m, ok, err := meterArg(args); ok {
+				if err != nil {
+					return err
+				}
+				return meterUse(m, args) // one active profile everywhere: --global changes nothing
+			}
 			var a tool.Adapter
 			var name string
 			var err error
