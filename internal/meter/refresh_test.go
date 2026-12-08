@@ -184,7 +184,7 @@ func TestRefreshOfEveryToolSparesRecentlyAskedOnes(t *testing.T) {
 		all = append(all, fixtureMeter{id: id, calls: n})
 	}
 	if err := fsx.WriteJSON(path(), map[string]Reading{
-		"recent": {AttemptedAt: now.Add(-5 * time.Minute)},
+		"recent": {AttemptedAt: now.Add(-2 * time.Minute)},
 		"stale":  {AttemptedAt: now.Add(-20 * time.Minute)},
 		"verify": {Error: AgyVerify, AttemptedAt: now.Add(-30 * time.Minute)},
 	}, 0o600); err != nil {
