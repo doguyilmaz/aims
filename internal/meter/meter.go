@@ -110,18 +110,24 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	var mu sync.Mutex
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
-	previous := loadReadings()
+	bins := map[string]string{}
+	var asked []Meter
 	for _, m := range all {
 		if len(ids) > 0 && !slices.Contains(ids, m.ID()) {
 			continue
 		}
-		if len(ids) == 0 && !due(observedReading(previous[m.ID()]), config.Now()) {
+		if bin := binOf(m.ID(), m.Bin()); bin != "" {
+			bins[m.ID()] = bin
+			asked = append(asked, m)
+		}
+	}
+	mine, busy := claim(asked, len(ids) == 0)
+	defer func() { release(mine) }()
+	for _, m := range asked {
+		if !slices.Contains(mine, m.ID()) {
 			continue
 		}
-		bin := binOf(m.ID(), m.Bin())
-		if bin == "" {
-			continue
-		}
+		bin := bins[m.ID()]
 		wg.Go(func() {
 			c, cancel := context.WithTimeout(ctx, readTimeout)
 			defer cancel()
@@ -135,7 +141,11 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	}
 	wg.Wait()
 	if len(got) == 0 {
-		return nil, nil
+		if len(busy) == 0 {
+			return nil, nil
+		}
+		awaitRelease(ctx, busy)
+		return Load(), nil
 	}
 	var hist []usagehist.Reading
 	err := fsx.WithLock(path(), func() error {
@@ -164,6 +174,9 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	if err == nil {
 		_ = usagehist.Record(hist...) // optional trend data, written after the meter commit
 	}
+	release(mine)
+	mine = nil
+	awaitRelease(ctx, busy)
 	return Load(), err
 }
 
