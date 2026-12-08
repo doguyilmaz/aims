@@ -94,11 +94,17 @@ func kiroCheck(l kiroLogin, now time.Time) kiroState {
 
 func (kiro) Read(ctx context.Context, bin string) Reading {
 	if _, err := os.Stat(kiroDB()); os.IsNotExist(err) {
+		if os.Getenv("KIRO_API_KEY") != "" {
+			return Reading{Error: KiroLoginMethod}
+		}
 		return Reading{Error: KiroSignedOut}
 	}
 	l, err := kiroLoad(ctx)
 	if err != nil {
 		return Reading{Error: "could not read Kiro’s local login database with sqlite3"}
+	}
+	if l.Token == "" && os.Getenv("KIRO_API_KEY") != "" {
+		l.Other = true
 	}
 	s := kiroCheck(l, time.Now())
 	if s.Renew {

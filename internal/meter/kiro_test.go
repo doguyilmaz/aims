@@ -122,3 +122,13 @@ func TestKiroRenewalGoesThroughKiroCli(t *testing.T) {
 		})
 	}
 }
+
+func TestKiroAPIKeyIsNotASignOut(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("KIRO_API_KEY", "k")
+	if got := (kiro{}).Read(t.Context(), "kiro-cli"); got.Error != KiroLoginMethod {
+		t.Fatalf("Read = %q, want %q", got.Error, KiroLoginMethod)
+	}
+}
