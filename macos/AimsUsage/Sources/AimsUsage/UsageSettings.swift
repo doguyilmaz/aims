@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UsageCore
 
 struct UsageSettings: View {
     @Bindable var model: UsageModel
@@ -114,11 +115,16 @@ struct UsageSettings: View {
             }
             Section {
                 Toggle("Refresh providers automatically", isOn: $model.automaticRefresh)
+                Picker("Check provider quotas", selection: $model.refreshCadence) {
+                    ForEach(RefreshPolicy.Cadence.allCases, id: \.self) { cadence in
+                        Text(cadence.title).tag(cadence)
+                    }
+                }.disabled(!model.automaticRefresh)
             } header: {
                 Text("Refresh")
             } footer: {
                 Text(
-                    "Automatic refresh reads provider quotas without a model prompt. Claude Code owns renewal of its login. No credits are bought or resets redeemed."
+                    "Adaptive checks more often near a limit and less often when idle. Longer intervals reduce provider requests. The local cache is still checked every minute."
                 )
             }
             Section("Updates") { AppUpdateSettings(updater: model.updater) }

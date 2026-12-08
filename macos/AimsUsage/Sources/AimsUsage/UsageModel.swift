@@ -169,6 +169,9 @@ final class UsageModel {
         commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        automaticRefresh = pathDefaults.object(forKey: "automaticRefresh") as? Bool ?? true
+        refreshCadence =
+            RefreshPolicy.Cadence(rawValue: pathDefaults.integer(forKey: "providerRefreshMinutes")) ?? .adaptive
         additionalPaths = pathDefaults.string(forKey: "additionalPaths") ?? ""
         executablePath = pathDefaults.string(forKey: "executablePath") ?? ""
         self.commandRunner = commandRunner
@@ -220,7 +223,8 @@ final class UsageModel {
             if !selectedHome.isEmpty {
                 var isDirectory: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: selectedHome, isDirectory: &isDirectory),
-                    isDirectory.boolValue else { throw UsageError.missingDataFolder }
+                    isDirectory.boolValue
+                else { throw UsageError.missingDataFolder }
             }
             _ = try UsageEnvironment.make(
                 base: [:], homeDirectory: home, aimsHome: selectedHome, additionalPaths: additionalPaths)
@@ -256,8 +260,11 @@ final class UsageModel {
         shuttingDown = true
         await command?.cancelAndWait()
     }
-    var automaticRefresh = UserDefaults.standard.object(forKey: "automaticRefresh") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(automaticRefresh, forKey: "automaticRefresh") }
+    var automaticRefresh: Bool {
+        didSet { pathDefaults.set(automaticRefresh, forKey: "automaticRefresh") }
+    }
+    var refreshCadence: RefreshPolicy.Cadence {
+        didSet { pathDefaults.set(refreshCadence.rawValue, forKey: "providerRefreshMinutes") }
     }
     var showMenuPercent = UserDefaults.standard.object(forKey: "showMenuPercent") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showMenuPercent, forKey: "showMenuPercent") }
@@ -326,10 +333,11 @@ final class UsageModel {
 
     /// Recomputed on every tick, so usage that starts rising in a cached reload shortens an idle wait.
     var providerRefreshInterval: Duration {
-        RefreshPolicy.interval(snapshot: snapshot, activity: activity, now: Date(), failures: providerFailures)
+        RefreshPolicy.interval(
+            snapshot: snapshot, activity: activity, now: Date(), failures: providerFailures, cadence: refreshCadence)
     }
 
-    private var providerRefreshDue: Bool {
+    var providerRefreshDue: Bool {
         lastProviderRefresh.map { ContinuousClock.now >= $0.advanced(by: providerRefreshInterval) } ?? true
     }
 
@@ -459,7 +467,8 @@ final class UsageModel {
         let command = UsageCommand()
         self.command = command
         return try await command.run(
-            executable: executable(at: executablePath), arguments: arguments, configHome: configHome, additionalPaths: additionalPaths)
+            executable: executable(at: executablePath), arguments: arguments, configHome: configHome,
+            additionalPaths: additionalPaths)
     }
 
     private func executable(at executablePath: String) throws -> URL {

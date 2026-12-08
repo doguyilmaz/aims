@@ -5,7 +5,8 @@ import Testing
 
 private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-private func snapshot(_ percent: Double, limited: Bool = false, resetsIn: TimeInterval = 3_600) throws -> UsageSnapshot {
+private func snapshot(_ percent: Double, limited: Bool = false, resetsIn: TimeInterval = 3_600) throws -> UsageSnapshot
+{
     let resets = start.addingTimeInterval(resetsIn).ISO8601Format()
     return try UsageSnapshot.decode(
         Data(
@@ -16,6 +17,23 @@ private func snapshot(_ percent: Double, limited: Bool = false, resetsIn: TimeIn
 }
 
 private func minutes(_ value: Double) -> Date { start.addingTimeInterval(value * 60) }
+
+@Test func fixedIntervalsIgnoreActivityAndNeverShortenAfterFailures() throws {
+    var activity = UsageActivity()
+    activity.observe(try snapshot(70), at: start)
+    let hot = try snapshot(90)
+    activity.observe(hot, at: minutes(1))
+    for cadence in RefreshPolicy.Cadence.allCases where cadence != .adaptive {
+        for time in [minutes(2), minutes(40)] {
+            let intervals = (0...3).map {
+                RefreshPolicy.interval(snapshot: hot, activity: activity, now: time, failures: $0, cadence: cadence)
+            }
+            #expect(intervals.first == .seconds(60 * cadence.rawValue))
+            #expect(intervals == intervals.sorted())
+            #expect(intervals.last == .seconds(3_600))
+        }
+    }
+}
 
 @Test func refreshesFastOnlyWhileANearLimitAccountIsInUse() throws {
     var activity = UsageActivity()
@@ -73,7 +91,8 @@ private func minutes(_ value: Double) -> Date { start.addingTimeInterval(value *
     let intervals = (0...5).map {
         RefreshPolicy.interval(snapshot: reading, activity: activity, now: minutes(1), failures: $0)
     }
-    #expect(intervals == [.seconds(300), .seconds(600), .seconds(1_200), .seconds(1_200), .seconds(1_200), .seconds(1_200)])
+    #expect(
+        intervals == [.seconds(300), .seconds(600), .seconds(1_200), .seconds(1_200), .seconds(1_200), .seconds(1_200)])
 
     var hot = UsageActivity()
     hot.observe(try snapshot(81), at: start)
