@@ -135,7 +135,8 @@ if [[ -n "$public_key" && "$preview" == false ]]; then
   <key>SURequireSignedFeed</key><true/>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
   <key>SUEnableAutomaticChecks</key><true/>
-  <key>SUAutomaticallyUpdate</key><false/>
+  <key>SUAutomaticallyUpdate</key><true/>
+  <key>SUScheduledCheckInterval</key><integer>3600</integer>
   <key>SUEnableSystemProfiling</key><false/>"
 fi
 cat > "$build/Aims Usage.app/Contents/Info.plist" <<EOF

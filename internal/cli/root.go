@@ -171,7 +171,7 @@ aims               # status and next steps`,
 	add("daily", newStatusCmd(), newUsageCmd(), newSessionsCmd(), newHistoryCmd())
 	if desktop.Supported() {
 		add("daily", newAppCmd())
-		root.AddCommand(newAppUpdateCmd())
+		root.AddCommand(newAppUpdateCmd(), newCLIUpdateCmd())
 	}
 	add("accounts", newOrderCmd(), newUseCmd(), newHoldCmd(), newAddCmd(), newLogoutCmd(), newRemoveCmd())
 	add("manual", newFailoverCmd(), newMoveCmd(), newClearCmd(), newRunCmd(), newEnvCmd(), newExecCmd())
