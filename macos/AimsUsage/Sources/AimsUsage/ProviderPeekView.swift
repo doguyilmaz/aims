@@ -40,14 +40,15 @@ struct ProviderPeekView: View {
             ScrollView {
                 if let provider {
                     VStack(alignment: .leading, spacing: isMini ? 8 : 12) {
-                        if model.dockAccount(for: provider.id).canChoose(in: provider) {
+                        let account = model.dockAccount(for: provider)
+                        if account.canChoose(in: provider) {
                             DockAccountSelector(model: model, provider: provider, label: "Dock")
                         }
-                        let account = model.dockAccount(for: provider.id)
+                        let rowIDs = Set(account.rows(in: provider).map(\.id))
                         CompactProviderCard(
                             provider: provider, showHeading: false, refreshFailed: model.error != nil,
                             deadlines: (model.snapshot?.resetDeadlines ?? []).filter { deadline in
-                                provider.rows.contains { $0.id == deadline.rowID && account.includes($0) }
+                                deadline.providerID == provider.id && rowIDs.contains(deadline.rowID)
                             },
                             resetThresholds: model.edgeDockResetThresholds)
                     }

@@ -79,15 +79,18 @@ struct DockSummary {
         focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
         deadlines: [ResetDeadline] = [], resetThresholds: DockResetThresholds = .standard
     ) {
+        let rows = account.rows(in: provider)
+        let rowIDs = Set(rows.map(\.id))
+        let relevantDeadlines = account == .all ? deadlines : deadlines.filter { rowIDs.contains($0.rowID) }
         resetAlert = DockResetAlert(
-            deadlines: deadlines, providerID: provider.id, account: account, now: now, thresholds: resetThresholds)
+            deadlines: relevantDeadlines, providerID: provider.id, account: .all, now: now, thresholds: resetThresholds)
         deadlineNote = resetAlert.map { "\($0.deadline.rowID) · \($0.note(now: now))" }
         self.focus = focus
         self.valueMode = valueMode
         self.account = account
         accountTitle = account.title(in: provider)
         let providerFailure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
-        let worstRow = provider.rows.filter { account.includes($0) && $0.issue != nil }
+        let worstRow = rows.filter { $0.issue != nil }
             .max { $0.issue! < $1.issue! }
         let rowIssue = worstRow?.issue
         issue = globalError != nil ? .failed : [provider.issue, rowIssue].compactMap { $0 }.max()
@@ -96,13 +99,12 @@ struct DockSummary {
             reading = .unavailable(globalError)
             return
         }
-        if case .account(let id) = account, !provider.rows.contains(where: { $0.id == id }) {
+        if case .account(let id) = account, rows.isEmpty {
             reading = .unavailable("Selected account \(id) is not reported. Choose an account or All in Dock options.")
             return
         }
-        let readings = provider.rows.filter { row in
-            account.includes(row)
-                && (row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true)
+        let readings = rows.filter { row in
+            row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true
         }.flatMap { row in
             let state = ReadingState(row: row, provider: provider, now: now)
             // A window past its reset keeps no percentage, current or cached.

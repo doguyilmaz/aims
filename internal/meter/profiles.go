@@ -284,7 +284,7 @@ func adoptedRows(m Profiled, name string) []RowRename {
 	}
 	var out []RowRename
 	for i, r := range loadReadings()[m.ID()].Rows {
-		out = append(out, RowRename{RowID(r, i), ProfileRowID(m.ID(), name, r, i)})
+		out = append(out, RowRename{RowID(r, i), profileRowID(m.ID(), name, r, i)})
 	}
 	return out
 }
@@ -367,7 +367,7 @@ func forget(id, key, name string) {
 		delete(cache, key)
 		return fsx.WriteJSON(path(), cache, 0o600)
 	})
-	_ = usagehist.Remove(tool.ID(id), name)
+	_ = usagehist.Remove(tool.ID(id), profileRowPrefix(id, name, key == id))
 }
 
 func identityOf(m Profiled, name string, p *Profile) (Identity, bool) {
@@ -601,13 +601,22 @@ func cacheKey(id, name string, p *Profile) string {
 	return id + "/" + name
 }
 
-// ProfileRowID is row i of a profile of meter id, in aims usage and its
-// history: the profile's name for a tool's single row, else the row below it.
-func ProfileRowID(id, profile string, r Row, i int) string {
-	if m, ok := ProfiledMeter(id); ok && i == 0 && m.SingleRow() != "" {
-		return profile
+// profileRowPrefix keeps a profile of aims' own that is named like the tool's
+// single row apart from that row: "@" is outside the valid profile names.
+func profileRowPrefix(id, profile string, existing bool) string {
+	if m, ok := ProfiledMeter(id); ok && !existing && profile != "" && profile == m.SingleRow() {
+		return "@" + profile
 	}
-	return profile + "/" + RowID(r, i)
+	return profile
+}
+
+// profileRowID is row i of a profile of meter id, in aims usage and its
+// history: the prefix for a tool's single row, else the row below it.
+func profileRowID(id, prefix string, r Row, i int) string {
+	if m, ok := ProfiledMeter(id); ok && i == 0 && m.SingleRow() != "" {
+		return prefix
+	}
+	return prefix + "/" + RowID(r, i)
 }
 
 // ParseTarget splits "grok@work" into a meter ID and a profile.

@@ -23,7 +23,7 @@ struct EdgeDockView: View {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in
                             TimelineView(.periodic(from: .now, by: 60)) { context in
-                                let account = model.dockAccount(for: provider.id)
+                                let account = model.dockAccount(for: provider)
                                 let summary = DockSummary(
                                     provider: provider, now: context.date, globalError: model.error,
                                     focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,

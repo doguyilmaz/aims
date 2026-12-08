@@ -12,6 +12,8 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     public let error: String?
     public let errorKind: String?
     public let attemptedAt: Date?
+    /// The named account of a meter reading, when the CLI reports one.
+    public let profile: String?
 
     public var issue: UsageIssue? { UsageIssue(error: error, kind: errorKind) }
 }

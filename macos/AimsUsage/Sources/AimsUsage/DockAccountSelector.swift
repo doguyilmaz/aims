@@ -9,14 +9,14 @@ struct DockAccountSelector: View {
     private var isMini: Bool { controlSize == .mini }
 
     var body: some View {
-        let selected = model.dockAccount(for: provider.id)
+        let selected = model.dockAccount(for: provider)
         HStack(spacing: isMini ? 6 : 8) {
             Text(label).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
                     ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
                         Button {
-                            model.setDockAccount(account, for: provider.id)
+                            model.setDockAccount(account, for: provider)
                         } label: {
                             Text(account.title(in: provider)).font(
                                 .system(size: isMini ? 10 : 11, weight: selected == account ? .semibold : .regular)

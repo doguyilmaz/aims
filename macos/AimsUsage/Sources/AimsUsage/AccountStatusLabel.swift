@@ -7,7 +7,7 @@ struct AccountStatusLabel: View {
         switch status {
         case .ready: .green
         case .needsLogin: .red
-        case .paused, .readingUnavailable: .gray
+        case .paused, .unchecked, .readingUnavailable: .gray
         default: .orange
         }
     }

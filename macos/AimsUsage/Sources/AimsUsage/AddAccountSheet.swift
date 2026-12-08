@@ -1,9 +1,12 @@
 import SwiftUI
+import UsageCore
 
 struct AddAccountSheet: View {
-    let tool: String
+    let tool: ToolAccounts
     let title: String
     let accounts: AccountsModel
+    let adopt: Bool
+    let didAdopt: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var nameFocused: Bool
     @State private var name = ""
@@ -16,72 +19,88 @@ struct AddAccountSheet: View {
         guard AccountProfileName.isValid(name) else {
             return "Use 1–40 letters, digits, dots, underscores or dashes. Start and end with a letter or digit."
         }
-        let profiles = accounts.tools.first { $0.tool == tool }?.profiles ?? []
+        let profiles = accounts.tools.first { $0.id == tool.id }?.profiles ?? []
         if profiles.contains(where: { $0.name.lowercased() == name.lowercased() }) {
             return "An account already uses this name."
         }
         return nil
     }
 
-    private var canContinue: Bool { !name.isEmpty && nameError == nil && !accounts.isBusy(tool, name) }
+    private var busy: Bool { adopt ? accounts.isBusy(tool.id) : accounts.isBusy(tool.id, name) }
+    private var canContinue: Bool { !name.isEmpty && nameError == nil && !busy }
+    private var sharing: AccountShare? { AccountCapabilities(tool).allows(.share) ? share : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add \(title) account").font(.headline)
+            Text(adopt ? "Keep this \(title) login" : "Add \(title) account").font(.headline)
             TextField("Profile name", text: $name)
                 .textFieldStyle(.roundedBorder).focused($nameFocused)
                 .onChange(of: name) { clearFeedback() }
             if let nameError {
                 Text(nameError).font(.caption).foregroundStyle(.red)
             }
-            Picker("Share with other accounts", selection: $share) {
-                ForEach(AccountShare.allCases) { option in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option.title)
-                        Text(option.detail).font(.caption).foregroundStyle(.secondary)
+            if !adopt, sharing != nil {
+                Picker("Share with other accounts", selection: $share) {
+                    ForEach(AccountShare.allCases) { option in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.title)
+                            Text(option.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag(option)
                     }
-                    .tag(option)
                 }
+                .pickerStyle(.radioGroup)
+                .onChange(of: share) { clearFeedback() }
             }
-            .pickerStyle(.radioGroup)
-            .onChange(of: share) { clearFeedback() }
-            Text("Continue in Terminal to log in with \(title).")
-                .font(.callout).foregroundStyle(.secondary)
+            if !adopt {
+                Text("Continue in Terminal to log in with \(title).")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             HStack {
-                Button(copied ? "Copied" : "Copy command") {
-                    do {
-                        try accounts.copyLogin(tool, name, share: share)
-                        copied = true
-                        error = nil
-                    } catch {
-                        self.error = error.localizedDescription
+                if !adopt {
+                    Button(copied ? "Copied" : "Copy command") {
+                        do {
+                            try accounts.copyLogin(tool.id, name, share: sharing)
+                            copied = true
+                            error = nil
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
                     }
+                    .disabled(!canContinue)
+                    .help(AccountCommand.help(AccountCommand.login(tool.id, name, share: sharing)))
                 }
-                .disabled(!canContinue)
-                .help(AccountCommand.help(AccountCommand.login(tool, name, share: share)))
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(accounts.isBusy(tool, name))
-                Button("Continue") {
+                    .disabled(busy)
+                Button(adopt ? "Keep login" : "Continue") {
                     Task {
-                        if await accounts.openLogin(tool, name, share: share) {
+                        if adopt {
+                            if await accounts.adopt(tool.id, name) {
+                                dismiss()
+                                await didAdopt()
+                            } else {
+                                error = accounts.changeErrors[tool.id]
+                            }
+                        } else if await accounts.openLogin(tool.id, name, share: sharing) {
                             dismiss()
                         } else {
-                            error = accounts.changeErrors[accounts.key(tool, name)]
+                            error = accounts.changeErrors[accounts.key(tool.id, name)]
                         }
                     }
                 }
                 .keyboardShortcut(.defaultAction).disabled(!canContinue)
+                .help(adopt ? AccountCommand.help(AccountCommand.adopt(tool.id, name)) : "Continue in Terminal")
             }
         }
         .padding(20).frame(width: 450)
         .onAppear { nameFocused = true }
-        .interactiveDismissDisabled(accounts.isBusy(tool, name))
+        .interactiveDismissDisabled(busy)
     }
 
     private func clearFeedback() {

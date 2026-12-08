@@ -4,22 +4,33 @@ import UsageCore
 struct AccountsAdvanced: View {
     let accounts: AccountsModel
 
+    private var tools: [ToolAccounts] {
+        accounts.tools.filter { tool in
+            let capabilities = AccountCapabilities(tool)
+            return tool.profiles.count > 1
+                && (capabilities.allows(.order) || (capabilities.allows(.strategy) && tool.strategy != nil))
+        }
+    }
+
     var body: some View {
-        DisclosureGroup("Advanced") {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(accounts.tools) { tool in
-                    if tool.profiles.count > 1 {
+        if !tools.isEmpty || accounts.globalThresholds != nil {
+            DisclosureGroup("Advanced") {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(tools) { tool in
+                        let capabilities = AccountCapabilities(tool)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(tool.tool == "claude" ? "Claude" : tool.title).font(.headline)
-                            if let strategy = tool.strategy { strategyPicker(tool.tool, strategy) }
-                            orderEditor(tool)
+                            if capabilities.allows(.strategy), let strategy = tool.strategy {
+                                strategyPicker(tool.tool, strategy)
+                            }
+                            if capabilities.allows(.order) { orderEditor(tool) }
                         }
                         .disabled(accounts.readOnly || accounts.isBusy(tool.tool))
                     }
+                    GlobalThresholdsSection(accounts: accounts)
                 }
-                GlobalThresholdsSection(accounts: accounts)
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
         }
     }
 

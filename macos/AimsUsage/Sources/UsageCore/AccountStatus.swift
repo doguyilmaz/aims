@@ -1,11 +1,13 @@
 import Foundation
 
-/// One tool's accounts, as aims status --json reports them.
+/// One provider's accounts, as aims status --json --meters reports them.
 public struct ToolAccounts: Decodable, Identifiable, Sendable {
     public let tool: String
     public let title: String
     public let installed: Bool
     public let profiles: [AccountStatus]
+    public let kind: String?
+    public let capabilities: Set<String>?
     /// How aims picks among usable accounts: "order" or "reset-first". nil from an aims without strategies.
     public let strategy: String?
 
@@ -15,7 +17,7 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
         try aimsDecoder().decode([Self].self, from: data)
     }
 
-    private enum CodingKeys: String, CodingKey { case tool, title, installed, profiles, strategy }
+    private enum CodingKeys: String, CodingKey { case tool, title, installed, profiles, strategy, kind, capabilities }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -24,6 +26,8 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
         installed = try c.decode(Bool.self, forKey: .installed)
         profiles = try c.decodeIfPresent([AccountStatus].self, forKey: .profiles) ?? []
         strategy = try c.decodeIfPresent(String.self, forKey: .strategy)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        capabilities = try c.decodeIfPresent(Set<String>.self, forKey: .capabilities)
     }
 }
 

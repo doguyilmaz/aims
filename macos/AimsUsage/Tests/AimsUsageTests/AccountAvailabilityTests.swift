@@ -10,6 +10,7 @@ import UsageCore
     #expect(try availability(["stale": true, "sameAs": "personal"]).text == "Shows an earlier login’s details")
     #expect(try availability(["needsLogin": true, "stale": true]).text == "Needs login")
     #expect(try availability(["loggedIn": false]).text == "Needs login")
+    #expect(try availability(["usable": false]).text == "Not checked yet")
 }
 
 @Test @MainActor func limitedAccountShowsAFutureResetAndKeepsTheReason() throws {

@@ -13,13 +13,14 @@ struct AccountRow: View {
     private var key: String { accounts.key(tool.tool, account.name) }
     private var title: String { tool.tool == "claude" ? "Claude" : tool.title }
     private var status: AccountAvailability { AccountAvailability(account) }
+    private var capabilities: AccountCapabilities { AccountCapabilities(tool) }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 identity
                 Spacer(minLength: 4)
                 AccountStatusLabel(status: status)
-                if status == .needsLogin {
+                if status == .needsLogin, capabilities.allows(.login) {
                     Button("Log in") {
                         Task { _ = await accounts.openLogin(tool.tool, account.name) }
                     }
@@ -67,36 +68,50 @@ struct AccountRow: View {
 
     private var actions: some View {
         Menu {
-            Button("Make default") { Task { await accounts.use(tool.tool, account.name) } }
-                .disabled(account.active || accounts.readOnly || accounts.isBusy(tool.tool))
-                .help(AccountCommand.help(AccountCommand.makeDefault(tool.tool, account.name)))
-            if let held = account.held {
+            if capabilities.allows(.use) {
+                Button("Make default") { Task { await accounts.use(tool, account.name) } }
+                    .disabled(account.active || accounts.readOnly || accounts.isBusy(tool.tool))
+                    .help(AccountCommand.help(AccountCommand.makeDefault(tool.id, account.name, global: tool.kind != "meter")))
+            }
+            if capabilities.allows(.hold), let held = account.held {
                 Button(held ? "Resume rotation" : "Pause rotation") {
                     Task { await accounts.setInRotation(tool.tool, account.name, held) }
                 }
                 .disabled(accounts.readOnly)
                 .help(AccountCommand.help(AccountCommand.rotation(tool.tool, account.name, resume: held)))
             }
-            Button("Limits…") { showsLimits = true }
-                .disabled(account.thresholds == nil)
-                .help("aims failover threshold \(tool.tool) \(account.name)")
-            Button("Verify") { Task { await accounts.verify(tool.tool) } }
-                .disabled(accounts.isBusy(tool.tool))
-                .help(AccountCommand.help(AccountCommand.verify(tool.tool)))
-            Button("Clear limit marks") { Task { await accounts.clear(tool.tool, account.name) } }
-                .disabled(accounts.readOnly)
-                .help(AccountCommand.help(AccountCommand.clear(tool.tool, account.name)))
-            Button("Show folder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: account.dir)])
+            if capabilities.allows(.limits) {
+                Button("Limits…") { showsLimits = true }
+                    .disabled(account.thresholds == nil)
+                    .help("aims failover threshold \(tool.tool) \(account.name)")
             }
-            .disabled(accounts.readOnly)
-            Divider()
-            Button("Log out…", role: .destructive) { confirmsLogout = true }
-                .disabled(accounts.readOnly || account.loggedIn == false)
-                .help(AccountCommand.help(AccountCommand.logout(tool.tool, account.name)))
-            Button("Remove…", role: .destructive, action: remove)
+            if capabilities.allows(.verify) {
+                Button("Verify") { Task { await accounts.verify(tool.tool) } }
+                    .disabled(accounts.isBusy(tool.tool))
+                    .help(AccountCommand.help(AccountCommand.verify(tool.tool)))
+            }
+            if capabilities.allows(.clear) {
+                Button("Clear limit marks") { Task { await accounts.clear(tool.tool, account.name) } }
+                    .disabled(accounts.readOnly)
+                    .help(AccountCommand.help(AccountCommand.clear(tool.tool, account.name)))
+            }
+            if !account.dir.isEmpty {
+                Button("Show folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: account.dir)])
+                }
                 .disabled(accounts.readOnly)
-                .help(AccountCommand.help(AccountCommand.remove(tool.tool, account.name, purge: false)))
+            }
+            if capabilities.allows(.logout) || capabilities.allows(.remove) { Divider() }
+            if capabilities.allows(.logout) {
+                Button("Log out…", role: .destructive) { confirmsLogout = true }
+                    .disabled(accounts.readOnly || account.loggedIn == false)
+                    .help(AccountCommand.help(AccountCommand.logout(tool.tool, account.name)))
+            }
+            if capabilities.allows(.remove) {
+                Button("Remove…", role: .destructive, action: remove)
+                    .disabled(accounts.readOnly)
+                    .help(AccountCommand.help(AccountCommand.remove(tool.tool, account.name, purge: false)))
+            }
         } label: {
             Image(systemName: "ellipsis")
         }

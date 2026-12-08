@@ -60,7 +60,7 @@ func (t target) historyKey(r Row, i int) string {
 	if t.profile == "" {
 		return RowKey(t.key, r, i)
 	}
-	return t.m.ID() + "/" + ProfileRowID(t.m.ID(), t.profile, r, i)
+	return t.m.ID() + "/" + profileRowID(t.m.ID(), profileRowPrefix(t.m.ID(), t.profile, t.key == t.m.ID()), r, i)
 }
 
 // targets lists the readings of every installed meter that ids name (all
@@ -147,9 +147,16 @@ type Status struct {
 	Installed bool   `json:"installed"`
 	// Profile names the reading's profile; "" is the tool's own login while
 	// no profile adopted it.
-	Profile string `json:"profile,omitempty"`
+	Profile  string `json:"profile,omitempty"`
+	existing bool
 	Reading
 }
+
+// RowPrefix is the ID of the profile's row, and of its rows the prefix.
+func (s Status) RowPrefix() string { return profileRowPrefix(s.ID, s.Profile, s.existing) }
+
+// ProfileRowID is the profile's row ID in aims usage and its history.
+func (s Status) ProfileRowID(r Row, i int) string { return profileRowID(s.ID, s.RowPrefix(), r, i) }
 
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
@@ -203,7 +210,7 @@ func Cached() []Status {
 		if t.profile != "" {
 			title += " · " + t.profile
 		}
-		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, Reading: observedReading(cache[t.key])})
+		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, existing: t.key == t.m.ID(), Reading: observedReading(cache[t.key])})
 	}
 	return out
 }

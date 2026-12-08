@@ -15,11 +15,34 @@ import Testing
              {"tool":"codex","title":"Codex","installed":false}]
             """#.utf8))
     #expect(tools.map(\.id) == ["claude", "codex"])
+    #expect(tools.allSatisfy { $0.kind == nil && $0.capabilities == nil })
     let personal = tools[0].profiles[0]
     #expect(personal.active && personal.verified?.plan == "free" && personal.lastUsed != nil)
     let work = tools[0].profiles[1]
     #expect(work.needsLogin && work.pinned && work.email == nil && work.verified?.error == "not logged in")
     #expect(tools[1].profiles.isEmpty)
+}
+
+@Test func statusWithMetersReadsProfileFieldsWithoutARequiredStrategy() throws {
+    let tools = try ToolAccounts.decode(Data(#"""
+        [{"tool":"codex","title":"Codex","kind":"tool","installed":true,"strategy":"order","profiles":null},
+         {"tool":"grok","title":"Grok","kind":"meter","installed":true,"active":"personal",
+          "capabilities":["login","logout","remove","use","hold"],"profiles":[
+            {"name":"personal","active":true,"pinned":false,"existing":true,"dir":"/native/grok",
+             "email":"personal@example.com","loggedIn":true,"usable":true,"held":false},
+            {"name":"work","active":false,"pinned":false,"existing":false,"dir":"/profiles/grok/work",
+             "email":"personal@example.com","loggedIn":true,"usable":false,"sameAs":"personal","held":true,
+             "reasons":["on hold"],"thresholds":{"5h":95,"7d":95}}
+          ]}]
+        """#.utf8))
+    #expect(tools[0].kind == "tool" && tools[0].strategy == "order" && tools[0].capabilities == nil)
+    let grok = tools[1]
+    #expect(grok.kind == "meter" && grok.strategy == nil)
+    #expect(grok.capabilities == ["login", "logout", "remove", "use", "hold"])
+    #expect(grok.profiles.map(\.name) == ["personal", "work"])
+    let personal = grok.profiles[0], work = grok.profiles[1]
+    #expect(personal.active && personal.existing && personal.usable && personal.email == "personal@example.com")
+    #expect(work.held == true && !work.usable && work.sameAs == "personal" && work.reasons == ["on hold"])
 }
 
 @Test func shortensPlansLikeTheCLI() {

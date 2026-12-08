@@ -4,6 +4,30 @@ import UsageCore
 
 @testable import AimsUsage
 
+@Test @MainActor func grokProfileRowsKeepSeparatePickerValuesAndTrends() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Fixtures/usage-grok-profiles.json")
+    let snapshot = try UsageSnapshot.decode(Data(contentsOf: fixture))
+    let provider = try #require(snapshot.displayProviders.first)
+    #expect(provider.rows.map(\.id) == ["credits", "@credits", "work"])
+    #expect(provider.rows.map(\.profile) == [nil, "credits", "work"])
+    #expect(DockAccountFocus.all.canChoose(in: provider))
+    #expect(DockAccountFocus.options(for: provider, including: .all) == [.all, .account("credits"), .account("work")])
+    #expect(DockSummary(provider: provider, now: snapshot.generatedAt).value == "80%")
+
+    let history = try #require(snapshot.history)
+    for (name, rowID, points) in [("credits", "@credits", [19.0, 28.0]), ("work", "work", [51.0, 62.0])] {
+        let focus = DockAccountFocus(savedValue: "account:\(name)")
+        let row = try #require(focus.rows(in: provider).first)
+        let window = try #require(row.windows?.first)
+        #expect(focus.title(in: provider) == name.capitalized)
+        #expect(focus.rows(in: provider).map(\.id) == [rowID])
+        #expect(history.trend(provider: provider.id, row: row.id, window: window, now: snapshot.generatedAt)
+            .points.map(\.percent) == points)
+        #expect(DockSummary(provider: provider, now: snapshot.generatedAt, account: focus).percent == points.last)
+    }
+}
+
 @Test @MainActor func dockAccountSelectionComposesWithWindowAndValuePreferences() throws {
     let snapshot = try UsageSnapshot.decode(
         Data(

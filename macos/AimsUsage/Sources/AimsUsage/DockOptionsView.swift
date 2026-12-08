@@ -27,7 +27,7 @@ struct DockOptionsView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    if let provider, model.dockAccount(for: provider.id).canChoose(in: provider) {
+                    if let provider, model.dockAccount(for: provider).canChoose(in: provider) {
                         DockAccountSelector(model: model, provider: provider).padding(.horizontal, 8)
                         Divider().padding(.vertical, 6)
                     }
@@ -37,7 +37,7 @@ struct DockOptionsView: View {
                     } else {
                         ForEach(model.displayProviders) { provider in
                             DisclosureGroup {
-                                if model.dockAccount(for: provider.id).canChoose(in: provider) {
+                                if model.dockAccount(for: provider).canChoose(in: provider) {
                                     DockAccountSelector(model: model, provider: provider)
                                 }
                                 focusChoices(for: provider)
@@ -146,7 +146,7 @@ struct DockOptionsView: View {
 
     private func selectionTitle(for provider: UsageProvider) -> String {
         let window = model.dockFocus(for: provider.id).title
-        let account = model.dockAccount(for: provider.id)
+        let account = model.dockAccount(for: provider)
         return account == .all ? window : account.title(in: provider) + " · " + window
     }
 }

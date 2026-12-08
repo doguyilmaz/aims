@@ -63,7 +63,7 @@ struct ProviderSettings: View {
                     Text(ProviderStyle.title(provider)).frame(minWidth: 96, alignment: .leading)
                         .foregroundStyle(hidden ? .secondary : .primary)
                     Spacer()
-                    if model.dockAccount(for: provider.id).canChoose(in: provider) {
+                    if model.dockAccount(for: provider).canChoose(in: provider) {
                         accountPicker(provider).settingsPickerSizing(width: 140)
                     }
                     DockFocusPicker(model: model, provider: provider, title: "Limit")
@@ -94,12 +94,12 @@ struct ProviderSettings: View {
     }
 
     private func accountPicker(_ provider: UsageProvider) -> some View {
-        let selected = model.dockAccount(for: provider.id)
+        let selected = model.dockAccount(for: provider)
         return Picker(
             "Account",
             selection: Binding(
-                get: { model.dockAccount(for: provider.id) },
-                set: { model.setDockAccount($0, for: provider.id) })
+                get: { model.dockAccount(for: provider) },
+                set: { model.setDockAccount($0, for: provider) })
         ) {
             ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
                 Text(account.title(in: provider)).tag(account)

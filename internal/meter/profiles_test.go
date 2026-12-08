@@ -11,6 +11,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/proc"
+	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
@@ -178,6 +179,36 @@ func TestAddProfileRejectsCollisionsAndASecondAdoption(t *testing.T) {
 	}
 }
 
+func TestProfileNamedCreditsKeepsNativeUsageHistorySeparate(t *testing.T) {
+	testutil.Sandbox(t)
+	t.Setenv("AIMS_GROK_BIN", fakeGrok(t))
+	if _, err := Refresh(t.Context(), "grok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddProfile(grok{}, "credits", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Refresh(t.Context(), "grok@credits"); err != nil {
+		t.Fatal(err)
+	}
+	h, err := usagehist.Snapshot("grok")
+	if err != nil || len(h["grok/credits"]) != 1 || len(h["grok/@credits"]) != 1 {
+		t.Fatalf("history keys: %v, %v", h, err)
+	}
+	cached := Cached()
+	i := slices.IndexFunc(cached, func(s Status) bool { return s.ID == "grok" && s.Profile == "credits" })
+	if i < 0 || len(cached[i].Rows) != 1 || cached[i].ProfileRowID(cached[i].Rows[0], 0) != "@credits" {
+		t.Fatalf("unexpected profile rows: %+v", cached)
+	}
+	if _, err := RemoveProfile(grok{}, "credits", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	h, err = usagehist.Snapshot("grok")
+	if err != nil || len(h["grok/credits"]) != 1 || len(h["grok/@credits"]) != 0 {
+		t.Fatalf("history after removal: %v, %v", h, err)
+	}
+}
+
 func TestUnreadableStoreIsNeverOverwritten(t *testing.T) {
 	t.Setenv(config.HomeVar, t.TempDir())
 	if err := os.MkdirAll(config.Home(), 0o700); err != nil {
@@ -273,10 +304,10 @@ func TestOpenCodeNamesTheWorkspaceWithoutItsID(t *testing.T) {
 
 func TestOpenCodeProfileRowsKeepTheirRowIDs(t *testing.T) {
 	row := Row{ID: "go"}
-	if got := ProfileRowID("opencode", "work", row, 0); got != "work/go" {
+	if got := profileRowID("opencode", "work", row, 0); got != "work/go" {
 		t.Fatalf("opencode row: %s", got)
 	}
-	if got := ProfileRowID("grok", "work", Row{ID: "credits"}, 0); got != "work" {
+	if got := profileRowID("grok", "work", Row{ID: "credits"}, 0); got != "work" {
 		t.Fatalf("grok row: %s", got)
 	}
 }

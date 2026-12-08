@@ -7,6 +7,7 @@ struct RemoveAccountSheet: View {
     let email: String?
     let adopted: Bool
     let accounts: AccountsModel
+    let didRemove: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var purge = false
 
@@ -40,7 +41,10 @@ struct RemoveAccountSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Remove", role: .destructive) {
                     Task {
-                        if await accounts.remove(tool, name, purge: purge) { dismiss() }
+                        if await accounts.remove(tool, name, purge: purge) {
+                            dismiss()
+                            await didRemove()
+                        }
                     }
                 }
                 .buttonStyle(.borderedProminent).tint(.red)

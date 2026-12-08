@@ -108,17 +108,11 @@ func Load(filter string) (Snapshot, error) {
 	}
 	if filter != "" {
 		provider, profile := meter.ParseTarget(filter)
-		filtered := []CustomReset{}
-		for _, r := range s.CustomResets {
-			if r.Provider == provider && (profile == "" || r.Row == profile || strings.HasPrefix(r.Row, profile+"/")) {
-				filtered = append(filtered, r)
-			}
-		}
-		s.CustomResets = filtered
 		for _, p := range s.Providers {
 			if p.ID != provider {
 				continue
 			}
+			rowPrefix := ""
 			if profile != "" {
 				if _, ok := meter.ProfiledMeter(provider); !ok {
 					break
@@ -127,7 +121,15 @@ func Load(filter string) (Snapshot, error) {
 				if len(p.Rows) == 0 {
 					return Snapshot{}, fmt.Errorf("no %s profile %q (see: aims status %s --meters)", provider, profile, provider)
 				}
+				rowPrefix = p.Rows[0].ID
 			}
+			filtered := []CustomReset{}
+			for _, r := range s.CustomResets {
+				if r.Provider == provider && (rowPrefix == "" || inRow(r.Row, rowPrefix)) {
+					filtered = append(filtered, r)
+				}
+			}
+			s.CustomResets = filtered
 			s.Providers = []Provider{p}
 			return s, nil
 		}
@@ -162,15 +164,15 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 			}
 			continue
 		}
-		row := Row{ID: m.Profile, Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile}
+		row := Row{ID: m.RowPrefix(), Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile}
 		if len(m.Rows) == 0 {
 			p.Rows = append(p.Rows, row)
 			continue
 		}
 		for i, r := range m.Rows {
-			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = meter.ProfileRowID(id, m.Profile, r, i), r.Detail, r.Windows, m.At, "native-usage"
+			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = m.ProfileRowID(r, i), r.Detail, r.Windows, m.At, "native-usage"
 			row.Name = m.Profile
-			if row.ID != m.Profile {
+			if row.ID != m.RowPrefix() {
 				row.Name = m.Profile + " · " + r.Name
 			}
 			if row.Windows == nil {
@@ -201,12 +203,23 @@ func (s *Snapshot) AddHistory(filter string) {
 	provider, profile := meter.ParseTarget(filter)
 	s.History, _ = usagehist.Snapshot(provider)
 	if profile != "" {
-		row := provider + "/" + profile
+		rowPrefix := profile
+		for _, p := range s.Providers {
+			if p.ID == provider {
+				if i := slices.IndexFunc(p.Rows, func(r Row) bool { return r.Profile == profile }); i >= 0 {
+					rowPrefix = p.Rows[i].ID
+				}
+				break
+			}
+		}
+		key := provider + "/" + rowPrefix
 		maps.DeleteFunc(s.History, func(k string, _ map[string][]usagehist.Point) bool {
-			return k != row && !strings.HasPrefix(k, row+"/")
+			return !inRow(k, key)
 		})
 	}
 }
+
+func inRow(key, prefix string) bool { return key == prefix || strings.HasPrefix(key, prefix+"/") }
 
 // profileErrorKind classifies a Claude Code or Codex account's usage error.
 func profileErrorKind(err string) string {
