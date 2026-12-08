@@ -176,7 +176,7 @@ func TestRunningBackgroundAppUpdateIsNotReported(t *testing.T) {
 
 func TestBackgroundAppUpdateRunsForSessionsAndEverydayCommands(t *testing.T) {
 	installedApp(t, "0.9.1")
-	for _, args := range [][]string{nil, {"claude"}, {"codex", "--help"}, {"run", "claude"}, {"usage"}, {"history"}, {"app", "status"}} {
+	for _, args := range [][]string{nil, {"claude"}, {"codex", "--", "--help"}, {"run", "claude"}, {"usage"}, {"history"}, {"app", "status"}} {
 		started := eligible(t, exitedPid(t))
 		stderrOf(t, func() { startAppUpdate(newRoot("v0.10.1"), "v0.10.1", args, false) })
 		if len(*started) != 1 {
@@ -202,7 +202,7 @@ func TestBackgroundAppUpdateSkips(t *testing.T) {
 		{"statusline"}, {"hook", "tool"}, {"mcp"}, {"bridge", "list"}, {"exec", "claude"}, {"env", "claude"},
 		{"shell-init"}, {"completion", "zsh"}, {"__complete", "cl"}, {"__completeNoDesc", "cl"}, {"help"},
 		{"upgrade"}, {"update", "--check"}, {"app", "update"}, {"app", "install"}, {"doctor"}, {"wipe"},
-		{appUpdateCmd, "0.10.1"}, {"no-such-command"},
+		{appUpdateCmd, "0.10.1"}, {"no-such-command"}, {"codex", "--help"}, {"claude", "-h"}, {"status", "--help"},
 	} {
 		started := eligible(t, 0)
 		run(t, "v0.10.1", args...)
