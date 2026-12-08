@@ -13,6 +13,9 @@ enum AccountCommand {
 
     static func logout(_ tool: String, _ name: String) -> [String] { ["logout", tool, name] }
 
+    /// OpenCode asks which login to log out, which needs a terminal.
+    static func logsOutInTerminal(_ tool: String) -> Bool { tool == "opencode" }
+
     static func login(_ tool: String, _ name: String, share: AccountShare? = nil) -> [String] {
         ["login", tool, name] + (share.map { ["--share", $0.rawValue] } ?? [])
     }

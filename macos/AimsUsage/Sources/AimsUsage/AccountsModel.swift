@@ -121,18 +121,26 @@ final class AccountsModel {
 
     func logout(_ tool: String, _ name: String) async {
         guard !isBusy(tool, name) else { return }
-        let key = key(tool, name)
-        await change(key, AccountCommand.logout(tool, name), invalidatesLogin: true)
+        if AccountCommand.logsOutInTerminal(tool) {
+            _ = await openInTerminal(tool, name, AccountCommand.logout(tool, name))
+            return
+        }
+        await change(key(tool, name), AccountCommand.logout(tool, name), invalidatesLogin: true)
     }
 
     func openLogin(_ tool: String, _ name: String, share: AccountShare? = nil) async -> Bool {
-        guard !readOnly, !isBusy(tool, name), let terminalCommand else { return false }
+        guard !isBusy(tool, name) else { return false }
+        return await openInTerminal(tool, name, AccountCommand.login(tool, name, share: share))
+    }
+
+    private func openInTerminal(_ tool: String, _ name: String, _ arguments: [String]) async -> Bool {
+        guard !readOnly, let terminalCommand else { return false }
         let key = key(tool, name)
         changing.insert(key)
         changeErrors[key] = nil
         defer { changing.remove(key) }
         do {
-            try await terminalCommand(AccountCommand.login(tool, name, share: share)).open()
+            try await terminalCommand(arguments).open()
             verifiedAccounts[key] = nil
             return true
         } catch {
