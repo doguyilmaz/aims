@@ -12,3 +12,11 @@ import Testing
         #expect(!AccountProfileName.isValid(invalid), "Accepted \(invalid.debugDescription)")
     }
 }
+
+@Test @MainActor func accountProfileNameSuggestionSkipsTakenNames() {
+    #expect(AccountProfileName.suggestion(avoiding: []) == "personal")
+    #expect(AccountProfileName.suggestion(avoiding: ["team"]) == "personal")
+    #expect(AccountProfileName.suggestion(avoiding: ["personal"]) == "work")
+    #expect(AccountProfileName.suggestion(avoiding: ["Personal"]) == "work")
+    #expect(AccountProfileName.suggestion(avoiding: ["personal", "WORK"]) == "")
+}

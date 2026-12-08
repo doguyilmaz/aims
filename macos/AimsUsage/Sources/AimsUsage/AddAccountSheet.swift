@@ -14,12 +14,13 @@ struct AddAccountSheet: View {
     @State private var copied = false
     @State private var error: String?
 
+    private var profiles: [AccountStatus] { accounts.tools.first { $0.id == tool.id }?.profiles ?? [] }
+
     private var nameError: String? {
         guard !name.isEmpty else { return nil }
         guard AccountProfileName.isValid(name) else {
             return "Use 1–40 letters, digits, dots, underscores or dashes. Start and end with a letter or digit."
         }
-        let profiles = accounts.tools.first { $0.id == tool.id }?.profiles ?? []
         if profiles.contains(where: { $0.name.lowercased() == name.lowercased() }) {
             return "An account already uses this name."
         }
@@ -55,6 +56,12 @@ struct AddAccountSheet: View {
             if !adopt {
                 Text("Continue in Terminal to log in with \(title).")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+            if !adopt, AccountCapabilities(tool).allows(.order), !profiles.isEmpty {
+                let first = name.isEmpty || nameError != nil ? "<name>" : name
+                let order = ([first] + profiles.map(\.name)).joined(separator: " ")
+                Text("Want a project to always start on this account? Set its order in that folder: aims order \(tool.tool) \(order)")
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -99,7 +106,10 @@ struct AddAccountSheet: View {
             }
         }
         .padding(20).frame(width: 450)
-        .onAppear { nameFocused = true }
+        .onAppear {
+            if name.isEmpty { name = AccountProfileName.suggestion(avoiding: profiles.map(\.name)) }
+            nameFocused = true
+        }
         .interactiveDismissDisabled(busy)
     }
 
