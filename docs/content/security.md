@@ -21,6 +21,7 @@ aims itself makes these requests:
 | Request | When | Sends |
 | --- | --- | --- |
 | `github.com/doguyilmaz/aims/releases/latest` | at most once an hour, on a terminal; and `aims upgrade` | nothing beyond a plain HTTPS request. Off with `AIMS_NO_UPDATE_CHECK=1`. |
+| The aims release feed, then Homebrew, npm or the install script | Aims Usage, hourly while its automatic checks are on: Sparkle reads the feed, and an older terminal aims is upgraded with its own installer | nothing beyond plain HTTPS requests from Sparkle and that installer |
 | The tools' own providers | `aims usage --live` or `aims status --live`, or `r` in the dashboard | through the tools themselves: Codex's account API, and a one-word Claude Code prompt |
 | The tools' own providers | `aims keepalive`, hourly in the background after `aims keepalive on` | the same, and only for a login whose access token has run out |
 

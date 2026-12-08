@@ -34,14 +34,22 @@ final class AppUpdater: ObservableObject {
 
     /// A menu bar app is rarely quit, so a downloaded update would wait for a
     /// quit that never comes; it is installed as soon as it is ready instead.
-    /// The bundled CLI then upgrades an older terminal aims from Homebrew,
-    /// npm or the install script, in a detached process.
+    /// While automatic checks are on, the bundled CLI also upgrades an older
+    /// terminal aims from Homebrew, npm or the install script every hour, in a
+    /// detached process.
     func start() {
         guard let controller else { return }
         controller.startUpdater()
         controller.updater.automaticallyDownloadsUpdates = true
         guard let cli = Bundle.main.url(forResource: "aims", withExtension: nil) else { return }
-        Task { _ = try? await UsageCommand().run(executable: cli, arguments: ["__cli-update"]) }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                if self?.automaticChecks == true {
+                    _ = try? await UsageCommand().run(executable: cli, arguments: ["__cli-update"])
+                }
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
     }
 
     func checkForUpdates() {
@@ -60,7 +68,7 @@ private final class SilentInstaller: NSObject, SPUUpdaterDelegate {
         _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
-        immediateInstallHandler()
+        DispatchQueue.main.async { immediateInstallHandler() }
         return true
     }
 }
