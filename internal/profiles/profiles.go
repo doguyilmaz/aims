@@ -166,6 +166,9 @@ func Env(cfg *config.Config, a tool.Adapter, name string, base []string) (env []
 	}
 	m[SessionVar] = string(a.ID()) + ":" + name
 	m[config.GenerationVar(a.ID())] = p.Generation
+	// An outer session's run directory would send this one's moves to it; a
+	// supervised session adds its own.
+	delete(m, RunVar)
 	return envList(m), dropped
 }
 
