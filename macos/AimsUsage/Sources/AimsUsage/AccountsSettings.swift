@@ -3,161 +3,149 @@ import SwiftUI
 import UsageCore
 
 struct AccountsSettings: View {
+    let model: UsageModel
     @State private var accounts: AccountsModel
+    @State private var sheet: Sheet?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: UsageModel) {
+        self.model = model
         _accounts = State(
             initialValue: model.statusFixtureURL.map(AccountsModel.preview)
-                ?? AccountsModel(run: { try await model.runAims($0) }))
+                ?? AccountsModel(terminalCommand: model.terminalLoginCommand, run: model.runAims))
+    }
+
+    private var singleAccountProviders: [UsageProvider] {
+        let managed = Set(accounts.tools.map(\.tool)).union(["claude", "codex"])
+        return (model.snapshot?.providers ?? []).filter { $0.isDiscovered && !managed.contains($0.id) }
     }
 
     var body: some View {
-        Form {
-            if let error = accounts.error {
-                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-            }
-            if !accounts.loaded {
-                Section { ProgressView().frame(maxWidth: .infinity) }
-            } else if accounts.tools.isEmpty, accounts.error == nil {
-                Section { Text("No accounts yet. Run aims init in Terminal.").foregroundStyle(.secondary) }
-            }
-            if !accounts.tools.isEmpty { GlobalThresholdsSection(accounts: accounts) }
-            ForEach(accounts.tools) { tool in
-                Section {
-                    if tool.profiles.isEmpty {
-                        Text("No accounts yet. Run aims login \(tool.tool) in Terminal.").foregroundStyle(.secondary)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let error = accounts.error {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
-                    ForEach(tool.profiles) { account in
-                        AccountRow(tool: tool, account: account, accounts: accounts)
+                    healthBanner(scroll)
+                    if !accounts.loaded {
+                        ProgressView().frame(maxWidth: .infinity)
                     }
-                } header: {
-                    HStack {
-                        Text(tool.title)
-                        Spacer()
-                        if let strategy = tool.strategy, tool.profiles.count > 1 {
-                            Picker(
-                                "Account choice",
-                                selection: Binding(
-                                    get: { strategy },
-                                    set: { value in Task { await accounts.setStrategy(tool.tool, value) } })
-                            ) {
-                                Text("In order").tag("order")
-                                Text("Reset first").tag("reset-first")
-                            }
-                            .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
-                            .disabled(accounts.readOnly || accounts.changing.contains(tool.tool))
-                            .help(
-                                "In order: the active account first, then your order. Reset first: the usable account whose weekly limit resets soonest, so quota is not lost at the reset. aims failover strategy \(tool.tool)")
-                        }
-                        if !tool.profiles.isEmpty {
-                            Button(accounts.verifying.contains(tool.tool) ? "Verifying…" : "Verify") {
-                                Task { await accounts.verify(tool.tool) }
-                            }
-                            .controlSize(.small).disabled(accounts.verifying.contains(tool.tool))
-                            .help("Ask \(tool.title) which account each login belongs to. Free; changes nothing.")
-                        }
+                    ForEach(accounts.tools) { tool in
+                        managedGroup(tool)
+                    }
+                    ForEach(singleAccountProviders) { provider in
+                        SingleAccountGroup(model: model, provider: provider, readOnly: accounts.readOnly)
+                    }
+                    if !accounts.tools.isEmpty || accounts.globalThresholds != nil {
+                        AccountsAdvanced(accounts: accounts)
+                    }
+                    if accounts.loaded, accounts.tools.isEmpty, singleAccountProviders.isEmpty, accounts.error == nil {
+                        Text("No accounts yet.").foregroundStyle(.secondary)
                     }
                 }
+                .padding(.horizontal, 24).padding(.vertical, 8)
             }
         }
-        .formStyle(.grouped)
         .task { await accounts.load() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await accounts.load() }
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .add(let tool, let title):
+                AddAccountSheet(tool: tool, title: title, accounts: accounts)
+            case .remove(let tool, let title, let account):
+                RemoveAccountSheet(
+                    tool: tool, title: title, name: account.name, email: account.email, adopted: account.existing,
+                    accounts: accounts)
+            }
+        }
     }
-}
 
-private struct AccountRow: View {
-    let tool: ToolAccounts
-    let account: AccountStatus
-    let accounts: AccountsModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            details.opacity(account.held == true ? 0.55 : 1)
-            AccountRotationControls(tool: tool, account: account, accounts: accounts)
-        }.padding(.vertical, 2)
-    }
-
-    private var details: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(account.name).font(.body.weight(.semibold))
-                    if account.held == true { badge("On hold", .secondary) }
-                    if account.active { badge("New sessions", .green) }
-                    if account.pinned { badge("Pinned", .blue) }
+    private func managedGroup(_ tool: ToolAccounts) -> some View {
+        let title = tool.tool == "claude" ? "Claude" : tool.title
+        return AccountProviderGroup(id: tool.tool, title: title) {
+            if tool.profiles.isEmpty {
+                Text("No accounts yet.").foregroundStyle(.secondary).padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let error = accounts.changeErrors[tool.tool] {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+            ForEach(tool.profiles) { account in
+                if account.id != tool.profiles.first?.id { Divider().padding(.horizontal, 12) }
+                AccountRow(tool: tool, account: account, accounts: accounts) {
+                    accounts.clearError(tool.tool, account.name)
+                    sheet = .remove(tool.tool, title, account)
                 }
-                Text(identity).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                Text(state.text).font(.callout).foregroundStyle(state.tint)
-                if let verified = account.verified { verifiedLine(verified) }
-                HStack(spacing: 8) {
-                    if let lastUsed = account.lastUsed {
-                        Text("Last used \(lastUsed, style: .relative) ago")
+                .id("\(tool.id)/\(account.id)")
+            }
+        } headerAction: {
+            if tool.tool == "claude" || tool.tool == "codex" {
+                Button { sheet = .add(tool.tool, title) } label: {
+                    Label("Add account", systemImage: "plus")
+                }
+                .controlSize(.small)
+                .disabled(accounts.readOnly || !tool.installed)
+                .help(tool.installed ? "aims login \(tool.tool) <profile> --share <option>" : "Install \(title) to add an account.")
+            }
+        }
+    }
+
+    private enum Sheet: Identifiable {
+        case add(String, String)
+        case remove(String, String, AccountStatus)
+
+        var id: String {
+            switch self {
+            case .add(let tool, _): "add/\(tool)"
+            case .remove(let tool, _, let account): "remove/\(tool)/\(account.name)"
+            }
+        }
+    }
+
+    private struct Attention {
+        let id: String
+        let name: String
+        let status: AccountAvailability
+    }
+
+    private var attention: [Attention] {
+        let managed = accounts.tools.flatMap { tool in
+            tool.profiles.map {
+                Attention(
+                    id: "\(tool.id)/\($0.id)", name: "\(tool.tool == "claude" ? "Claude" : tool.title) “\($0.name)”",
+                    status: AccountAvailability($0))
+            }
+        }
+        let single = singleAccountProviders.map {
+            Attention(id: $0.id, name: ProviderStyle.title($0), status: AccountAvailability($0))
+        }
+        return (managed + single).filter { $0.status.needsAttention }
+    }
+
+    @ViewBuilder private func healthBanner(_ scroll: ScrollViewProxy) -> some View {
+        let allIssues = attention
+        let logins = allIssues.filter { $0.status == .needsLogin }
+        let issues = logins.isEmpty ? allIssues : logins
+        if let first = issues.first {
+            let subject = issues.count == 1 ? "1 account needs" : "\(issues.count) accounts need"
+            let message = logins.isEmpty ? "\(subject) attention" : "\(subject) a new login"
+            HStack(spacing: 8) {
+                Label("\(message) · \(first.name)", systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(.orange)
+                Spacer()
+                Button("Show") {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        scroll.scrollTo(first.id, anchor: .center)
                     }
-                    Button("Show folder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: account.dir)])
-                    }.buttonStyle(.link)
-                }.font(.caption).foregroundStyle(.secondary)
+                }.controlSize(.small)
             }
-            Spacer()
-            action
+            .padding(10)
+            .background(.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
         }
-    }
-
-    private var identity: String {
-        var parts = [account.email ?? "No email known"]
-        if let plan = account.plan, !plan.isEmpty { parts.append(AccountStatus.shortPlan(plan)) }
-        if let method = account.method, !method.isEmpty { parts.append(method) }
-        return parts.joined(separator: " · ")
-    }
-
-    private var state: (text: String, tint: Color) {
-        if account.needsLogin { return ("Needs a new login", .red) }
-        if account.stale == true { return ("Shows an earlier login's details; log in again to refresh them", .orange) }
-        if let sameAs = account.sameAs { return ("Same account as \(sameAs)", .orange) }
-        if account.usable { return ("Ready", .green) }
-        let reason = account.reasons?.joined(separator: ", ") ?? "Not usable now"
-        if let readyAt = account.readyAt, readyAt > .now {
-            return ("\(reason) · works again \(readyAt.formatted(date: .abbreviated, time: .shortened))", .orange)
-        }
-        return (reason, .orange)
-    }
-
-    @ViewBuilder private func verifiedLine(_ v: VerifiedAccount) -> some View {
-        if let error = v.error {
-            Label("Not verified: \(error)", systemImage: "questionmark.circle").foregroundStyle(.orange)
-                .font(.callout)
-        } else if !v.match {
-            Label(
-                "\(tool.title) says \(v.email ?? "another account"), not \(account.email ?? "the email aims shows")",
-                systemImage: "xmark.octagon.fill"
-            ).foregroundStyle(.red).font(.callout).textSelection(.enabled)
-        } else {
-            let said = v.plan.map(AccountStatus.shortPlan)
-            let known = account.plan.map(AccountStatus.shortPlan)
-            let planNote = said.map { said in known != nil && known != said ? " · plan is now \(said)" : " · \(said)" } ?? ""
-            Label("\(tool.title) confirms \(v.email ?? "")\(planNote)", systemImage: "checkmark.seal.fill")
-                .foregroundStyle(known != nil && said != nil && known != said ? .orange : .green).font(.callout)
-                .textSelection(.enabled)
-        }
-    }
-
-    @ViewBuilder private var action: some View {
-        if account.needsLogin {
-            Button("Copy login command") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("aims login \(tool.tool) \(account.name)", forType: .string)
-            }.help("Logging in needs a browser. Paste this in Terminal.")
-        } else if !account.active {
-            Button(accounts.switching == "\(tool.tool)/\(account.name)" ? "Switching…" : "Use for new sessions") {
-                Task { await accounts.use(tool.tool, account.name) }
-            }
-            .disabled(accounts.switching != nil)
-            .help("aims use --global \(tool.tool) \(account.name): new sessions in folders without their own order start here.")
-        }
-    }
-
-    private func badge(_ text: String, _ tint: some ShapeStyle) -> some View {
-        Text(text).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 1)
-            .background(tint.opacity(0.15), in: Capsule()).foregroundStyle(tint)
     }
 }

@@ -476,6 +476,19 @@ final class UsageModel {
             additionalPaths: additionalPaths)
     }
 
+    func terminalLoginCommand(_ arguments: [String]) throws -> AccountTerminalCommand {
+        guard let bundledExecutable else { throw UsageError.missingCLI }
+        return AccountTerminalCommand(
+            executable: bundledExecutable, arguments: arguments, configHome: configHome, additionalPaths: additionalPaths)
+    }
+
+    private var bundledExecutable: URL? {
+        guard let bundled = Bundle.main.url(forResource: "aims", withExtension: nil),
+            FileManager.default.isExecutableFile(atPath: bundled.path)
+        else { return nil }
+        return bundled
+    }
+
     private func executable(at executablePath: String) throws -> URL {
         if !executablePath.isEmpty {
             guard executablePath.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: executablePath) else {
@@ -483,11 +496,7 @@ final class UsageModel {
             }
             return URL(fileURLWithPath: executablePath)
         }
-        if let bundled = Bundle.main.url(forResource: "aims", withExtension: nil),
-            FileManager.default.isExecutableFile(atPath: bundled.path)
-        {
-            return bundled
-        }
+        if let bundledExecutable { return bundledExecutable }
         for path in ["/opt/homebrew/bin/aims", "/usr/local/bin/aims"]
         where FileManager.default.isExecutableFile(atPath: path) { return URL(fileURLWithPath: path) }
         throw UsageError.missingCLI
