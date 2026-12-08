@@ -61,7 +61,7 @@ func claim(ms []Meter, bulk bool) (mine, busy map[string]claimRecord) {
 				}
 				continue
 			}
-			if bulk && !due(observedReading(cache[id]), now) {
+			if bulk && !due(id, observedReading(cache[id]), now) {
 				continue
 			}
 			claims[id] = claimRecord{PID: os.Getpid(), At: now.UTC()}
@@ -77,7 +77,7 @@ func claim(ms []Meter, bulk bool) (mine, busy map[string]claimRecord) {
 		mine, busy = make(map[string]claimRecord), nil
 		cache, now := loadReadings(), config.Now()
 		for _, m := range ms {
-			if !bulk || due(observedReading(cache[m.ID()]), now) {
+			if !bulk || due(m.ID(), observedReading(cache[m.ID()]), now) {
 				mine[m.ID()] = claimRecord{}
 			}
 		}
