@@ -252,7 +252,7 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		// long mark is not.
 		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{Reason: "busy", For: busyFor, By: by, Detail: res.ErrorText})
 	}
-	if markErr != nil {
+	if markErr != nil && !errors.Is(markErr, config.ErrProfileChanged) {
 		o.say(Warn, "%s/%s: could not save that it hit %s (%v); new runs may pick it again", a.ID(), name, failureText(res.Failure), markErr)
 	}
 	// Retry only when the failed run provably changed nothing: structured

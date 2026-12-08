@@ -2,6 +2,7 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -292,6 +293,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					next, why = asked, "moving this conversation to "+asked+", as asked"
 				}
 				moveWhy = profiles.MoveAsked
+				delete(avoid, asked)
 				held, asked, chosen = asked, "", ""
 			case wake != nil && !config.Now().Before(wake.ReadyAt.Add(wakeAfter)):
 				next, prompt = wake.Soonest, continuePrompt
@@ -457,6 +459,9 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 		}
 		markErr = profiles.MarkLimited(started, a.ID(), name, profiles.Limit{Reason: "busy", For: rest, By: by, Detail: ev.Text})
 	}
+	if errors.Is(markErr, config.ErrProfileChanged) {
+		return "", "", "", nil
+	}
 	if markErr != nil {
 		until := tool.ResetTime(ev.Text, config.Now())
 		switch {
@@ -537,6 +542,7 @@ func onStop(ctx context.Context, o Options, name, held string, avoid []string) (
 	if held != "" {
 		preferred = held
 	}
+	avoid = slices.DeleteFunc(slices.Clone(avoid), func(n string) bool { return n == name })
 	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), o.Tool, preferred, append(profiles.Apart(cfg, o.Tool.ID(), name), avoid...))
 	switch {
 	case pick.Name == "" || pick.Name == name:
