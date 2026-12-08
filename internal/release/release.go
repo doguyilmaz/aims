@@ -1,5 +1,5 @@
 // Package release compares versions, works out how the running binary was
-// installed, and checks GitHub for a newer release at most once a day.
+// installed, and checks GitHub for a newer release at most once an hour.
 package release
 
 import (
@@ -142,7 +142,7 @@ type cache struct {
 
 // Default returns the checker aims uses.
 func Default(cacheDir string) *Checker {
-	return &Checker{CachePath: filepath.Join(cacheDir, "update.json"), TTL: 24 * time.Hour, Fetch: fetchLocation, Now: time.Now}
+	return &Checker{CachePath: filepath.Join(cacheDir, "update.json"), TTL: time.Hour, Fetch: fetchLocation, Now: time.Now}
 }
 
 // Cached is the last version seen, without touching the network.
@@ -165,7 +165,7 @@ func (c *Checker) Latest(ctx context.Context, force bool) (string, error) {
 	if age := c.Now().Sub(cf.CheckedAt); !force && age >= 0 && age < c.TTL {
 		return cf.Latest, nil
 	}
-	// Stamp first: an offline laptop then fails once a day, not on every command.
+	// Stamp first: an offline laptop then fails once an hour, not on every command.
 	cf.CheckedAt = c.Now().UTC()
 	_ = fsx.WriteJSON(c.CachePath, cf, 0o644)
 	loc, err := c.Fetch(ctx)
