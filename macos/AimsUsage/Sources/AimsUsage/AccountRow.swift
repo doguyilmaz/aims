@@ -8,6 +8,7 @@ struct AccountRow: View {
     let accounts: AccountsModel
     let remove: () -> Void
     @State private var showsLimits = false
+    @State private var confirmsLogout = false
 
     private var key: String { accounts.key(tool.tool, account.name) }
     private var title: String { tool.tool == "claude" ? "Claude" : tool.title }
@@ -36,6 +37,11 @@ struct AccountRow: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        .confirmationDialog("Log \(account.name) out?", isPresented: $confirmsLogout) {
+            Button("Log out", role: .destructive) { Task { await accounts.logout(tool.tool, account.name) } }
+        } message: {
+            Text("Logging in again needs a browser.")
+        }
         .sheet(isPresented: $showsLimits) {
             AccountLimitsSheet(tool: tool.tool, name: account.name, accounts: accounts)
         }
@@ -85,7 +91,7 @@ struct AccountRow: View {
             }
             .disabled(accounts.readOnly)
             Divider()
-            Button("Log out", role: .destructive) { Task { await accounts.logout(tool.tool, account.name) } }
+            Button("Log out…", role: .destructive) { confirmsLogout = true }
                 .disabled(accounts.readOnly || account.loggedIn == false)
                 .help(AccountCommand.help(AccountCommand.logout(tool.tool, account.name)))
             Button("Remove…", role: .destructive, action: remove)
