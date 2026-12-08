@@ -32,13 +32,16 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 | Screen, edge, size and position | Settings → Edge Dock |
 | Hide the Dock until needed | Edge Dock → Automatically hide |
 | Used or Remaining | Edge Dock → Values, or Dock options |
-| Check each login is the right account | Settings → Accounts → Verify |
-| Account new sessions start on | Settings → Accounts → Use for new sessions |
-| Keep an account out of automatic switching | Settings → Accounts → In rotation |
-| Spend the account that resets first | Settings → Accounts → the menu next to Verify (`aims failover strategy`) |
-| When aims switches accounts | Settings → Accounts → Every account, or an account's 5h / 7d |
+| Add a Claude or Codex account | Settings → Accounts → Add account |
+| Check which login an account uses | Settings → Accounts → account menu → Verify |
+| Choose the account for new sessions | Settings → Accounts → account menu → Make default |
+| Keep an account out of automatic switching | Settings → Accounts → account menu → Pause rotation |
+| Change account choice or order | Settings → Accounts → Advanced |
+| Set when aims switches accounts | Settings → Accounts → Advanced → Every account, or account menu → Limits |
 
-On Settings → Accounts, turning **In rotation** off runs `aims hold <tool> <profile>`: the account stays available for an explicit `@profile` start but is skipped by automatic choices, and its row is dimmed with an On hold badge. The 5h and 7d steppers set the usage at which an account counts as near its limit (`aims failover threshold`); a value marked global follows **Every account**, and **Use global** drops an account's own.
+**Settings → Accounts** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
+
+A paused account stays available for an explicit `@profile` start. In **Advanced**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
 
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
 
