@@ -51,9 +51,10 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateReminders() {
+        guard let snapshot = model.snapshot else { return }
         let titles = Dictionary(
-            model.orderedProviders.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
-        reminders.update(model.snapshot, providerTitles: titles)
+            snapshot.providers.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
+        reminders.update(snapshot, providerTitles: titles)
     }
 
     func toggleOverview(from source: UsageOverviewSource) {

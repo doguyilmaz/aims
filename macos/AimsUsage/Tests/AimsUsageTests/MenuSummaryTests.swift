@@ -21,7 +21,7 @@ import UsageCore
     #expect(snapshot.providers[0].rows[0].windows?.first?.pct == 91)
 }
 
-@Test @MainActor func menuDoesNotPresentUnknownUninstalledOrFailedProviderQuotasAsCurrent() throws {
+@Test @MainActor func menuIncludesCurrentRowsWithoutAnInstalledCLI() throws {
     let snapshot = try UsageSnapshot.decode(
         Data(
             #"""
@@ -31,7 +31,8 @@ import UsageCore
               {"id":"failed","name":"Failed","installed":true,"error":"refresh failed","rows":[{"id":"a","name":"A","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"7d","pct":77}]}]}
             ]}
             """#.utf8))
-    #expect(MenuSummary.value(snapshot: snapshot, now: snapshot.generatedAt, globalError: nil) == nil)
+    #expect(MenuSummary.value(snapshot: snapshot, now: snapshot.generatedAt, globalError: nil) == "99%")
+    #expect(MenuSummary.value(snapshot: snapshot, now: snapshot.generatedAt, globalError: nil, hidden: ["removed"]) == nil)
     #expect(MenuSummary.value(snapshot: nil, now: snapshot.generatedAt, globalError: nil) == nil)
 }
 

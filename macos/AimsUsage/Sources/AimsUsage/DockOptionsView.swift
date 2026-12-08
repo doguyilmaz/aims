@@ -12,7 +12,7 @@ struct DockOptionsView: View {
     @State private var contentHeight: CGFloat = 300
 
     private var provider: UsageProvider? {
-        model.snapshot?.providers.first { $0.id == providerID }
+        model.displayProviders.first { $0.id == providerID }
     }
 
     var body: some View {

@@ -5,49 +5,75 @@ struct ProviderSettings: View {
     @Bindable var model: UsageModel
 
     var body: some View {
+        let providers = model.orderedProviders
+        let discovered = Set(providers.map(\.id))
+        let missing = ProviderInstallation.supported.filter { !discovered.contains($0.id) }
         Form {
+            if !providers.isEmpty { discoveredSection(providers) }
             Section {
-                let providers = model.orderedProviders
-                if providers.isEmpty {
-                    Text("Providers appear after usage has loaded.").foregroundStyle(.secondary)
-                }
-                ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
+                ForEach(missing) { installation in
                     HStack(spacing: 10) {
-                        VStack(spacing: 0) {
-                            moveButton("chevron.up", provider: provider, to: index - 1, disabled: index == 0)
-                            moveButton(
-                                "chevron.down", provider: provider, to: index + 2,
-                                disabled: index == providers.count - 1)
+                        ProviderMark(id: installation.id, size: 20).opacity(0.4)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(installation.name).foregroundStyle(.secondary)
+                            Text(installation.command).font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
                         }
-                        Toggle(
-                            "Show \(ProviderStyle.title(provider))",
-                            isOn: Binding(
-                                get: { !model.isProviderHidden(provider.id) },
-                                set: { model.setProvider(provider.id, hidden: !$0) })
-                        )
-                        .labelsHidden().controlSize(.mini)
-                        .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
-                        let hidden = model.isProviderHidden(provider.id)
-                        ProviderMark(id: provider.id, size: 20).opacity(hidden ? 0.4 : 1)
-                        Text(ProviderStyle.title(provider)).frame(minWidth: 96, alignment: .leading)
-                            .foregroundStyle(hidden ? .secondary : .primary)
-                        Spacer()
-                        if model.dockAccount(for: provider.id).canChoose(in: provider) {
-                            accountPicker(provider).settingsPickerSizing(width: 140)
+                        Spacer(minLength: 8)
+                        if let website = URL(string: installation.website) {
+                            Link("Website", destination: website)
+                                .accessibilityLabel("\(installation.name) website")
                         }
-                        DockFocusPicker(model: model, provider: provider, title: "Limit")
-                            .labelsHidden().settingsPickerSizing(width: 160)
-                            .help("Limit window shown in Edge Dock")
                     }
                 }
+                Button("Search again") { Task { await model.refresh() } }
+                    .disabled(model.isRefreshing)
             } header: {
-                Text("Order, visibility & Edge Dock reading")
+                if !missing.isEmpty { Text("Not installed") }
             } footer: {
-                Text(
-                    "The menu, overview and Edge Dock follow this order and hide providers you switch off; aims still reads them. Automatic shows the most constrained current window; an account shows only that account's usage."
-                )
+                Text("Add custom search folders under General → Advanced → CLI and data paths.")
             }
         }.formStyle(.grouped)
+    }
+
+    private func discoveredSection(_ providers: [UsageProvider]) -> some View {
+        Section {
+            ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
+                HStack(spacing: 10) {
+                    VStack(spacing: 0) {
+                        moveButton("chevron.up", provider: provider, to: index - 1, disabled: index == 0)
+                        moveButton(
+                            "chevron.down", provider: provider, to: index + 2,
+                            disabled: index == providers.count - 1)
+                    }
+                    Toggle(
+                        "Show \(ProviderStyle.title(provider))",
+                        isOn: Binding(
+                            get: { !model.isProviderHidden(provider.id) },
+                            set: { model.setProvider(provider.id, hidden: !$0) })
+                    )
+                    .labelsHidden().controlSize(.mini)
+                    .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
+                    let hidden = model.isProviderHidden(provider.id)
+                    ProviderMark(id: provider.id, size: 20).opacity(hidden ? 0.4 : 1)
+                    Text(ProviderStyle.title(provider)).frame(minWidth: 96, alignment: .leading)
+                        .foregroundStyle(hidden ? .secondary : .primary)
+                    Spacer()
+                    if model.dockAccount(for: provider.id).canChoose(in: provider) {
+                        accountPicker(provider).settingsPickerSizing(width: 140)
+                    }
+                    DockFocusPicker(model: model, provider: provider, title: "Limit")
+                        .labelsHidden().settingsPickerSizing(width: 160)
+                        .help("Limit window shown in Edge Dock")
+                }
+            }
+        } header: {
+            Text("Order, visibility & Edge Dock reading")
+        } footer: {
+            Text(
+                "The menu, overview and Edge Dock follow this order and hide providers you switch off; aims still reads them. Automatic shows the most constrained current window; an account shows only that account's usage."
+            )
+        }
     }
 
     private func moveButton(_ symbol: String, provider: UsageProvider, to destination: Int, disabled: Bool)
