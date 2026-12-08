@@ -7,7 +7,7 @@ enum ProviderStyle {
         case "claude": Color(red: 0.851, green: 0.467, blue: 0.341)
         case "codex": Color(red: 0.224, green: 0.255, blue: 1)
         case "kiro": Color(red: 0.565, green: 0.275, blue: 1)
-        case "grok": .primary
+        case "grok", "opencode": .primary
         case "agy": Color(red: 0.192, green: 0.525, blue: 1)
         default: .gray
         }
