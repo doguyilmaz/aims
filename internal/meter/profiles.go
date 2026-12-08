@@ -3,6 +3,8 @@ package meter
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -31,23 +33,37 @@ type Profiled interface {
 	Env(base []string, dir string, p Profile) []string
 	// NativeHome is the home the tool uses in env when no profile sets one.
 	NativeHome(env []string) string
-	LoginArgs() []string
-	LogoutArgs() []string
+	// SingleRow is the ID of the one row the tool reports without profiles,
+	// which a profile's row is named after; "" when it reports several, each
+	// then kept below the profile's name.
+	SingleRow() string
+	LoginArgs(p Profile) []string
+	LogoutArgs(p Profile) []string
 	// Identity is the account the profile's home is logged in to, read
-	// offline from the tool's own files. ok is false when none is known.
+	// offline from the tool's own files. ok is false when none is known;
+	// aims then names it by the account its last reading reported.
 	Identity(env []string) (id Identity, ok bool)
+}
+
+// profileReader is a profiled meter that reads a profile's usage another way
+// than the tool's own login.
+type profileReader interface {
+	ReadProfile(ctx context.Context, bin string, env []string, p Profile) Reading
 }
 
 // Identity names an account without any credential: an e-mail when the tool
 // keeps one, else opaque hashes of its user and team IDs.
 type Identity struct {
 	Email string `json:"email,omitempty"`
-	User  string `json:"-"`
-	Team  string `json:"-"`
+	// Name labels an account without an e-mail, such as a workspace.
+	Name string `json:"-"`
+	User string `json:"-"`
+	Team string `json:"-"`
 }
 
 // Same reports whether two identities are one account: one user, in one
-// team. Without user IDs on both sides the e-mails decide.
+// team. Without user IDs on both sides the e-mails decide, and without
+// either the team is the account (an OpenCode Console workspace).
 func (a Identity) Same(b Identity) bool {
 	if a.Team != b.Team {
 		return false
@@ -55,7 +71,33 @@ func (a Identity) Same(b Identity) bool {
 	if a.User != "" && b.User != "" {
 		return a.User == b.User
 	}
-	return a.Email != "" && strings.EqualFold(a.Email, b.Email)
+	if a.Email != "" && b.Email != "" {
+		return strings.EqualFold(a.Email, b.Email)
+	}
+	return a.Team != "" && a.User == "" && b.User == "" && a.Email == "" && b.Email == ""
+}
+
+// opaque is a stable, non-reversible label for one tool's account ID.
+func opaque(tool, kind, id string) string {
+	if id == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("aims/" + tool + "/" + kind + "/" + id))
+	return hex.EncodeToString(sum[:8])
+}
+
+// readingIdentity is the account the reading keyed key was reported for,
+// while it is still logged in.
+func readingIdentity(key string) (Identity, bool) {
+	r := loadReadings()[key]
+	if r.Account == nil {
+		return Identity{}, false
+	}
+	if kind, _ := ErrorKind(r.Error); kind == KindSignIn {
+		return Identity{}, false
+	}
+	id := Identity{Name: r.Account.Name, User: r.Account.User, Team: r.Account.Team}
+	return id, id.User != "" || id.Team != ""
 }
 
 // Profile is one named login of a profiled meter.
@@ -227,6 +269,24 @@ type AddResult struct {
 	SameAs []string
 	// Identity is the adopted login's account, for --existing.
 	Identity *Identity
+	// Renamed are the usage rows of the adopted login, renamed after the profile.
+	Renamed []RowRename
+}
+
+// RowRename is a usage row's ID before and after a rename.
+type RowRename struct{ From, To string }
+
+// adoptedRows pairs the rows of the tool's own login without profiles with
+// the IDs they have in profile name once it adopts that login.
+func adoptedRows(m Profiled, name string) []RowRename {
+	if row := m.SingleRow(); row != "" {
+		return []RowRename{{row, name}}
+	}
+	var out []RowRename
+	for i, r := range loadReadings()[m.ID()].Rows {
+		out = append(out, RowRename{RowID(r, i), ProfileRowID(m.ID(), name, r, i)})
+	}
+	return out
 }
 
 // AddProfile registers a profile. A new one gets its own empty home; an
@@ -283,8 +343,9 @@ func AddProfile(m Profiled, name string, existing bool) (AddResult, error) {
 	if existing {
 		// The native reading becomes this profile's: same cache key, its rows
 		// renamed after the profile.
-		if row := legacyRow(m); row != "" {
-			_ = usagehist.Rename(id+"/"+row, id+"/"+name)
+		res.Renamed = adoptedRows(m, name)
+		for _, r := range res.Renamed {
+			_ = usagehist.Rename(id+"/"+r.From, id+"/"+r.To)
 		}
 	} else {
 		forget(id, cacheKey(id, name, p), name)
@@ -294,24 +355,6 @@ func AddProfile(m Profiled, name string, existing bool) (AddResult, error) {
 		res.SameAs = SameAs(m, name, ident)
 	}
 	return res, nil
-}
-
-// legacyRow is the ID of the row a meter reports without profiles.
-func legacyRow(m Meter) string {
-	if m.ID() == (grok{}).ID() {
-		return grokRow
-	}
-	return ""
-}
-
-// LegacyRow is the row ID meter id reports without profiles, "" when it has
-// no single fixed row.
-func LegacyRow(id string) string {
-	m, ok := Find(id)
-	if !ok {
-		return ""
-	}
-	return legacyRow(m)
 }
 
 // forget drops profile name's cached reading, keyed key, and its history.
@@ -328,7 +371,10 @@ func forget(id, key, name string) {
 }
 
 func identityOf(m Profiled, name string, p *Profile) (Identity, bool) {
-	return m.Identity(m.Env(os.Environ(), Dir(m, name, p), *p))
+	if id, ok := m.Identity(envFor(m, name, p)); ok {
+		return id, true
+	}
+	return readingIdentity(cacheKey(m.ID(), name, p))
 }
 
 // Identify is the account profile name is logged in to.
@@ -365,7 +411,12 @@ func SameAs(m Profiled, name string, ident Identity) []string {
 
 // NativeIdentity is the account of the tool's own login, which no profile
 // may have adopted yet.
-func NativeIdentity(m Profiled) (Identity, bool) { return m.Identity(nil) }
+func NativeIdentity(m Profiled) (Identity, bool) {
+	if id, ok := m.Identity(nil); ok {
+		return id, true
+	}
+	return readingIdentity(m.ID())
+}
 
 // HasExisting reports whether a profile of m adopted the tool's own login.
 func HasExisting(m Profiled) bool {
@@ -404,7 +455,7 @@ func rotate(m Profiled, name string) error {
 // Logout runs the tool's own logout for profile name, then forgets its
 // reading and history.
 func Logout(m Profiled, name string, run func(bin string, args, env []string) error) error {
-	env, _, err := ProfileEnv(m, name)
+	env, p, err := ProfileEnv(m, name)
 	if err != nil {
 		return err
 	}
@@ -412,7 +463,7 @@ func Logout(m Profiled, name string, run func(bin string, args, env []string) er
 	if bin == "" {
 		return fmt.Errorf("%s is not installed", m.Title())
 	}
-	if err := run(bin, m.LogoutArgs(), env); err != nil {
+	if err := run(bin, m.LogoutArgs(*p), env); err != nil {
 		return err
 	}
 	return rotate(m, name)
@@ -423,6 +474,8 @@ type RemoveResult struct {
 	Dir       string
 	Purged    bool
 	LogoutErr error
+	// Renamed are the usage rows the tool's own login has again.
+	Renamed []RowRename
 }
 
 // LogoutWith runs a tool's own logout for a profile, for at most a minute.
@@ -464,7 +517,7 @@ func RemoveProfile(m Profiled, name string, purge bool, logout func(bin string, 
 		}
 		if bin := BinPath(m); bin != "" {
 			env, _, _ := ProfileEnv(m, name)
-			res.LogoutErr = logout(bin, m.LogoutArgs(), env)
+			res.LogoutErr = logout(bin, m.LogoutArgs(*p), env)
 		}
 	}
 	if _, err := updateStore(func(s *Store) error {
@@ -484,10 +537,13 @@ func RemoveProfile(m Profiled, name string, purge bool, logout func(bin string, 
 	}); err != nil {
 		return res, err
 	}
-	if row := legacyRow(m); p.Existing && row != "" {
+	if p.Existing {
 		// The tool's own login shows as before again, history included.
-		_ = usagehist.Rename(m.ID()+"/"+name, m.ID()+"/"+row)
-	} else if !p.Existing {
+		for _, r := range adoptedRows(m, name) {
+			res.Renamed = append(res.Renamed, RowRename{r.To, r.From})
+			_ = usagehist.Rename(m.ID()+"/"+r.To, m.ID()+"/"+r.From)
+		}
+	} else {
 		forget(m.ID(), cacheKey(m.ID(), name, p), name)
 	}
 	if purge {
@@ -545,9 +601,10 @@ func cacheKey(id, name string, p *Profile) string {
 	return id + "/" + name
 }
 
-// ProfileRowID is a profile's row ID in aims usage and its history.
-func ProfileRowID(profile string, r Row, i int) string {
-	if i == 0 {
+// ProfileRowID is row i of a profile of meter id, in aims usage and its
+// history: the profile's name for a tool's single row, else the row below it.
+func ProfileRowID(id, profile string, r Row, i int) string {
+	if m, ok := ProfiledMeter(id); ok && i == 0 && m.SingleRow() != "" {
 		return profile
 	}
 	return profile + "/" + RowID(r, i)

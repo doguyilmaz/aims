@@ -3,6 +3,7 @@ package meter
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -190,5 +191,92 @@ func TestUnreadableStoreIsNeverOverwritten(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(storePath()); string(b) != `{"version":2}` {
 		t.Fatalf("store rewritten: %s", b)
+	}
+}
+
+func TestOpenCodeProfileEnvMovesDataAndStateTogether(t *testing.T) {
+	base := []string{"PATH=/bin", "OPENCODE_API_KEY=k", "OPENCODE_DB=/shared.db", "XDG_DATA_HOME=/native/data", "XDG_CONFIG_HOME=/cfg"}
+	env := (opencode{}).Env(base, "/p/work", Profile{})
+	for k, want := range map[string]string{"XDG_DATA_HOME": "/p/work/data", "XDG_STATE_HOME": "/p/work/state", "XDG_CONFIG_HOME": "/cfg"} {
+		if v, _ := proc.EnvValue(env, k); v != want {
+			t.Fatalf("%s = %q, want %q", k, v, want)
+		}
+	}
+	for _, k := range []string{"OPENCODE_API_KEY", "OPENCODE_DB"} {
+		if _, ok := proc.EnvValue(env, k); ok {
+			t.Fatalf("%s reached a profile's opencode: %v", k, env)
+		}
+	}
+
+	existing := Profile{Existing: true, Env: map[string]string{"XDG_DATA_HOME": "", "XDG_STATE_HOME": "", "OPENCODE_DB": "/shared.db"}}
+	env = (opencode{}).Env(base, "/ignored", existing)
+	if _, ok := proc.EnvValue(env, "XDG_DATA_HOME"); ok {
+		t.Fatalf("adopted XDG_DATA_HOME not restored as unset: %v", env)
+	}
+	if v, _ := proc.EnvValue(env, "OPENCODE_DB"); v != "/shared.db" {
+		t.Fatalf("adopted OPENCODE_DB = %q", v)
+	}
+	if got := (opencode{}).NativeHome([]string{"HOME=/h"}); got != filepath.Join("/h", ".local", "share", "opencode") {
+		t.Fatalf("native home: %s", got)
+	}
+}
+
+func TestOpenCodeKeepsOnlyItsOwnProfilesOffTheUsersService(t *testing.T) {
+	o := opencode{}
+	if got := o.LoginArgs(Profile{}); !slices.Equal(got, []string{"--standalone", "auth", "login", "opencode"}) {
+		t.Fatalf("login: %v", got)
+	}
+	if got := o.LogoutArgs(Profile{Existing: true}); !slices.Equal(got, []string{"auth", "logout", "opencode"}) {
+		t.Fatalf("logout of the own login: %v", got)
+	}
+	bin := filepath.Join(t.TempDir(), "opencode")
+	if runtime.GOOS == "windows" {
+		t.Skip("stand-in opencode is a shell script")
+	}
+	script := "#!/bin/sh\n" + `printf '{"data":{"workspace":{"id":"w","name":"%s"},"budgets":[]}}' "$*"` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.HomeVar, t.TempDir())
+	env := []string{"PATH=" + os.Getenv("PATH")}
+	if r := o.ReadProfile(t.Context(), bin, env, Profile{}); !strings.Contains(r.Rows[0].Name, "--standalone api GET") {
+		t.Fatalf("profile read: %+v", r)
+	}
+	if r := o.ReadProfile(t.Context(), bin, env, Profile{Existing: true}); strings.Contains(r.Rows[0].Name, "--standalone") {
+		t.Fatalf("own login read on a private server: %+v", r)
+	}
+	if r := o.Read(t.Context(), bin, env); strings.Contains(r.Rows[0].Name, "--standalone") {
+		t.Fatalf("native read changed: %+v", r)
+	}
+}
+
+func TestOpenCodeNamesTheWorkspaceWithoutItsID(t *testing.T) {
+	if r := parseOpenCode([]byte(`{"location":{},"data":null}`)); r.Error != OpenCodeSignedOut || r.Account != nil {
+		t.Fatalf("signed out: %+v", r)
+	}
+	if kind, _ := ErrorKind(OpenCodeSignedOut); kind != KindSignIn {
+		t.Fatalf("kind: %q", kind)
+	}
+	r := parseOpenCode([]byte(`{"data":{"workspace":{"id":"wrk_123","name":"Acme"},"budgets":[]}}`))
+	if r.Account == nil || r.Account.Name != "workspace Acme" || len(r.Account.Team) != 16 || strings.Contains(r.Account.Team, "wrk_123") {
+		t.Fatalf("account: %+v", r.Account)
+	}
+	other := parseOpenCode([]byte(`{"data":{"workspace":{"id":"wrk_456"},"budgets":[]}}`))
+	a := Identity{Team: r.Account.Team}
+	if !a.Same(Identity{Team: r.Account.Team}) || a.Same(Identity{Team: other.Account.Team}) || a.Same(Identity{Team: r.Account.Team, Email: "x@example.com"}) {
+		t.Fatal("workspace comparison")
+	}
+	if (Identity{}).Same(Identity{}) {
+		t.Fatal("two unknown accounts are the same")
+	}
+}
+
+func TestOpenCodeProfileRowsKeepTheirRowIDs(t *testing.T) {
+	row := Row{ID: "go"}
+	if got := ProfileRowID("opencode", "work", row, 0); got != "work/go" {
+		t.Fatalf("opencode row: %s", got)
+	}
+	if got := ProfileRowID("grok", "work", Row{ID: "credits"}, 0); got != "work" {
+		t.Fatalf("grok row: %s", got)
 	}
 }

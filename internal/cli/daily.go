@@ -36,7 +36,7 @@ func newStatusCmd() *cobra.Command {
 aims status codex --live
 aims status --verify
 aims status --json
-aims status --json --meters   # Grok profiles too`,
+aims status --json --meters   # Grok and OpenCode profiles too`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeTools,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -65,7 +65,7 @@ aims status --json --meters   # Grok profiles too`,
 			return printStatus(cmd.Context(), cmd, ids, asJSON, verify)
 		},
 	}
-	cmd.Flags().BoolVar(&meters, "meters", false, "also list the Grok profiles")
+	cmd.Flags().BoolVar(&meters, "meters", false, "also list the Grok and OpenCode profiles")
 	cmd.Flags().BoolVar(&live, "live", false, "ask the providers (Codex: free account API; Claude: a one-word prompt; other tools: their usage commands)")
 	cmd.Flags().BoolVar(&verify, "verify", false, "ask Claude and Codex which account each login belongs to (free; changes nothing)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
@@ -173,6 +173,7 @@ aims usage --refresh --json
 aims usage --json --history
 aims usage codex
 aims usage grok@work --refresh
+aims usage opencode@work
 aims usage agy`,
 		Args: cobra.MaximumNArgs(1),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {

@@ -13,12 +13,20 @@ import (
 // the budgets of the workspace it is signed in to.
 type opencode struct{}
 
+// OpenCodeSignedOut: the store is signed in to no OpenCode Console workspace.
+const OpenCodeSignedOut = "OpenCode is not signed in to OpenCode Console. Run opencode auth login to sign in."
+
 func (opencode) ID() string    { return "opencode" }
 func (opencode) Title() string { return "OpenCode" }
 func (opencode) Bin() string   { return "opencode" }
 
-func (opencode) Read(ctx context.Context, bin string, env []string) Reading {
-	out, err := run(ctx, bin, env, "api", "GET", "/api/experimental/usage/limits")
+func (o opencode) Read(ctx context.Context, bin string, env []string) Reading {
+	return o.read(ctx, bin, env)
+}
+
+// read asks for the limits, with flags before the command.
+func (opencode) read(ctx context.Context, bin string, env []string, flags ...string) Reading {
+	out, err := run(ctx, bin, env, append(flags, "api", "GET", "/api/experimental/usage/limits")...)
 	if err != nil {
 		return Reading{Error: "opencode: " + err.Error()}
 	}
@@ -26,9 +34,16 @@ func (opencode) Read(ctx context.Context, bin string, env []string) Reading {
 }
 
 func parseOpenCode(raw []byte) Reading {
+	var signedOut struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(raw, &signedOut) == nil && string(signedOut.Data) == "null" {
+		return Reading{Error: OpenCodeSignedOut}
+	}
 	var doc struct {
 		Data struct {
 			Workspace struct {
+				ID   string `json:"id"`
 				Name string `json:"name"`
 			} `json:"workspace"`
 			Go *struct {
@@ -55,6 +70,13 @@ func parseOpenCode(raw []byte) Reading {
 		return Reading{Error: "OpenCode did not report its budgets"}
 	}
 	var r Reading
+	if ws := doc.Data.Workspace; ws.ID != "" {
+		// Console budgets belong to the workspace: it is the account.
+		r.Account = &Account{Team: opaque("opencode", "workspace", ws.ID)}
+		if ws.Name != "" {
+			r.Account.Name = "workspace " + ws.Name
+		}
+	}
 	if g := doc.Data.Go; g != nil {
 		row := Row{ID: "go", Name: doc.Data.Workspace.Name + " · Go"}
 		for _, p := range []struct {
