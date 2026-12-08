@@ -19,7 +19,12 @@ func (*Adapter) NewAnalyzer(args []string) tool.Analyzer {
 	return &analyzer{json: json, errs: tool.Tail{Max: keep}}
 }
 
-var toolItems = map[string]bool{"command_execution": true, "file_change": true, "mcp_tool_call": true, "web_search": true}
+// infoItems only report: every other item, including ones a newer codex
+// adds (collab_tool_call starts a subagent), may have done something.
+var infoItems = map[string]bool{"agent_message": true, "reasoning": true, "todo_list": true, "error": true}
+
+// events are the --json event types that carry no work of their own.
+var events = map[string]bool{"thread.started": true, "turn.started": true, "turn.completed": true, "turn.failed": true, "error": true}
 
 // errorLine matches `ERROR: ...`, `2026-...Z ERROR module: ...` and
 // `warning: ...`, never the prompt codex echoes back after "user".
@@ -27,9 +32,11 @@ var errorLine = regexp.MustCompile(`^(?:ERROR:|warning:|\d{4}-\d\d-\d\dT\S+\s+ER
 
 // analyzer reads `codex exec` output: human-readable, or --json events.
 type analyzer struct {
-	json    bool
-	errs    tool.Tail
-	tool    bool
+	json bool
+	errs tool.Tail
+	tool bool
+	// unread: a line aims could not read or an event it does not know.
+	unread  bool
 	failed  bool
 	message string
 }
@@ -41,7 +48,7 @@ func (a *analyzer) Line(stderr bool, line string) {
 		}
 		return
 	}
-	if !a.json || !strings.HasPrefix(line, "{") {
+	if !a.json || strings.TrimSpace(line) == "" {
 		return
 	}
 	var ev struct {
@@ -56,6 +63,7 @@ func (a *analyzer) Line(stderr bool, line string) {
 		} `json:"item"`
 	}
 	if json.Unmarshal([]byte(line), &ev) != nil {
+		a.unread = true
 		return
 	}
 	switch ev.Type {
@@ -68,12 +76,16 @@ func (a *analyzer) Line(stderr bool, line string) {
 			msg = "turn failed"
 		}
 		a.errs.Add(msg)
-	case "item.started", "item.completed":
-		if toolItems[ev.Item.Type] {
+	case "item.started", "item.updated", "item.completed":
+		if !infoItems[ev.Item.Type] {
 			a.tool = true
 		}
 		if ev.Type == "item.completed" && ev.Item.Type == "agent_message" {
 			a.message = ev.Item.Text
+		}
+	default:
+		if !events[ev.Type] {
+			a.unread = true
 		}
 	}
 }
@@ -84,7 +96,7 @@ func (a *analyzer) FinalText() string  { return a.message }
 
 func (a *analyzer) Activity() tool.Activity {
 	switch {
-	case !a.json:
+	case !a.json, a.unread:
 		return tool.ActivityUnknown
 	case a.tool:
 		return tool.ActivitySome

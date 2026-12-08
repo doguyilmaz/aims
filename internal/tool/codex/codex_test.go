@@ -356,3 +356,42 @@ func TestHeadlessArgsReadOnlyContinue(t *testing.T) {
 		}
 	}
 }
+
+// Only items codex documents as reporting, not doing, leave a failed run
+// safe to retry: a subagent, an item type or event aims does not know, or a
+// line it cannot read may have started work.
+func TestAnalyzerActivity(t *testing.T) {
+	a := New()
+	args := a.HeadlessArgs(tool.HeadlessOptions{Prompt: "go"})
+	run := func(lines ...string) tool.Analyzer {
+		an := a.NewAnalyzer(args)
+		for _, l := range lines {
+			an.Line(false, l)
+		}
+		an.Line(false, `{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}`)
+		return an
+	}
+	quiet := run(`{"type":"thread.started","thread_id":"t"}`, `{"type":"turn.started"}`, ``,
+		`{"type":"item.started","item":{"id":"1","type":"todo_list","items":[]}}`,
+		`{"type":"item.updated","item":{"id":"1","type":"todo_list","items":[]}}`,
+		`{"type":"item.completed","item":{"id":"2","type":"reasoning","text":"plan"}}`,
+		`{"type":"item.completed","item":{"id":"3","type":"error","message":"warn"}}`,
+		`{"type":"item.completed","item":{"id":"4","type":"agent_message","text":"hi"}}`,
+		`{"type":"error","message":"You've hit your usage limit."}`)
+	if quiet.Activity() != tool.ActivityNone || tool.Classify(quiet.ErrorText()) != tool.FailLimit {
+		t.Fatalf("a first-request limit must stay retryable: %v %q", quiet.Activity(), quiet.ErrorText())
+	}
+	for _, line := range []string{
+		`{"type":"item.started","item":{"id":"1","type":"collab_tool_call","tool":"spawn_agent","status":"in_progress"}}`,
+		`{"type":"item.completed","item":{"id":"1","type":"web_search","query":"q"}}`,
+		`{"type":"item.started","item":{"id":"1","type":"image_generation"}}`,
+		`{"type":"item.started","item":{"id":"1"}}`,
+		`{"type":"thread.forked"}`,
+		`{"type":"item.started","item":`,
+		`not json`,
+	} {
+		if an := run(line); an.Activity() == tool.ActivityNone {
+			t.Errorf("%s: retried as if nothing happened", line)
+		}
+	}
+}

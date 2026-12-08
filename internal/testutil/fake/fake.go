@@ -10,6 +10,7 @@
 //	             and keeps going, ending in no hook
 //	BUSY         claude runs fail with a short-lived rate limit (429)
 //	TOOL_FIRST   runs call a tool (appended to $FAKE_SIDE_EFFECTS) before failing
+//	SUBAGENT_FIRST codex --json runs start a subagent before failing
 //	USAGE        "pct" for the rate limits the codex app-server reports
 //	GOAL         the status of the codex conversation's goal, in the
 //	             database folder ($CODEX_SQLITE_HOME) when it is set
@@ -447,6 +448,10 @@ func Codex() int {
 				emit(map[string]any{"type": "item.started", "item": map[string]any{"type": "command_execution", "command": "touch x"}})
 			}
 			sideEffect(label)
+		}
+		if fail != "" && has("SUBAGENT_FIRST") && jsonOut {
+			emit(map[string]any{"type": "item.started", "item": map[string]any{"type": "collab_tool_call", "tool": "spawn_agent", "status": "in_progress"}})
+			record("subagent ran as " + label)
 		}
 		if fail != "" {
 			if jsonOut {
