@@ -1,0 +1,124 @@
+package meter
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/doguyilmaz/aims/internal/config"
+)
+
+const kiroProfile = `{"arn":"arn:aws:codewhisperer:eu-west-1:1:profile/X"}`
+
+func kiroToken(expires time.Time, refresh bool) string {
+	tok := `{"access_token":"a","expires_at":"` + expires.UTC().Format(time.RFC3339) + `"`
+	if refresh {
+		tok += `,"refresh_token":"r"`
+	}
+	return tok + "}"
+}
+
+func TestKiroTellsAnExpiredAccessTokenFromASignOut(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name  string
+		login kiroLogin
+		want  string
+		renew bool
+	}{
+		{"no login", kiroLogin{}, KiroSignedOut, false},
+		{"social or external IdP login", kiroLogin{Other: true}, KiroLoginMethod, false},
+		{"valid", kiroLogin{Token: kiroToken(now.Add(time.Hour), true), Profile: kiroProfile}, "", false},
+		{"access expired, refresh kept", kiroLogin{Token: kiroToken(now.Add(-time.Minute), true), Profile: kiroProfile}, KiroRenewPending, true},
+		{"access expired, nothing to renew it", kiroLogin{Token: kiroToken(now.Add(-time.Minute), false), Profile: kiroProfile}, KiroLoginEnded, false},
+		{"no profile", kiroLogin{Token: kiroToken(now.Add(time.Hour), true)}, "kiro-cli's saved login is not readable", false},
+	} {
+		s := kiroCheck(tc.login, now)
+		if s.Error != tc.want || s.Renew != tc.renew || (tc.want == "" && (s.Access != "a" || s.ARN == "")) {
+			t.Errorf("%s: %+v", tc.name, s)
+		}
+	}
+	if kind, _ := ErrorKind(KiroRenewPending); kind == KindSignIn {
+		t.Error("an access token kiro-cli renews on its own asks the user to sign in")
+	}
+}
+
+func TestKiroWhoamiShape(t *testing.T) {
+	for out, want := range map[string]kiroAccount{
+		`{"account":null}`: kiroAccountNone,
+		`{"accountType":"IamIdentityCenter","startUrl":"s","region":"eu-west-1","email":"e"}` + "\n\nProfile:\nX\n": kiroAccountSome,
+		`{"account":null,"accountType":"x"}`: kiroAccountSome,
+		"You are not logged in":              kiroAccountUnknown,
+		"":                                   kiroAccountUnknown,
+		`{"other":1}`:                        kiroAccountUnknown,
+	} {
+		if got := kiroWhoamiAccount([]byte(out)); got != want {
+			t.Errorf("%q: %v, want %v", out, got, want)
+		}
+	}
+}
+
+func TestLegacyKiroExpiryIsNotASignInOrAnHourlyWait(t *testing.T) {
+	now := time.Now()
+	r := observedReading(Reading{Error: kiroLegacyExpired, AttemptedAt: now.Add(-20 * time.Minute), Rows: []Row{{Name: "credits"}}})
+	if kind, ok := ErrorKind(r.Error); !ok || kind == KindSignIn || len(r.Rows) != 1 {
+		t.Fatalf("legacy cached expiry still reads as a sign-in: %+v %q", r, kind)
+	}
+	if !due(r, now) {
+		t.Fatal("legacy cached expiry kept Kiro on the sign-in wait")
+	}
+}
+
+// TestKiroRenewalGoesThroughKiroCli runs Read against a fixture database and a
+// stand-in kiro-cli; no Kiro service is contacted because no reading reaches
+// the usage call.
+func TestKiroRenewalGoesThroughKiroCli(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stand-in kiro-cli is a shell script")
+	}
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	for _, tc := range []struct {
+		name, whoami, want string
+		forget             bool
+	}{
+		{"kiro-cli forgot the login", `{"account":null}`, KiroSignedOut, true},
+		{"kiro-cli could not renew but kept the login", `{"account":null}`, KiroRenewPending, false},
+		{"kiro-cli did not renew", `{"accountType":"IamIdentityCenter","email":"e"}`, KiroRenewPending, false},
+		{"kiro-cli fails", `garbage`, KiroRenewPending, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_DATA_HOME", "")
+			t.Setenv(config.HomeVar, t.TempDir())
+			db := kiroDB()
+			if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			sql := "create table auth_kv(key text primary key, value text); create table state(key text primary key, value blob);" +
+				"insert into auth_kv values('kirocli:odic:token','" + kiroToken(time.Now().Add(-time.Minute), true) + "');" +
+				"insert into state values('api.codewhisperer.profile','" + kiroProfile + "');"
+			if out, err := exec.Command("sqlite3", db, sql).CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, out)
+			}
+			bin := filepath.Join(t.TempDir(), "kiro-cli")
+			script := "#!/bin/sh\n[ \"$*\" = \"whoami --format json\" ] || exit 9\n"
+			if tc.forget {
+				script += "sqlite3 \"" + db + "\" \"delete from auth_kv\" || exit 9\n"
+			}
+			script += "printf '%s\\n' '" + strings.ReplaceAll(tc.whoami, "'", "") + "'\n"
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if r := (kiro{}).Read(t.Context(), bin); r.Error != tc.want || len(r.Rows) != 0 {
+				t.Fatalf("got %+v, want %q", r, tc.want)
+			}
+		})
+	}
+}

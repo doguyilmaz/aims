@@ -188,6 +188,9 @@ func due(last Reading, now time.Time) bool {
 }
 
 func observedReading(r Reading) Reading {
+	if r.Error == kiroLegacyExpired {
+		r.Error = KiroRenewPending
+	}
 	if r.Error != "" && r.AttemptedAt.IsZero() {
 		r.AttemptedAt = r.At
 		r.At = time.Time{}
@@ -211,7 +214,9 @@ func ErrorKind(msg string) (kind string, ok bool) {
 		AgySignedOut:         KindSignIn,
 		AgyVerify:            KindSignIn,
 		KiroSignedOut:        KindSignIn,
-		KiroLoginExpired:     KindSignIn,
+		KiroLoginEnded:       KindSignIn,
+		KiroRenewPending:     KindFailed,
+		KiroLoginMethod:      KindUnsupported,
 		AgyTooOld:            KindUpdate,
 		GrokUsageUnavailable: KindUnsupported,
 		GrokTeamManaged:      KindUnsupported,

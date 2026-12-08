@@ -128,7 +128,7 @@ func TestSnapshotClassifiesWhatEachFailedReadingNeeds(t *testing.T) {
 		}
 	}
 	meters := map[string]meter.Reading{
-		"kiro": {Error: meter.KiroLoginExpired},
+		"kiro": {Error: meter.KiroLoginEnded},
 		"grok": {Error: "grok: exit status 2: token=secret"},
 		"agy":  {Error: meter.AgyTooOld},
 	}
