@@ -234,22 +234,26 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 	}
 	res.Failure = tool.Classify(res.ErrorText)
 	const by = "a failed run"
+	var markErr error
 	switch res.Failure {
 	case tool.FailLogin:
-		_ = profiles.MarkNeedsLogin(a.ID(), name, by, res.ErrorText, cfg)
+		markErr = profiles.MarkNeedsLogin(a.ID(), name, by, res.ErrorText, cfg)
 	case tool.FailLimit:
 		var windows []tool.Window
 		if u := config.LoadStateFor(cfg).Get(a.ID(), name).Usage; u != nil {
 			windows = u.Windows
 		}
-		_ = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{
+		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{
 			ResetsAt: tool.ResetTime(res.ErrorText, config.Now()), Window: profiles.LimitWindow(cfg, a.ID(), name, res.ErrorText, windows),
 			By: by, Detail: res.ErrorText,
 		})
 	case tool.FailBusy:
 		// A rate limit passes in moments; another account is worth a try, a
 		// long mark is not.
-		_ = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{Reason: "busy", For: busyFor, By: by, Detail: res.ErrorText})
+		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{Reason: "busy", For: busyFor, By: by, Detail: res.ErrorText})
+	}
+	if markErr != nil {
+		o.say(Warn, "%s/%s: could not save that it hit %s (%v); new runs may pick it again", a.ID(), name, failureText(res.Failure), markErr)
 	}
 	// Retry only when the failed run provably changed nothing: structured
 	// output that shows no tool call. Plain output hides tool calls, and even a

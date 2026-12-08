@@ -64,18 +64,18 @@ func TestSupervisedMovesSkipHeld(t *testing.T) {
 	_ = profiles.Clear("codex", "a")
 	limit(t, "a", time.Hour)
 	limit(t, "c", time.Hour)
-	if p := onWait(t.Context(), o, "c", false); p.Name != "" || p.Soonest == "b" {
+	if p := onWait(t.Context(), o, "c", false, nil); p.Name != "" || p.Soonest == "b" {
 		t.Fatalf("wait took held b: %+v", p)
 	}
 	// A held preferred account is not one to go back to.
 	_ = profiles.Clear("codex", "a")
 	_ = profiles.Clear("codex", "c")
 	holdOnly(t, "a")
-	if next, why := onStop(t.Context(), o, "b", ""); next != "" {
+	if next, why := onStop(t.Context(), o, "b", "", nil); next != "" {
 		t.Fatalf("went back to held a: %q %q", next, why)
 	}
 	holdOnly(t)
-	if next, _ := onStop(t.Context(), o, "b", ""); next != "a" {
+	if next, _ := onStop(t.Context(), o, "b", "", nil); next != "a" {
 		t.Fatalf("released a not taken back: %q", next)
 	}
 }

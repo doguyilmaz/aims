@@ -35,26 +35,26 @@ func TestResetFirstSession(t *testing.T) {
 	}
 	// A running conversation stays on a usable account, even when another
 	// one, the active one included, now resets sooner.
-	if next, why := onStop(t.Context(), o, "b", ""); next != "" {
+	if next, why := onStop(t.Context(), o, "b", "", nil); next != "" {
 		t.Fatalf("moved off a usable account: %q %q", next, why)
 	}
-	if next, why := onStop(t.Context(), o, "b", "a"); next != "" {
+	if next, why := onStop(t.Context(), o, "b", "a", nil); next != "" {
 		t.Fatalf("moved back to the account aims move chose: %q %q", next, why)
 	}
 	// About to run out: it moves, to the one that resets first.
 	limit(t, "b", time.Hour)
-	if next, why := onStop(t.Context(), o, "b", ""); next != "c" || why != "b is about to run out; this conversation moves to c" {
+	if next, why := onStop(t.Context(), o, "b", "", nil); next != "c" || why != "b is about to run out; this conversation moves to c" {
 		t.Fatalf("moves on before the limit: %q %q", next, why)
 	}
 	// Once b works again the conversation on c stays on c.
 	_ = profiles.Clear("codex", "b")
 	weekly(t, "b", time.Hour)
-	if next, why := onStop(t.Context(), o, "c", ""); next != "" {
+	if next, why := onStop(t.Context(), o, "c", "", nil); next != "" {
 		t.Fatalf("bounced back: %q %q", next, why)
 	}
 	// On hold: it moves.
 	holdOnly(t, "c")
-	if next, why := onStop(t.Context(), o, "c", ""); next != "b" || why != "c is on hold; this conversation moves to b" {
+	if next, why := onStop(t.Context(), o, "c", "", nil); next != "b" || why != "c is on hold; this conversation moves to b" {
 		t.Fatalf("held: %q %q", next, why)
 	}
 	holdOnly(t)

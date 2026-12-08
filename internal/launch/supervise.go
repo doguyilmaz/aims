@@ -31,6 +31,9 @@ const (
 	// busyAgain is how long an account rests after a second rate limit
 	// within that time.
 	busyAgain = 15 * time.Minute
+	// unmarkedFor is how long a session passes over an account whose limit
+	// or login error it could not record, when the error says no reset.
+	unmarkedFor = time.Hour
 	// settle is how long a session must sit idle before a move aims chose
 	// restarts it, when no hook can hold the user's next prompt instead.
 	settle = 2 * time.Minute
@@ -82,6 +85,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	// asked is the profile `aims move` asked for; held is the one it moved
 	// to, which the conversation stays on while it works.
 	var asked, held string
+	// avoid: accounts that failed here without a mark other sessions see.
+	avoid := unmarked{}
 	// probed is when a session waiting for a reset last asked the provider.
 	// Each time a conversation sent on sooner hits the limit again (early),
 	// it asks half as often.
@@ -211,7 +216,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					running, wake = true, nil
 				case ev.Failure != tool.FailNone:
 					running, held, chosen = false, "", ""
-					next, prompt, why, wake = onFailure(ctx, o, cfg, name, ev)
+					next, prompt, why, wake = onFailure(ctx, o, cfg, name, ev, avoid)
 					if early {
 						probeEvery = min(2*probeEvery, time.Hour)
 					}
@@ -225,7 +230,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 						}
 					}
 					running, wake = false, nil
-					chosen, chosenWhy = onStop(ctx, o, name, held)
+					chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names())
 					checked = time.Now()
 					probeEvery, early = waitProbe, false
 				}
@@ -233,7 +238,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			// While the session sits idle, accounts can come back (a reset,
 			// aims clear): look again now and then.
 			if !running && session != "" && wake == nil && next == "" && time.Since(checked) >= recheck {
-				chosen, chosenWhy = onStop(ctx, o, name, held)
+				chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names())
 				checked = time.Now()
 			}
 			// Waiting for a reset, an account can come back sooner (aims clear,
@@ -244,7 +249,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				if live {
 					probed = time.Now()
 				}
-				switch pick := onWait(ctx, o, name, live); {
+				switch pick := onWait(ctx, o, name, live, avoid.names()); {
 				case pick.Name != "":
 					if why == "" {
 						why = pick.Name + " works again"
@@ -400,10 +405,25 @@ func printClaudeResume(o Options, cfg *config.Config, profile, session, hookSett
 	o.say(Hint, "Resume with Aims: %s", command)
 }
 
+// unmarked holds, for one session, the accounts that failed in it when the
+// mark could not be saved, and until when they are passed over.
+type unmarked map[string]time.Time
+
+func (u unmarked) names() []string {
+	var out []string
+	for n, until := range u {
+		if config.Now().Before(until) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // onFailure handles a turn that ended on an error: it marks the profile and
 // names the profile to continue on, or, when every one is limited, what to
-// wait for and why.
-func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent) (next, prompt, why string, wake *profiles.Pick) {
+// wait for and why. A mark that cannot be saved is said, and avoid keeps
+// this session off the profile instead.
+func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked) (next, prompt, why string, wake *profiles.Pick) {
 	a := o.Tool
 	cfg, err := config.LoadIn(o.Dir)
 	if err != nil {
@@ -415,15 +435,16 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 	}
 	f := ev.Failure
 	const by = "a session"
+	var markErr error
 	switch f {
 	case tool.FailLogin:
-		_ = profiles.MarkNeedsLogin(a.ID(), name, by, ev.Text, started)
+		markErr = profiles.MarkNeedsLogin(a.ID(), name, by, ev.Text, started)
 	case tool.FailLimit:
 		var windows []tool.Window
 		if u := config.LoadStateFor(cfg).Get(a.ID(), name).Usage; u != nil {
 			windows = u.Windows
 		}
-		_ = profiles.MarkLimited(started, a.ID(), name, profiles.Limit{
+		markErr = profiles.MarkLimited(started, a.ID(), name, profiles.Limit{
 			ResetsAt: tool.ResetTime(ev.Text, config.Now()), Window: profiles.LimitWindow(cfg, a.ID(), name, ev.Text, windows),
 			By: by, Detail: ev.Text,
 		})
@@ -434,11 +455,22 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 		if ps := config.LoadStateFor(cfg).Get(a.ID(), name); ps.Reason == "busy" && config.Now().Sub(ps.MarkedAt) < busyAgain {
 			rest = busyAgain
 		}
-		_ = profiles.MarkLimited(started, a.ID(), name, profiles.Limit{Reason: "busy", For: rest, By: by, Detail: ev.Text})
+		markErr = profiles.MarkLimited(started, a.ID(), name, profiles.Limit{Reason: "busy", For: rest, By: by, Detail: ev.Text})
+	}
+	if markErr != nil {
+		until := tool.ResetTime(ev.Text, config.Now())
+		switch {
+		case f == tool.FailBusy:
+			until = config.Now().Add(busyFor)
+		case until.IsZero():
+			until = config.Now().Add(unmarkedFor)
+		}
+		avoid[name] = until
+		o.tell(Warn, "%s: could not save that %s hit %s (%v); other sessions may still pick it; this one passes it over until %s", a.ID(), name, failureText(f), markErr, until.Local().Format("15:04"))
 	}
 	preferred, _ := cfg.Preferred(a.ID(), "")
 	apart := profiles.Apart(cfg, a.ID(), name)
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, apart)
+	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, append(slices.Clone(apart), avoid.names()...))
 	if pick.Name == "" && len(apart) > 0 {
 		o.tell(Warn, "%s: %s cannot receive this conversation because history is not fully shared (aims doctor)", a.ID(), profiles.Names(apart, ", "))
 	}
@@ -447,6 +479,8 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 		return pick.Name, continuePrompt, name + " hit " + failureText(f) + "; continuing this conversation on " + pick.Name, nil
 	case pick.Name == "" && pick.Soonest != "":
 		return "", "", name + " hit " + failureText(f), &pick
+	case markErr != nil:
+		return "", "", name + " hit " + failureText(f), &profiles.Pick{Soonest: name, ReadyAt: avoid[name]}
 	}
 	return "", "", "", nil
 }
@@ -454,13 +488,13 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 // onWait looks, while every account is limited, for one that works before
 // the soonest reset: its mark cleared (aims clear, a live check elsewhere)
 // or, with live, the provider saying so now.
-func onWait(ctx context.Context, o Options, name string, live bool) profiles.Pick {
+func onWait(ctx context.Context, o Options, name string, live bool, avoid []string) profiles.Pick {
 	a := o.Tool
 	cfg, err := config.LoadIn(o.Dir)
 	if err != nil {
 		return profiles.Pick{}
 	}
-	apart := profiles.Apart(cfg, a.ID(), name)
+	apart := append(profiles.Apart(cfg, a.ID(), name), avoid...)
 	if live {
 		var names []string
 		for _, n := range cfg.Tools[a.ID()].Order {
@@ -494,7 +528,7 @@ func waitAt(pick profiles.Pick) string {
 // run out or is on hold. Under StrategyResetFirst only the latter: a
 // conversation is not moved off a usable account because another one now
 // resets sooner, so it does not bounce as reset times change.
-func onStop(ctx context.Context, o Options, name, held string) (next, why string) {
+func onStop(ctx context.Context, o Options, name, held string, avoid []string) (next, why string) {
 	cfg, err := config.LoadIn(o.Dir)
 	if err != nil {
 		return "", ""
@@ -503,7 +537,7 @@ func onStop(ctx context.Context, o Options, name, held string) (next, why string
 	if held != "" {
 		preferred = held
 	}
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), o.Tool, preferred, profiles.Apart(cfg, o.Tool.ID(), name))
+	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), o.Tool, preferred, append(profiles.Apart(cfg, o.Tool.ID(), name), avoid...))
 	switch {
 	case pick.Name == "" || pick.Name == name:
 		return "", ""
