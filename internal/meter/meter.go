@@ -218,6 +218,7 @@ func ErrorKind(msg string) (kind string, ok bool) {
 		KiroRenewPending:     KindFailed,
 		KiroLoginMethod:      KindUnsupported,
 		AgyTooOld:            KindUpdate,
+		AgyNoQuota:           KindFailed,
 		GrokUsageUnavailable: KindUnsupported,
 		GrokTeamManaged:      KindUnsupported,
 	}[msg]
