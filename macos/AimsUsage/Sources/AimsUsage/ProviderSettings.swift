@@ -10,30 +10,34 @@ struct ProviderSettings: View {
         let missing = ProviderInstallation.supported.filter { !discovered.contains($0.id) }
         Form {
             if !providers.isEmpty { discoveredSection(providers) }
-            Section {
-                ForEach(missing) { installation in
-                    HStack(spacing: 10) {
-                        ProviderMark(id: installation.id, size: 20).opacity(0.4)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(installation.name).foregroundStyle(.secondary)
-                            Text(installation.command).font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
-                        }
-                        Spacer(minLength: 8)
-                        if let website = URL(string: installation.website) {
-                            Link("Website", destination: website)
-                                .accessibilityLabel("\(installation.name) website")
-                        }
+            if !missing.isEmpty { missingSection(missing) }
+        }.formStyle(.grouped)
+    }
+
+    private func missingSection(_ missing: [ProviderInstallation]) -> some View {
+        Section {
+            ForEach(missing) { installation in
+                HStack(spacing: 10) {
+                    ProviderMark(id: installation.id, size: 20).opacity(0.4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(installation.name).foregroundStyle(.secondary)
+                        Text(installation.command).font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
+                    }
+                    Spacer(minLength: 8)
+                    if let website = URL(string: installation.website) {
+                        Link("Website", destination: website)
+                            .accessibilityLabel("\(installation.name) website")
                     }
                 }
-                Button("Search again") { Task { await model.refresh() } }
-                    .disabled(model.isRefreshing)
-            } header: {
-                if !missing.isEmpty { Text("Not installed") }
-            } footer: {
-                Text("Add custom search folders under General → Advanced → CLI and data paths.")
             }
-        }.formStyle(.grouped)
+            Button("Search again") { Task { await model.refresh() } }
+                .disabled(model.isRefreshing)
+        } header: {
+            Text("Not installed")
+        } footer: {
+            Text("Add custom search folders under General → Advanced → CLI and data paths.")
+        }
     }
 
     private func discoveredSection(_ providers: [UsageProvider]) -> some View {
