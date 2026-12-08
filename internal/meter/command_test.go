@@ -28,7 +28,7 @@ func TestMeterRejectsNonzeroExitWithPlausibleJSON(t *testing.T) {
 	}
 	for _, mode := range []string{"failure", "success"} {
 		t.Setenv("AIMS_TEST_METER_OUTPUT", mode)
-		out, err := run(t.Context(), self, "-test.run=^TestMeterOutputWorker$")
+		out, err := run(t.Context(), self, nil, "-test.run=^TestMeterOutputWorker$")
 		if mode == "failure" {
 			if err == nil || len(out) != 0 {
 				t.Fatalf("failed command became a successful reading: %q %v", out, err)
