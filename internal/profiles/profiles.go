@@ -904,6 +904,9 @@ func Live(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) 
 // ReadUsage updates observation caches without changing manual routing/login
 // marks. A passive usage display must not clear a profile's existing busy mark.
 func ReadUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (tool.Probe, error) {
+	if ps := config.LoadStateFor(cfg).Get(a.ID(), name); config.Now().Before(ps.UsageRestUntil) {
+		return tool.Probe{Status: tool.ProbeError, Detail: ps.UsageError, UsageError: ps.UsageError}, nil
+	}
 	binding, revision := config.CaptureUsageAccount(a.ID(), name)
 	p := readProbe(ctx, cfg, a, name, true)
 	if ctx.Err() != nil {
@@ -1013,6 +1016,10 @@ func applyObservation(ps *config.ProfileState, p tool.Probe) {
 	identityChanged := ps.Account != nil && p.Email != "" && ps.Account.Email != "" && !strings.EqualFold(p.Email, ps.Account.Email)
 	becameAPIKey := strings.EqualFold(p.Plan, "apiKey") && (ps.Account == nil || !strings.EqualFold(ps.Account.Plan, "apiKey"))
 	ps.UsageAttemptedAt = config.Now().UTC()
+	ps.UsageRestUntil = time.Time{}
+	if p.UsageRest > 0 {
+		ps.UsageRestUntil = ps.UsageAttemptedAt.Add(p.UsageRest)
+	}
 	ps.UsageError = p.UsageError
 	if ps.UsageError == "" && (p.Status == tool.ProbeError || p.Status == tool.ProbeLogin) {
 		ps.UsageError = string(p.Status)

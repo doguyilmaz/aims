@@ -35,25 +35,29 @@ public struct UsageActivity: Sendable {
 public enum RefreshPolicy {
     public enum Cadence: Int, CaseIterable, Sendable {
         case adaptive = 0
+        case oneMinute = 1
+        case twoMinutes = 2
+        case fiveMinutes = 5
         case fifteenMinutes = 15
         case thirtyMinutes = 30
-        case hourly = 60
 
         public var title: String { self == .adaptive ? "Adaptive" : "Every \(rawValue) min" }
     }
 
     /// An account in use and close to its limit.
-    public static let active: Duration = .seconds(150)
+    public static let active: Duration = .seconds(60)
+    /// An account in use.
+    public static let inUse: Duration = .seconds(120)
     public static let standard: Duration = .seconds(300)
     /// Nothing used for half an hour; also the back-off cap.
-    public static let idle: Duration = .seconds(1_200)
+    public static let idle: Duration = .seconds(600)
 
     static let activeWindow: TimeInterval = 15 * 60
     static let idleAfter: TimeInterval = 30 * 60
     /// Near = within 15 points of the failover threshold.
     static let nearMargin: Double = 15
 
-    /// Failed bulk commands double the delay, up to 20 minutes in adaptive mode or an hour in fixed mode.
+    /// Failed bulk commands double the delay, up to 10 minutes in adaptive mode or an hour in fixed mode.
     public static func interval(
         snapshot: UsageSnapshot?, activity: UsageActivity, now: Date, failures: Int = 0, cadence: Cadence = .adaptive
     ) -> Duration {
@@ -70,15 +74,16 @@ public enum RefreshPolicy {
         let accounts = snapshot.providers.flatMap { provider in
             provider.rows.map { (key: "\(provider.id)/\($0.id)", row: $0) }
         }
-        let hot = accounts.contains { account in
-            activity.active(account.key, within: activeWindow, now: now)
-                && (account.row.windows ?? []).contains { window in
-                    guard !window.needsRefresh(at: now) else { return false }
-                    return window.limited == true
-                        || (window.validPercent ?? 0) >= UsageLevel.threshold - nearMargin
-                }
+        let used = accounts.filter { activity.active($0.key, within: activeWindow, now: now) }
+        let hot = used.contains { account in
+            (account.row.windows ?? []).contains { window in
+                guard !window.needsRefresh(at: now) else { return false }
+                return window.limited == true
+                    || (window.validPercent ?? 0) >= UsageLevel.threshold - nearMargin
+            }
         }
         if hot { return active }
+        if !used.isEmpty { return inUse }
         // Idle needs half an hour of watching: right after launch nothing has risen yet, which says nothing.
         guard let since = activity.watchingSince, now.timeIntervalSince(since) >= idleAfter,
             !accounts.contains(where: { activity.active($0.key, within: idleAfter, now: now) })

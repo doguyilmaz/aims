@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,15 @@ func (*Adapter) Usage(ctx context.Context, h tool.Home) tool.Probe {
 	return fetchUsage(ctx, usageClient(), credential.AccessToken, claudeUserAgent(ctx, h.Bin))
 }
 
+// usageRest is how long to leave the usage endpoint alone after a 429: what
+// Retry-After asks, between one and thirty minutes, else five.
+func usageRest(retryAfter string) time.Duration {
+	if seconds, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && seconds > 0 {
+		return min(max(time.Duration(seconds)*time.Second, time.Minute), 30*time.Minute)
+	}
+	return 5 * time.Minute
+}
+
 func usageClient() *http.Client {
 	return &http.Client{
 		Timeout: 8 * time.Second,
@@ -103,7 +113,9 @@ func fetchUsage(ctx context.Context, client *http.Client, token, userAgent strin
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return usageFailure("Claude usage access was rejected; open this account's /usage in Claude Code, then retry Refresh. Aims did not change the login.")
 	case http.StatusTooManyRequests:
-		return usageFailure("Claude usage is temporarily rate limited; the previous measurement is retained. Retry Refresh later.")
+		p := usageFailure("Claude usage is temporarily rate limited; the previous measurement is retained. Retry Refresh later.")
+		p.UsageRest = usageRest(response.Header.Get("Retry-After"))
+		return p
 	default:
 		return usageFailure("Claude usage is temporarily unavailable; the previous measurement is retained.")
 	}

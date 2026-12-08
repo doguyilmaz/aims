@@ -33,6 +33,7 @@ type usageObservation struct {
 	Usage           *Usage    `json:"usage,omitempty"`
 	Error           string    `json:"error,omitempty"`
 	AttemptedAt     time.Time `json:"attemptedAt"`
+	RestUntil       time.Time `json:"restUntil,omitzero"`
 }
 
 // CaptureUsageAccount captures both negative identity fences from one raw state
@@ -154,7 +155,7 @@ func CommitUsageObservation(before *Config, id tool.ID, name string, account *Ac
 			if cache.Profiles[id] == nil {
 				cache.Profiles[id] = map[string]*usageObservation{}
 			}
-			cache.Profiles[id][name] = &usageObservation{Generation: now.Generation, CreatedAt: now.CreatedAt, Account: state.Account, BindingSet: true, Binding: binding, BindingRevision: bindingRevision, Usage: state.Usage, Error: state.UsageError, AttemptedAt: state.UsageAttemptedAt}
+			cache.Profiles[id][name] = &usageObservation{Generation: now.Generation, CreatedAt: now.CreatedAt, Account: state.Account, BindingSet: true, Binding: binding, BindingRevision: bindingRevision, Usage: state.Usage, Error: state.UsageError, AttemptedAt: state.UsageAttemptedAt, RestUntil: state.UsageRestUntil}
 			for toolID, entries := range cache.Profiles {
 				for label, entry := range entries {
 					var p *Profile
@@ -232,7 +233,7 @@ func overlayUsageObservations(cfg *Config, state, raw State) error {
 			// retain an older API error, but a real successful quota read can
 			// settle it. Never rewind an error to an older successful attempt.
 			if entry.AttemptedAt.After(mainAt) || ps.UsageError == "" && (!entry.AttemptedAt.Before(mainAt) || entry.Error != "" && !mainIsQuotaSuccess) {
-				ps.UsageError, ps.UsageAttemptedAt = entry.Error, entry.AttemptedAt
+				ps.UsageError, ps.UsageAttemptedAt, ps.UsageRestUntil = entry.Error, entry.AttemptedAt, entry.RestUntil
 			}
 		}
 	}
