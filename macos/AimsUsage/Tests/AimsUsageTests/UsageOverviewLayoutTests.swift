@@ -9,13 +9,11 @@ import Testing
         CGRect(x: -1920, y: -200, width: 1920, height: 1080),
         CGRect(x: 200, y: 1200, width: 300, height: 480),
     ] {
-        for style in UsageDisplayStyle.allCases {
-            let width = UsageOverviewLayout.width(in: screen, style: style)
-            let body = UsageOverviewLayout.maximumBodyHeight(in: screen, style: style)
-            #expect(width > 0 && width <= style.preferredWidth)
-            #expect(width <= screen.width - 24)
-            #expect(body >= 0 && body + style.chromeHeight <= screen.height - 24)
-        }
+        let width = UsageOverviewLayout.width(in: screen)
+        let body = UsageOverviewLayout.maximumBodyHeight(in: screen)
+        #expect(width > 0 && width <= UsageOverviewLayout.preferredWidth)
+        #expect(width <= screen.width - 24)
+        #expect(body >= 0 && body + UsageOverviewLayout.chromeHeight <= screen.height - 24)
     }
 }
 

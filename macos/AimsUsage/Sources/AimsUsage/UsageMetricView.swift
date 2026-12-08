@@ -3,7 +3,6 @@ import UsageCore
 
 struct UsageMetricView: View {
     let reading: WindowReading
-    let style: UsageDisplayStyle
     let tint: Color
     let now: Date
     @Environment(\.controlSize) private var controlSize
@@ -17,38 +16,26 @@ struct UsageMetricView: View {
     private var label: String { WindowText.label(window) }
 
     var body: some View {
-        Group {
-            if style == .gauges {
-                VStack(spacing: 2) {
-                    UsageGauge(reading: reading, tint: tint, size: 44)
-                    Text(label).font(.system(size: 11, weight: .medium)).lineLimit(1).frame(height: 13)
-                    Text(reading.blocked && reading.percent == nil ? "Blocked" : WindowText.reset(reading, now: now))
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                        .monospacedDigit().lineLimit(1).frame(height: 13)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: isMini ? 2 : 3) {
-                    HStack(spacing: 4) {
-                        Text(label).foregroundStyle(.secondary).lineLimit(isMini ? 1 : nil).help(label)
-                        Spacer(minLength: 0)
-                        Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
-                            .foregroundStyle(reading.dimmed ? .secondary : .primary)
-                    }.font(.system(size: isMini ? 11 : 12))
-                    GeometryReader { geometry in
-                        Capsule().fill(tint.opacity(0.12))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(UsagePalette.accent(reading, tint: tint)).frame(
-                                    width: geometry.size.width * min(1, max(0, (reading.percent ?? 0) / 100)))
-                            }
-                    }.frame(height: isMini ? 3 : 4).accessibilityHidden(true)
-                    Text(
-                        reading.isReset || window.resetsAt == nil
-                            ? WindowText.reset(reading, now: now) : "Reset \(WindowText.reset(reading, now: now))"
-                    )
-                    .font(.system(size: isMini ? 10 : 11)).monospacedDigit()
-                    .foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
+        VStack(alignment: .leading, spacing: isMini ? 2 : 3) {
+            HStack(spacing: 4) {
+                Text(label).foregroundStyle(.secondary).lineLimit(isMini ? 1 : nil).help(label)
+                Spacer(minLength: 0)
+                Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
+                    .foregroundStyle(reading.dimmed ? .secondary : .primary)
+            }.font(.system(size: isMini ? 11 : 12))
+            GeometryReader { geometry in
+                Capsule().fill(tint.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(UsagePalette.accent(reading, tint: tint)).frame(
+                            width: geometry.size.width * min(1, max(0, (reading.percent ?? 0) / 100)))
+                    }
+            }.frame(height: isMini ? 3 : 4).accessibilityHidden(true)
+            Text(
+                reading.isReset || window.resetsAt == nil
+                    ? WindowText.reset(reading, now: now) : "Reset \(WindowText.reset(reading, now: now))"
+            )
+            .font(.system(size: isMini ? 10 : 11)).monospacedDigit()
+            .foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(WindowText.help(reading, label: nil))
@@ -57,7 +44,7 @@ struct UsageMetricView: View {
     }
 }
 
-/// The words around a window, shared by the compact and gauge metrics.
+/// The words around a window.
 enum WindowText {
     static func label(_ window: UsageWindow) -> String {
         window.label == "month" ? "Monthly" : window.label == "budget" ? "Budget" : window.label

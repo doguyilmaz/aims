@@ -115,8 +115,8 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate {
         guard let model, let frame = anchor.view.window?.screen?.visibleFrame, !frame.isEmpty else { return false }
         configuration += 1
         let version = configuration
-        let width = UsageOverviewLayout.width(in: frame, style: model.displayStyle)
-        let maximum = UsageOverviewLayout.maximumBodyHeight(in: frame, style: model.displayStyle)
+        let width = UsageOverviewLayout.width(in: frame)
+        let maximum = UsageOverviewLayout.maximumBodyHeight(in: frame)
         guard width > 0 else { return false }
         let root = AnyView(
             UsageDashboard(
@@ -126,7 +126,7 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate {
                     guard let self, self.configuration == version else { return }
                     self.desiredHeight = height
                     if !self.nativeClosing {
-                        self.resize(width: width, height: min(height, maximum + model.displayStyle.chromeHeight))
+                        self.resize(width: width, height: min(height, maximum + UsageOverviewLayout.chromeHeight))
                     }
                 }))
         if let host {
@@ -137,7 +137,7 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate {
             self.host = host
             popover.contentViewController = host
         }
-        resize(width: width, height: min(desiredHeight, maximum + model.displayStyle.chromeHeight))
+        resize(width: width, height: min(desiredHeight, maximum + UsageOverviewLayout.chromeHeight))
         return true
     }
 

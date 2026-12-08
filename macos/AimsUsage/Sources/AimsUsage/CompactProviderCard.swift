@@ -78,7 +78,7 @@ struct CompactProviderCard: View {
                                     VStack(spacing: 2) {
                                         UsageMetricView(
                                             reading: WindowReading(window: window, state: state, now: context.date),
-                                            style: .compact, tint: ProviderStyle.tint(provider.id), now: context.date)
+                                            tint: ProviderStyle.tint(provider.id), now: context.date)
                                         UsageSparkline(
                                             trend: history.trend(
                                                 provider: provider.id, row: row.id, window: window, now: context.date),

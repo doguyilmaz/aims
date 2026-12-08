@@ -21,7 +21,7 @@ import Testing
     }
 
     // Registered defaults live in memory only; nothing is written to a preferences domain.
-    UserDefaults.standard.register(defaults: ["displayStyle": "gauges", "edgeDockPinned": true])
+    UserDefaults.standard.register(defaults: ["edgeDockPinned": true])
     let fixturePath = repository.appending(path: "macos/AimsUsage/Fixtures/usage.json")
     setenv("AIMS_USAGE_FIXTURE", fixturePath.path, 1)
     let model = UsageModel(
@@ -31,7 +31,7 @@ import Testing
             throw CancellationError()
         })
     try #require(model.fixtureURL != nil)
-    try #require(model.displayStyle == .gauges && model.edgeDockPinned)
+    try #require(model.edgeDockPinned)
     try #require(model.edgeDockSize == .standard && model.edgeDockSide == .right)
     try #require(model.edgeDockValueMode == .used && model.providerOrder.isEmpty && model.hiddenProviders.isEmpty)
     model.snapshot = try UsageSnapshot.decode(rebased(Data(contentsOf: fixturePath)))
@@ -45,11 +45,11 @@ import Testing
         try await render(
             UsageDashboard(
                 model: model, togglePin: {}, close: {},
-                width: UsageOverviewLayout.width(in: screen, style: .gauges),
+                width: UsageOverviewLayout.width(in: screen),
                 heightDidChange: { height = $0 }
             )
             .usagePanelSurface(in: RoundedRectangle(cornerRadius: 16)),
-            width: UsageOverviewLayout.width(in: screen, style: .gauges), height: { height },
+            width: UsageOverviewLayout.width(in: screen), height: { height },
             appearance: theme.appearance, to: output.appending(path: "aims-usage-overview\(theme.suffix).png"))
 
         let dock = EdgeDockLayout.frame(
