@@ -247,7 +247,7 @@ func TestOpenCodeProfileEnvMovesDataAndStateTogether(t *testing.T) {
 	if v, _ := proc.EnvValue(env, "OPENCODE_DB"); v != "/shared.db" {
 		t.Fatalf("adopted OPENCODE_DB = %q", v)
 	}
-	if got := (opencode{}).NativeHome([]string{"HOME=/h"}); got != filepath.Join("/h", ".local", "share", "opencode") {
+	if got := (opencode{}).NativeHome([]string{"HOME=/h", "USERPROFILE=/h"}); got != filepath.Join("/h", ".local", "share", "opencode") {
 		t.Fatalf("native home: %s", got)
 	}
 }
