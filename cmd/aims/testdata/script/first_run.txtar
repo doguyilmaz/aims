@@ -1,0 +1,13 @@
+# Without a terminal, both commands report status and leave setup alone.
+exec aims
+stdout 'no accounts yet'
+! stdout 'Set them up now'
+cp stdout bare-status
+exec aims status
+cmp stdout bare-status
+! exists $HOME/.aims/config.json
+
+# Machine-readable status is still available before setup.
+exec aims status --json
+stdout '"tool": "claude"'
+stdout '"tool": "codex"'

@@ -15,6 +15,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/desktop"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/profiles"
@@ -42,6 +43,44 @@ func defaultInit(version string) initOptions {
 	return initOptions{version: version, current: "personal", second: "work", share: config.ShareAll, integrations: "all"}
 }
 
+func hasConfiguredAccounts(cfg *config.Config) (bool, error) {
+	if cfg.HasProfiles() {
+		return true, nil
+	}
+	store, err := meter.LoadStore()
+	if err != nil {
+		return false, err
+	}
+	for _, m := range meter.Profiles() {
+		if len(store.Of(m.ID()).Profiles) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func confirmInit(
+	ctx context.Context, version string, confirm func(*bool) error, initialize func(context.Context, initOptions) error,
+) (bool, error) {
+	start := true
+	if err := confirm(&start); err != nil || !start {
+		return false, err
+	}
+	return true, initialize(ctx, defaultInit(version))
+}
+
+func askToInit(start *bool) error {
+	return ui.NewRail().Confirm("No accounts yet. Set them up now?", "", start)
+}
+
+func firstRunSetup(ctx context.Context, cmd *cobra.Command, version string) (bool, error) {
+	started, err := confirmInit(ctx, version, askToInit, runInit)
+	if err == nil && !started {
+		fmt.Fprintln(cmd.OutOrStdout(), "  Run "+ui.Kbd(ui.Out, "aims init")+" whenever you are ready.")
+	}
+	return started, err
+}
+
 // offerInit runs the setup first when aims has no accounts yet, so a command
 // that needs one carries on instead of failing. It returns the config to use.
 func offerInit(ctx context.Context) (*config.Config, error) {
@@ -52,15 +91,12 @@ func offerInit(ctx context.Context) (*config.Config, error) {
 	if !ui.Interactive() {
 		return nil, errors.New("aims has no accounts yet; set them up with: aims init")
 	}
-	start := true
-	if err := ui.NewRail().Confirm("aims has no accounts yet. Set them up now?", "", &start); err != nil {
+	started, err := confirmInit(ctx, appVersion, askToInit, runInit)
+	if err != nil {
 		return nil, err
 	}
-	if !start {
+	if !started {
 		return nil, errors.New("not set up yet; run aims init when you are ready")
-	}
-	if err := runInit(ctx, defaultInit(appVersion)); err != nil {
-		return nil, err
 	}
 	return config.Load()
 }

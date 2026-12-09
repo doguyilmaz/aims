@@ -40,6 +40,8 @@ aims login codex work -- --device-auth
 
 What is going on, in a few lines. Alias: `aims ls`.
 
+With no accounts, `aims` and plain `aims status` offer guided setup in an interactive terminal. Decline to get the `aims init` hint. Scripts still get the status report.
+
 - **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`, `on hold`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
 - **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`).
 - **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.

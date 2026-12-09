@@ -218,28 +218,14 @@ func home(ctx context.Context, cmd *cobra.Command, version string) error {
 		return printStatus(ctx, cmd, nil, false, false)
 	}
 	if !cfg.HasProfiles() {
-		fmt.Println()
-		fmt.Println("  " + ui.Out.Title.Render("aims") + "  " + ui.Out.Dim.Render("several Claude Code and Codex accounts on one machine"))
-		fmt.Println()
-		start := true
-		if desktop.Supported() {
-			choice := "accounts"
-			options := []ui.Option{{Label: "Set up Claude/Codex accounts", Value: "accounts"}, {Label: "macOS menu bar and Edge Dock", Value: "app", Hint: "install/open usage without setting up accounts"}, {Label: "Not now", Value: "later"}}
-			if err := ui.NewRail().Select("Get started", "No accounts yet. Usage monitoring is also available separately.", options, &choice); err != nil {
-				return err
-			}
-			if choice == "app" {
-				return runAppMenu(cmd)
-			}
-			start = choice == "accounts"
-		} else if err := ui.NewRail().Confirm("No accounts yet. Set them up now?", "", &start); err != nil {
+		hasAccounts, err := hasConfiguredAccounts(cfg)
+		if err != nil {
 			return err
 		}
-		if !start {
-			fmt.Println("  Run " + ui.Kbd(ui.Out, "aims init") + " whenever you are ready.")
-			return nil
+		if hasAccounts {
+			return printStatusWithMeters(ctx, cmd, nil, false, false)
 		}
-		if err := runInit(ctx, defaultInit(version)); err != nil {
+		if started, err := firstRunSetup(ctx, cmd, version); err != nil || !started {
 			return err
 		}
 		return offerDesktopApp(cmd)
