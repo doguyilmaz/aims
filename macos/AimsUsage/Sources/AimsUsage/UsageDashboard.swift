@@ -52,7 +52,11 @@ struct UsageDashboard: View {
         VStack(alignment: .leading, spacing: 14) {
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
-            if model.snapshot != nil && model.displayProviders.isEmpty {
+            if let report = model.health.report,
+                report.showsSetup(skipped: model.setupSkipped, isPreview: model.fixtureURL != nil)
+            {
+                SetupCard(model: model, report: report)
+            } else if model.snapshot != nil && model.displayProviders.isEmpty {
                 NoVisibleProvidersView(model: model)
             } else if model.snapshot != nil {
                 VStack(spacing: maximumBodyHeight < 850 ? 6 : 12) {
@@ -115,6 +119,10 @@ struct UsageDashboard: View {
                     .disabled(
                         model.fixtureURL != nil || model.snapshot?.providers.allSatisfy { $0.rows.isEmpty } != false)
                 Button("Settings…") { showSettings() }
+                Button("Health…", systemImage: model.health.needsAttention ? "circle.fill" : "heart.text.square") {
+                    model.requestedSettingsSection = .health
+                    showSettings()
+                }
                 Button("Terminal command…") { showingTerminalCommand = true }
                 if model.updater.isConfigured {
                     CheckForUpdatesButton(updater: model.updater)
@@ -129,9 +137,14 @@ struct UsageDashboard: View {
                 Button("Quit Aims Usage", role: .destructive) { NSApp.terminate(nil) }.keyboardShortcut("q")
             } label: {
                 UsageControlSymbol(icon: .more).frame(width: 24, height: 24).foregroundStyle(.secondary)
+                    .overlay(alignment: .topTrailing) {
+                        if model.health.needsAttention {
+                            Circle().fill(.orange).frame(width: 5, height: 5).padding(2)
+                        }
+                    }
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)
-            .help("More").accessibilityLabel("More")
+            .help("More").accessibilityLabel(model.health.needsAttention ? "More, health needs attention" : "More")
         }
         .buttonStyle(.borderless).font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 16)

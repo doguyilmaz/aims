@@ -42,6 +42,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         }
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }
         refreshTask = Task { await model.run() }
+        refreshHealth()
         UserDefaults.standard.set(true, forKey: "hasLaunched")
         if UserDefaults.standard.bool(forKey: "edgePanelVisible") {
             overview.restorePinned()
@@ -60,11 +61,22 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     func toggleOverview(from source: UsageOverviewSource) {
         dock.closePeek()
         overview.toggle(from: source)
+        if model.overviewPresentation.isVisible { refreshHealth() }
     }
 
     func showOverview(from source: UsageOverviewSource) {
         dock.closePeek()
         overview.show(from: source)
+        refreshHealth()
+    }
+
+    private func refreshHealth() {
+        guard model.fixtureURL == nil else { return }
+        Task { await model.health.refresh() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if model.health.report?.profileCount == 0 && !model.setupSkipped { refreshHealth() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

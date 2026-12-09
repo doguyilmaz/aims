@@ -44,9 +44,12 @@ final class UsageStatusItemController: NSObject {
         guard let model, let button = item?.button else { return }
         withObservationTracking {
             let summary = model.menuSummary
+            let needsAttention = model.health.needsAttention
+            button.image = needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage
             button.title = summary.map { " " + $0 } ?? ""
             button.highlight(model.overviewPresentation.isVisible)
-            button.setAccessibilityLabel("Aims Usage" + (summary.map { ", " + $0 } ?? ""))
+            button.setAccessibilityLabel(
+                "Aims Usage" + (summary.map { ", " + $0 } ?? "") + (needsAttention ? ", health needs attention" : ""))
         } onChange: { [weak self] in
             // Observation fires before the mutation completes; AppKit updates belong to the main run loop.
             DispatchQueue.main.async { self?.observeLabel() }

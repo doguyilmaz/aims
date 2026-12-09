@@ -152,6 +152,19 @@ final class UsageModel {
     private(set) var configHome: String
     private(set) var additionalPaths: String
     private let pathDefaults: UserDefaults
+    var setupSkipped: Bool {
+        didSet { pathDefaults.set(setupSkipped, forKey: "setupSkipped") }
+    }
+    @ObservationIgnored lazy var health = HealthModel(
+        run: { [weak self] arguments, statuses in
+            guard let self else { throw CancellationError() }
+            return try await self.runBundledAims(arguments, additionalSuccessStatuses: statuses)
+        },
+        openInTerminal: { [weak self] arguments in
+            guard let self else { throw CancellationError() }
+            let script = try await self.terminalLoginCommand(arguments).open()
+            try await AccountTerminalCommand.waitForExit(script)
+        })
     private var command: UsageCommand?
     private var shuttingDown = false
     /// Nil until the first provider refresh, so one is due at once.
@@ -166,6 +179,7 @@ final class UsageModel {
         commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
         automaticRefresh = pathDefaults.object(forKey: "automaticRefresh") as? Bool ?? true
         refreshCadence =
             RefreshPolicy.Cadence(rawValue: pathDefaults.integer(forKey: "providerRefreshMinutes")) ?? .adaptive
@@ -244,6 +258,8 @@ final class UsageModel {
             activity.observe(candidate, at: summaryDate)
             providerFailures = 0
             lastProviderRefresh = nil
+            health.reset()
+            if fixtureURL == nil { await health.refresh() }
             return true
         } catch is CancellationError {
             return false
@@ -465,6 +481,13 @@ final class UsageModel {
         return try await UsageCommand(reportsErrors: true).run(
             executable: executable(at: executablePath), arguments: arguments, configHome: configHome,
             additionalPaths: additionalPaths)
+    }
+
+    private func runBundledAims(_ arguments: [String], additionalSuccessStatuses: Set<Int32>) async throws -> Data {
+        if let commandRunner { return try await commandRunner(arguments) }
+        guard let bundledExecutable else { throw UsageError.missingCLI }
+        return try await UsageCommand(reportsErrors: true, additionalSuccessStatuses: additionalSuccessStatuses).run(
+            executable: bundledExecutable, arguments: arguments, configHome: configHome, additionalPaths: additionalPaths)
     }
 
     private func runCommand(

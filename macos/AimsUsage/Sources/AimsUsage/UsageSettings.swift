@@ -97,6 +97,7 @@ struct UsageSettings: View {
         case .providers: ProviderSettings(model: model)
         case .dock: EdgeDockSettings(model: model)
         case .accounts: AccountsSettings(model: model)
+        case .health: HealthSettings(health: model.health, isPreview: model.fixtureURL != nil)
         }
     }
 

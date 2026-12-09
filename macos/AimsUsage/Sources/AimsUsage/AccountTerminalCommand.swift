@@ -23,7 +23,7 @@ struct AccountTerminalCommand {
         NSPasteboard.general.setString(command, forType: .string)
     }
 
-    func open() async throws {
+    @discardableResult func open() async throws -> URL {
         let workspace = NSWorkspace.shared
         guard let terminal = workspace.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Terminal could not be found."])
@@ -33,11 +33,12 @@ struct AccountTerminalCommand {
         let files = FileManager.default
         let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let script = directory.appendingPathComponent("Aims.command")
         do {
-            let script = directory.appendingPathComponent("Aims Login.command")
             let contents = """
                 #!/bin/sh
                 trap '/bin/rm -f -- "$0"; /bin/rmdir -- "${0%/*}"' EXIT
+                trap 'exit 1' HUP INT TERM
                 \(command)
 
                 """
@@ -48,6 +49,13 @@ struct AccountTerminalCommand {
         } catch {
             try? files.removeItem(at: directory)
             throw error
+        }
+        return script
+    }
+
+    static func waitForExit(_ script: URL) async throws {
+        while FileManager.default.fileExists(atPath: script.path) {
+            try await Task.sleep(for: .seconds(1))
         }
     }
 

@@ -25,23 +25,31 @@ enum AimsBrandMark {
                 .concatenating(CGAffineTransform(translationX: rect.midX - 23.5 * scale, y: rect.midY - 18 * scale)))
     }
 
-    static let menuImage: NSImage = {
-        let size = NSSize(width: 19, height: 16)
+    static let menuImage = makeMenuImage(needsAttention: false)
+    static let attentionMenuImage = makeMenuImage(needsAttention: true)
+
+    private static func makeMenuImage(needsAttention: Bool) -> NSImage {
+        let size = NSSize(width: needsAttention ? 24 : 19, height: 16)
         let image = NSImage(size: size, flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let mark = CGRect(x: rect.minX, y: rect.minY, width: 19, height: rect.height)
             NSColor.black.setFill()
-            context.addPath(Self.fitted(Self.chevron(), in: rect).cgPath)
+            context.addPath(Self.fitted(Self.chevron(), in: mark).cgPath)
             // Keep the original cursor width: Claude on the left, Codex on
             // the right, with a sub-point gap at the native menu size.
-            context.addPath(Self.fitted(Self.cursor(in: CGRect(x: 23, y: 23, width: 9, height: 9)), in: rect).cgPath)
+            context.addPath(Self.fitted(Self.cursor(in: CGRect(x: 23, y: 23, width: 9, height: 9)), in: mark).cgPath)
             context.fillPath()
             NSColor.black.withAlphaComponent(0.6).setFill()
-            context.addPath(Self.fitted(Self.cursor(in: CGRect(x: 34, y: 23, width: 9, height: 9)), in: rect).cgPath)
+            context.addPath(Self.fitted(Self.cursor(in: CGRect(x: 34, y: 23, width: 9, height: 9)), in: mark).cgPath)
             context.fillPath()
+            if needsAttention {
+                NSColor.black.setFill()
+                context.fillEllipse(in: CGRect(x: rect.maxX - 5, y: rect.minY + 1, width: 4, height: 4))
+            }
             return true
         }
         image.isTemplate = true
         image.accessibilityDescription = "aims"
         return image
-    }()
+    }
 }

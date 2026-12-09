@@ -17,8 +17,12 @@ final class UsageCommand {
     private var errorHandle: FileHandle?
     /// Keeps what aims says on stderr as the failure's message.
     private let reportsErrors: Bool
+    private let additionalSuccessStatuses: Set<Int32>
 
-    init(reportsErrors: Bool = false) { self.reportsErrors = reportsErrors }
+    init(reportsErrors: Bool = false, additionalSuccessStatuses: Set<Int32> = []) {
+        self.reportsErrors = reportsErrors
+        self.additionalSuccessStatuses = additionalSuccessStatuses
+    }
 
     func cancelAndWait() async {
         guard process?.isRunning == true else { return }
@@ -109,7 +113,7 @@ final class UsageCommand {
             finish(.failure(failure))
             return
         }
-        guard status == 0 else {
+        guard status == 0 || additionalSuccessStatuses.contains(status) else {
             finish(.failure(UsageError.commandFailed(status, message: errorMessage())))
             return
         }
@@ -120,6 +124,7 @@ final class UsageCommand {
             defer { try? input.close() }
             let data = try input.read(upToCount: 4_194_305) ?? Data()
             guard data.count <= 4_194_304 else { throw UsageError.outputTooLarge }
+            if status != 0 && data.isEmpty { throw UsageError.commandFailed(status, message: errorMessage()) }
             finish(.success(data))
         } catch { finish(.failure(error)) }
     }
