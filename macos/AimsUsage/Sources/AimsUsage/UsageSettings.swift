@@ -19,7 +19,10 @@ struct UsageSettings: View {
         NavigationSplitView {
             List(selection: $section) {
                 ForEach(UsageSettingsSection.allCases) { section in
-                    NavigationLink(value: section) { SettingsNavigationLabel(section: section) }
+                    NavigationLink(value: section) {
+                        SettingsNavigationLabel(
+                            section: section, needsAttention: section == .health && model.health.needsAttention)
+                    }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
                 .safeAreaInset(edge: .bottom, alignment: .leading) {
@@ -97,7 +100,7 @@ struct UsageSettings: View {
         case .providers: ProviderSettings(model: model)
         case .dock: EdgeDockSettings(model: model)
         case .accounts: AccountsSettings(model: model)
-        case .health: HealthSettings(health: model.health, isPreview: model.fixtureURL != nil)
+        case .health: HealthSettings(model: model)
         }
     }
 

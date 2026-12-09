@@ -53,7 +53,8 @@ struct UsageDashboard: View {
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
             if let report = model.health.report,
-                report.showsSetup(skipped: model.setupSkipped, isPreview: model.fixtureURL != nil)
+                report.showsSetup(
+                    skipped: model.setupSkipped, isPreview: model.fixtureURL != nil, inProgress: model.setupInProgress)
             {
                 SetupCard(model: model, report: report)
             } else if model.snapshot != nil && model.displayProviders.isEmpty {

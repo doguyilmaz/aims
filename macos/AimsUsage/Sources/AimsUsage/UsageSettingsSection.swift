@@ -45,7 +45,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .providers: "Order or hide providers and choose what Edge Dock shows for each."
         case .dock: "Where the Dock lives, how it behaves and what it shows."
         case .accounts: "Each login aims manages, and the account it really belongs to."
-        case .health: "Checks from aims doctor."
+        case .health: "See which tools are available, what’s set up, and what needs attention."
         }
     }
 }

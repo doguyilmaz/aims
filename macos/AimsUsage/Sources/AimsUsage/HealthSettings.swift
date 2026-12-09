@@ -1,8 +1,10 @@
 import SwiftUI
 
 struct HealthSettings: View {
-    let health: HealthModel
-    let isPreview: Bool
+    let model: UsageModel
+
+    private var health: HealthModel { model.health }
+    private var isPreview: Bool { model.fixtureURL != nil }
 
     var body: some View {
         Form {
@@ -34,6 +36,9 @@ struct HealthSettings: View {
             Button("Recheck") { Task { await health.refresh() } }
             Button("Check logins") { Task { await health.refresh(checkLogins: true) } }
                 .help("Inspect local provider logins. This may access the keychain.")
+            if health.report?.profileCount == 0 && model.setupSkipped {
+                Button("Show setup again") { model.resetSetup() }
+            }
             if health.isBusy { ProgressView().controlSize(.small).padding(.leading, 4) }
         }
         .disabled(health.isBusy)
@@ -48,9 +53,10 @@ struct HealthSettings: View {
             }
             Spacer(minLength: 8)
             if let action = check.action, let command = check.command {
-                Button(command) { Task { await health.perform(action) } }
+                Button(action.title) { Task { await health.perform(action) } }
                     .controlSize(.small)
                     .disabled(health.isBusy || health.terminalActions.contains(action))
+                    .help(command)
             }
         }
     }

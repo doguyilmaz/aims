@@ -25,6 +25,10 @@ import Testing
     #expect(report.check("keepalive")?.action == .background(["keepalive", "on"]))
     #expect(report.check("shell")?.action == .background(["setup", "--shell", "--no-skill", "--no-mcp"]))
     #expect(report.check("links")?.action == .background(["doctor", "--fix"]))
+    #expect(report.check("claude/profiles")?.action?.title == "Add accounts")
+    #expect(report.check("keepalive")?.action?.title == "Enable keepalive")
+    #expect(report.check("shell")?.action?.title == "Enable shell integration")
+    #expect(report.check("links")?.action?.title == "Fix")
 }
 
 @MainActor @Test(arguments: ["ok", "info", "warn", "fail", "problem"])
@@ -33,15 +37,19 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     #expect(report.needsAttention == ["warn", "fail", "problem"].contains(status))
 }
 
-@MainActor @Test func setupAppearsOnlyForAKnownEmptyConfiguration() throws {
+@MainActor @Test func setupAppearsForAKnownEmptyConfigurationAndCanContinueAfterAnAccountIsAdded() throws {
     let empty = try decodeReport(profileCount: 0)
     let hasProfile = try decodeReport(profileCount: 1)
     let unknown = try decodeReport(profileCount: nil)
-    #expect(empty.showsSetup(skipped: false, isPreview: false))
-    #expect(!empty.showsSetup(skipped: true, isPreview: false))
-    #expect(!empty.showsSetup(skipped: false, isPreview: true))
-    #expect(!hasProfile.showsSetup(skipped: false, isPreview: false))
-    #expect(!unknown.showsSetup(skipped: false, isPreview: false))
+    #expect(empty.showsSetup(skipped: false, isPreview: false, inProgress: false))
+    #expect(!empty.showsSetup(skipped: true, isPreview: false, inProgress: false))
+    #expect(!empty.showsSetup(skipped: false, isPreview: true, inProgress: false))
+    #expect(!hasProfile.showsSetup(skipped: false, isPreview: false, inProgress: false))
+    #expect(hasProfile.showsSetup(skipped: false, isPreview: false, inProgress: true))
+    #expect(!hasProfile.showsSetup(skipped: true, isPreview: false, inProgress: true))
+    #expect(!unknown.showsSetup(skipped: false, isPreview: false, inProgress: true))
+    #expect(!empty.accountsAdded)
+    #expect(hasProfile.accountsAdded)
 }
 
 @MainActor @Test func skippingSetupPersistsAcrossAppModels() throws {
@@ -50,8 +58,21 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     defer { defaults.removePersistentDomain(forName: suite) }
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
     #expect(!model.setupSkipped)
+    #expect(model.skippedSetupSteps.isEmpty)
+    model.setupInProgress = true
+    model.skippedSetupSteps.insert(.shell)
+    let reopened = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    #expect(reopened.setupInProgress)
+    #expect(reopened.skippedSetupSteps == [.shell])
     model.setupSkipped = true
-    #expect(UsageModel(configHomeOverride: "", pathDefaults: defaults).setupSkipped)
+    let skipped = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    #expect(skipped.setupSkipped)
+    #expect(skipped.skippedSetupSteps == [.shell])
+    skipped.resetSetup()
+    let reset = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    #expect(!reset.setupSkipped)
+    #expect(!reset.setupInProgress)
+    #expect(reset.skippedSetupSteps.isEmpty)
 }
 
 @MainActor @Test func healthOnlyChecksLoginsOnRequestAndRechecksAfterActions() async {

@@ -34,7 +34,7 @@ final class HealthModel {
         await update(checkLogins: checkLogins)
     }
 
-    func recheckAfterTerminal() async {
+    func recheckAfterChange() async {
         if isBusy {
             recheckPending = true
         } else {
@@ -51,7 +51,7 @@ final class HealthModel {
             defer { terminalActions.remove(action) }
             do {
                 try await openInTerminal(arguments)
-                await recheckAfterTerminal()
+                await recheckAfterChange()
             } catch is CancellationError {
             } catch {
                 self.error = error.localizedDescription

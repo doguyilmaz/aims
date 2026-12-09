@@ -155,6 +155,23 @@ final class UsageModel {
     var setupSkipped: Bool {
         didSet { pathDefaults.set(setupSkipped, forKey: "setupSkipped") }
     }
+    var skippedSetupSteps: Set<SetupStep> {
+        didSet { pathDefaults.set(skippedSetupSteps.map(\.rawValue).sorted(), forKey: "skippedSetupSteps") }
+    }
+    var setupInProgress: Bool {
+        didSet { pathDefaults.set(setupInProgress, forKey: "setupInProgress") }
+    }
+
+    enum SetupStep: String {
+        case tools, accounts, shell, keepalive
+    }
+
+    func resetSetup() {
+        skippedSetupSteps = []
+        setupInProgress = false
+        setupSkipped = false
+    }
+
     @ObservationIgnored lazy var health = HealthModel(
         run: { [weak self] arguments, statuses in
             guard let self else { throw CancellationError() }
@@ -180,6 +197,9 @@ final class UsageModel {
     ) {
         self.pathDefaults = pathDefaults
         setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
+        let skippedSteps = pathDefaults.stringArray(forKey: "skippedSetupSteps") ?? []
+        skippedSetupSteps = Set(skippedSteps.compactMap(SetupStep.init(rawValue:)))
+        setupInProgress = pathDefaults.bool(forKey: "setupInProgress")
         automaticRefresh = pathDefaults.object(forKey: "automaticRefresh") as? Bool ?? true
         refreshCadence =
             RefreshPolicy.Cadence(rawValue: pathDefaults.integer(forKey: "providerRefreshMinutes")) ?? .adaptive
