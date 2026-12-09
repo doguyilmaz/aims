@@ -158,6 +158,27 @@ func (s Status) RowPrefix() string { return profileRowPrefix(s.ID, s.Profile, s.
 // ProfileRowID is the profile's row ID in aims usage and its history.
 func (s Status) ProfileRowID(r Row, i int) string { return profileRowID(s.ID, s.RowPrefix(), r, i) }
 
+func (s Status) ErrorText() string {
+	if s.Profile != "" && !s.existing {
+		if kind, _ := ErrorKind(s.Error); kind == KindSignIn {
+			if m, ok := ProfiledMeter(s.ID); ok {
+				return fmt.Sprintf("%s is signed out. Run aims login %s %s to sign in.", m.Title(), s.ID, s.Profile)
+			}
+		}
+	}
+	return s.Error
+}
+
+func (s Status) UserError() (text, kind string) {
+	if s.Error == "" {
+		return "", ""
+	}
+	if kind, ok := ErrorKind(s.Error); ok {
+		return s.ErrorText(), kind
+	}
+	return "Usage refresh failed; the previous reading is retained. Check the provider CLI.", KindFailed
+}
+
 // readTimeout bounds one tool's read.
 const readTimeout = 45 * time.Second
 

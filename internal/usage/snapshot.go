@@ -148,7 +148,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 	}
 	profiled := slices.ContainsFunc(ms, func(m meter.Status) bool { return m.Profile != "" })
 	for _, m := range ms {
-		errMsg, kind := userError(m.Error)
+		errMsg, kind := m.UserError()
 		if !profiled {
 			p.Error, p.ErrorKind, p.AttemptedAt = errMsg, kind, m.AttemptedAt
 			for i, r := range m.Rows {
@@ -182,18 +182,6 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 		}
 	}
 	return p
-}
-
-// userError is a meter error fit for a usage display, with its kind.
-func userError(msg string) (string, string) {
-	if msg == "" {
-		return "", ""
-	}
-	kind, ok := meter.ErrorKind(msg)
-	if !ok {
-		return "Usage refresh failed; the previous reading is retained. Check the provider CLI.", meter.KindFailed
-	}
-	return msg, kind
 }
 
 // AddHistory adds the usage history of the snapshot's provider, every one for

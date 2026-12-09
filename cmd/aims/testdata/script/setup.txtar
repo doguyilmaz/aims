@@ -88,17 +88,14 @@ stdout 'Codex skill'
 
 # The status line shows the previous line, then the account and its usage,
 # and records the usage for failover.
-chmod 755 $HOME/my-line.sh
 env NO_COLOR=1
 env CLAUDE_CONFIG_DIR=$HOME/.aims/profiles/claude/work
 env AIMS_SESSION_MODE=watched
-stdin statusline.json
-exec sh -c 'eval "$(aims env --shell bash claude work)"; exec aims statusline'
+exec sh -c 'profile_env=$(aims env --shell bash claude work) && eval "$profile_env" && exec aims statusline < statusline.json'
 stdout '^mine  work ▰▰▰▰▰  97% ↻[0-9dhm]+ · 7d 20% → personal$'
 # A session aims did not start says so: it does not move on.
 env AIMS_SESSION_MODE=
-stdin statusline.json
-exec sh -c 'eval "$(aims env --shell bash claude work)"; exec aims statusline'
+exec sh -c 'profile_env=$(aims env --shell bash claude work) && eval "$profile_env" && exec aims statusline < statusline.json'
 stdout '^mine  work ▰▰▰▰▰  97% ↻[0-9dhm]+ · 7d 20% · not via aims$'
 env CLAUDE_CONFIG_DIR=
 exec aims status claude
@@ -111,7 +108,7 @@ exec aims clean -y
 ! grep '"aims"' $HOME/.claude.json
 ! grep '"aims"' $HOME/.aims/profiles/claude/work/.claude.json
 ! grep 'mcp_servers.aims' $HOME/.codex/config.toml
-grep '"command": "~/my-line.sh"' $HOME/.claude/settings.json
+grep '"command": "\. ~/my-line\.sh"' $HOME/.claude/settings.json
 cmp $HOME/.zshrc zshrc.orig
 exec aims clean -y
 stderr 'nothing to clean'
@@ -131,7 +128,7 @@ env_vars = "fixture-secret-value
 -- settings.json --
 {
   "model": "opus",
-  "statusLine": {"type": "command", "command": "~/my-line.sh"}
+  "statusLine": {"type": "command", "command": ". ~/my-line.sh"}
 }
 -- zshrc --
 # my zshrc

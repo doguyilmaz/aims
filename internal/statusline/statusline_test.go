@@ -1,14 +1,59 @@
 package statusline
 
 import (
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/profiles"
+	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
+
+func TestRunChainFallback(t *testing.T) {
+	testutil.Sandbox(t)
+	chain := `case "$AIMS_TEST_CHAIN" in timeout) exec sleep 30;; fail) exit 1;; empty) exit 0;; *) printf '%s\n' "$AIMS_TEST_CHAIN";; esac`
+	if runtime.GOOS == "windows" {
+		chain = `if %AIMS_TEST_CHAIN%==timeout (for /L %i in (1,1,100000000) do @ver >nul) else if %AIMS_TEST_CHAIN%==fail (exit /b 1) else if %AIMS_TEST_CHAIN%==empty (exit /b 0) else (echo %AIMS_TEST_CHAIN%)`
+	}
+	check := func(mode, want string) {
+		t.Helper()
+		t.Setenv("AIMS_TEST_CHAIN", mode)
+		if got := runChain(t.Context(), chain, nil); got != want {
+			t.Fatalf("%s output = %q, want %q", mode, got, want)
+		}
+	}
+	check("mine", "mine")
+	path := chainCachePath(chain)
+	cachedAt := time.Now().Add(-time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(path, cachedAt, cachedAt); err != nil {
+		t.Fatal(err)
+	}
+	check("mine", "mine")
+	if _, updated := readChainCache(path); !updated.Equal(cachedAt) {
+		t.Fatalf("unchanged output was rewritten at %s", updated)
+	}
+	check("empty", "")
+	check("fail", "mine")
+	if got := runChain(t.Context(), chain+" ", nil); got != "" {
+		t.Fatalf("different command reused cached output %q", got)
+	}
+	timeout := chainTimeout
+	t.Cleanup(func() { chainTimeout = timeout })
+	chainTimeout = 20 * time.Millisecond
+	check("timeout", "mine")
+	chainTimeout = timeout
+	check("updated", "updated")
+	check("fail", "updated")
+	stale := time.Now().Add(-chainCacheTTL - time.Minute)
+	if err := os.Chtimes(path, stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	check("fail", "")
+}
 
 func TestRender(t *testing.T) {
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)

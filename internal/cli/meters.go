@@ -358,13 +358,12 @@ func meterStatuses(only meter.Profiled) ([]meterToolStatus, error) {
 			if got, ok := meter.Identify(m, n); ok {
 				id, row.Email = &got, got.Email
 			}
-			if kind, _ := meter.ErrorKind(r.Error); kind == meter.KindSignIn {
+			text, kind := r.UserError()
+			row.UsageError = text
+			if kind == meter.KindSignIn {
 				row.LoggedIn = tool.Known(false)
 			} else if id != nil || len(r.Rows) > 0 {
 				row.LoggedIn = tool.Known(true)
-			}
-			if r.Error != "" {
-				row.UsageError, _ = userErrorText(r.Error)
 			}
 			if p.Held {
 				row.Reasons = append(row.Reasons, profiles.OnHold)
@@ -404,14 +403,6 @@ func meterStatuses(only meter.Profiled) ([]meterToolStatus, error) {
 		out = append(out, ts)
 	}
 	return out, nil
-}
-
-// userErrorText is a meter error fit to show, and whether it was one aims wrote.
-func userErrorText(msg string) (string, bool) {
-	if _, ok := meter.ErrorKind(msg); ok {
-		return msg, true
-	}
-	return "Usage refresh failed; the previous reading is retained. Check the provider CLI.", false
 }
 
 // renderMeterStatus is the text of the profiled meters in aims status.

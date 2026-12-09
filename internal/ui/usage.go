@@ -93,7 +93,7 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th confi
 			head += "  " + s.Dim.Render("checked "+profiles.Duration(time.Since(m.At))+" ago")
 		}
 		if m.Error != "" {
-			head += "  " + s.Warn.Render(m.Error)
+			head += "  " + s.Warn.Render(m.ErrorText())
 		}
 		sec := usageSection{head: head}
 		for _, r := range m.Rows {
