@@ -38,7 +38,11 @@ stdout '"profile":"work"'
 # Its read moves data and state, drops the parent's key and database, and runs
 # on a private server: no service is left in the profile.
 exec aims usage opencode@work --json --refresh
+stdout '"errorKind":"failed"'
+! stdout 'aims login opencode work'
+exec aims usage opencode@work --json --refresh
 stdout '"errorKind":"signIn"'
+stdout 'Run aims login opencode work to sign in'
 grep '^--standalone api GET /api/experimental/usage/limits standalone=1 data='$WORK'/home/.aims/profiles/opencode/work/data state='$WORK'/home/.aims/profiles/opencode/work/state db= key=$' calls
 ! exists home/.aims/profiles/opencode/work/state/opencode/service.json
 

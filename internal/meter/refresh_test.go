@@ -2,7 +2,9 @@ package meter
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +46,101 @@ func TestFailedRefreshRetainsAgeOfPreviousReading(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Error != "offline" || !got[0].At.Equal(at) || !got[0].AttemptedAt.After(at) || got[0].Rows[0].Name != "previous" {
 		t.Fatalf("failed refresh made stale data look fresh: %+v", got)
+	}
+}
+
+func TestMeterSignInRequiresConsecutiveFailures(t *testing.T) {
+	for _, tc := range []struct {
+		id, message string
+		interval    time.Duration
+	}{
+		{"agy", AgySignedOut, agyInterval},
+		{"kiro", KiroSignedOut, bulkInterval},
+		{"grok", GrokSignedOut, bulkInterval},
+		{"opencode", OpenCodeSignedOut, bulkInterval},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			calls := 0
+			m := fixtureMeter{id: tc.id, calls: &calls, result: Reading{Rows: []Row{{Name: "previous"}}}}
+			useMeters(t, m)
+			t.Setenv("AIMS_"+strings.ToUpper(tc.id)+"_BIN", m.Bin())
+			clock := config.Now
+			t.Cleanup(func() { config.Now = clock })
+			now := time.Now().UTC()
+			config.Now = func() time.Time { return now }
+			refresh := func(wantKind string, wantCalls int) {
+				t.Helper()
+				got, err := Refresh(t.Context())
+				if err != nil || calls != wantCalls {
+					t.Fatalf("refresh calls = %d, want %d; error = %v", calls, wantCalls, err)
+				}
+				if len(got) != 1 {
+					t.Fatalf("refresh returned %+v", got)
+				}
+				if text, kind := got[0].UserError(); kind != wantKind || (kind == KindFailed && text == tc.message) {
+					t.Errorf("user error = %q (%s), want %s", text, kind, wantKind)
+				}
+			}
+			at := now
+			refresh("", 1)
+
+			now = now.Add(tc.interval)
+			m.result = Reading{Error: tc.message}
+			all[0] = m
+			refresh(KindFailed, 2)
+			if got := loadReadings()[tc.id]; !got.At.Equal(at) || len(got.Rows) != 1 || got.Rows[0].Name != "previous" {
+				t.Errorf("first failure lost the previous reading: %+v", got)
+			}
+			now = now.Add(tc.interval - time.Second)
+			if _, err := Refresh(t.Context()); err != nil || calls != 2 {
+				t.Fatalf("asked before the normal interval: %d, %v", calls, err)
+			}
+			now = now.Add(time.Second)
+			refresh(KindSignIn, 3)
+			now = now.Add(waitOnTheUser - time.Second)
+			if _, err := Refresh(t.Context()); err != nil || calls != 3 {
+				t.Fatalf("asked before the hourly interval: %d, %v", calls, err)
+			}
+			now = now.Add(time.Second)
+			m.result = Reading{Error: "offline"}
+			all[0] = m
+			refresh(KindFailed, 4)
+			now = now.Add(tc.interval)
+			m.result = Reading{Error: tc.message}
+			all[0] = m
+			refresh(KindFailed, 5)
+		})
+	}
+}
+
+func TestMeterVerificationIsConfirmedImmediately(t *testing.T) {
+	m := fixtureMeter{id: "agy", result: Reading{Error: AgyVerify}}
+	useMeters(t, m)
+	t.Setenv("AIMS_AGY_BIN", m.Bin())
+	got, err := Refresh(t.Context())
+	if err != nil || len(got) != 1 {
+		t.Fatalf("refresh = %+v, %v", got, err)
+	}
+	text, kind := got[0].UserError()
+	if kind != KindSignIn || text != AgyVerify {
+		t.Errorf("verification error = %q (%s)", text, kind)
+	}
+	if r := got[0].Reading; due("agy", r, r.AttemptedAt.Add(agyInterval)) || !due("agy", r, r.AttemptedAt.Add(waitOnTheUser)) {
+		t.Errorf("verification did not wait an hour: %+v", r)
+	}
+}
+
+func TestLegacyMeterSignInRemainsConfirmed(t *testing.T) {
+	var r Reading
+	if err := json.Unmarshal([]byte(`{"error":"Antigravity is signed out. Run agy to sign in.","at":"2026-12-01T09:00:00Z"}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	r = observedReading(r)
+	if text, kind := (Status{Reading: r}).UserError(); kind != KindSignIn || text != AgySignedOut {
+		t.Errorf("legacy sign-in error = %q (%s)", text, kind)
+	}
+	if due("agy", r, r.AttemptedAt.Add(agyInterval)) || !due("agy", r, r.AttemptedAt.Add(waitOnTheUser)) {
+		t.Errorf("legacy sign-in error did not wait an hour: %+v", r)
 	}
 }
 

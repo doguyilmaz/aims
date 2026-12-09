@@ -117,5 +117,8 @@ func unusableText(p meterProfileStatus) string {
 	if len(p.Reasons) > 0 {
 		return strings.Join(p.Reasons, ", ")
 	}
+	if p.UsageError != "" {
+		return "awaiting a successful usage check"
+	}
 	return "not logged in"
 }

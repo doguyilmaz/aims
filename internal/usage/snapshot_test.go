@@ -56,6 +56,26 @@ func TestSnapshotMeterSignInHints(t *testing.T) {
 			t.Errorf("row %d = %+v, want %s with sign-in error %q", i, row, want.profile, want.message)
 		}
 	}
+	if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), map[string]meter.Reading{
+		"opencode/work": {Error: meter.OpenCodeSignedOut, SignInUnconfirmed: true, Rows: []meter.Row{{ID: "team-a", Name: "Team A"}}},
+		"agy":           {Error: meter.AgySignedOut, SignInUnconfirmed: true},
+	}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Load("opencode@work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := s.Providers[0].Rows[0]; row.ErrorKind != meter.KindFailed || strings.Contains(row.Error, "sign in") {
+		t.Errorf("unconfirmed profile error was shown as sign-in: %+v", row)
+	}
+	s, err = Load("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := s.Providers[0]; p.ErrorKind != meter.KindFailed || strings.Contains(p.Error, "sign in") {
+		t.Errorf("unconfirmed provider error was shown as sign-in: %+v", p)
+	}
 }
 
 func TestNamedMeterUsageFiltersHistoryAndRemindersByItsRowID(t *testing.T) {

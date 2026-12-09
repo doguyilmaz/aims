@@ -11,7 +11,12 @@ stdout '"resetsAt":"2026-12-25T12:50:03Z"'
 chmod 755 signed-out-grok
 env AIMS_GROK_BIN=$WORK/signed-out-grok
 exec aims usage grok --json --refresh
+stdout '"errorKind":"failed"'
+stdout '"pct":12.5'
+! stdout 'Grok is signed out'
+exec aims usage grok --json --refresh
 stdout 'Grok is signed out. Run grok login to sign in.'
+stdout '"errorKind":"signIn"'
 
 chmod 755 shell-route-grok
 env AIMS_GROK_BIN=$WORK/shell-route-grok
