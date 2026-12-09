@@ -5,16 +5,19 @@ package statusline
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/launch"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -222,9 +225,16 @@ func render(cfg *config.Config, name string, windows []tool.Window, ps *config.P
 	return out + paint(dim, " · "+tag)
 }
 
+var chainTimeout = 3 * time.Second
+
+const (
+	chainCacheTTL      = 10 * time.Minute
+	maxChainCacheBytes = 16 << 10
+)
+
 // runChain runs the user's previous status line command with the same input.
 func runChain(ctx context.Context, chain string, input []byte) string {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, chainTimeout)
 	defer cancel()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
@@ -234,6 +244,39 @@ func runChain(ctx context.Context, chain string, input []byte) string {
 	}
 	cmd.Stdin = strings.NewReader(string(input))
 	cmd.WaitDelay = time.Second
-	out, _ := cmd.Output()
-	return strings.TrimRight(string(out), " \t\r\n")
+	out, err := cmd.Output()
+	line := strings.TrimRight(string(out), " \t\r\n")
+	if err != nil {
+		cached, updated := readChainCache(chainCachePath(chain))
+		if age := time.Since(updated); age >= 0 && age < chainCacheTTL {
+			return cached
+		}
+	} else if line != "" && len(line) <= maxChainCacheBytes {
+		path := chainCachePath(chain)
+		if cached, _ := readChainCache(path); cached != line {
+			_ = fsx.WritePrivateFile(path, []byte(line))
+		}
+	}
+	return line
+}
+
+func chainCachePath(chain string) string {
+	return filepath.Join(config.Home(), "statusline-chain", fmt.Sprintf("%x", sha256.Sum256([]byte(chain))))
+}
+
+func readChainCache(path string) (string, time.Time) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", time.Time{}
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxChainCacheBytes {
+		return "", time.Time{}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxChainCacheBytes+1))
+	if err != nil || len(b) == 0 || len(b) > maxChainCacheBytes {
+		return "", time.Time{}
+	}
+	return string(b), info.ModTime()
 }
