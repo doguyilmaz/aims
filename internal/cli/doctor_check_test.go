@@ -125,11 +125,54 @@ func TestDoctorFixKeepsIndependentDataAndIsRepeatable(t *testing.T) {
 }
 
 func TestDoctorFlagConflicts(t *testing.T) {
-	for _, args := range [][]string{{"--fix", "--check"}, {"--logins", "--json"}, {"--logins", "--fix"}, {"--logins", "--check"}} {
+	for _, args := range [][]string{{"--fix", "--check"}, {"--logins", "--fix"}, {"--logins", "--check"}} {
 		cmd := newDoctorCmd("v1.2.3")
 		cmd.SetArgs(args)
 		if err := cmd.Execute(); err == nil {
 			t.Fatalf("accepted conflicting flags: %v", args)
+		}
+	}
+}
+
+func TestDoctorJSONProfileCountAndOptionalLogins(t *testing.T) {
+	home := testutil.Sandbox(t)
+	testutil.Fakes(t)
+	if _, err := config.Update(func(c *config.Config) error {
+		c.Tools["codex"].Profiles["work"] = &config.Profile{Share: config.ShareNone}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, filepath.Join(home, ".aims", "meter-profiles.json"),
+		`{"version":1,"meters":{"grok":{"order":["personal"],"profiles":{"personal":{}}}}}`)
+	for _, logins := range []bool{false, true} {
+		cmd := newRoot("1.2.3")
+		var out strings.Builder
+		cmd.SetOut(&out)
+		args := []string{"doctor", "--json"}
+		if logins {
+			args = append(args, "--logins")
+		}
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != exitCode(1) {
+			t.Fatalf("missing Grok binary should fail the check: %v", err)
+		}
+		var report doctorReport
+		if err := json.Unmarshal([]byte(out.String()), &report); err != nil {
+			t.Fatalf("decode report: %v", err)
+		}
+		if report.ProfileCount == nil || *report.ProfileCount != 2 {
+			t.Fatalf("want two profiles: %s", out.String())
+		}
+		checks := map[string]doctorCheck{}
+		for _, check := range report.Checks {
+			checks[check.ID] = check
+		}
+		if bin := checks["codex/binary"]; bin.Tool == nil || !bin.Tool.Installed {
+			t.Fatalf("missing installed Codex metadata: %+v", bin)
+		}
+		if _, found := checks["codex/work/login"]; found != logins {
+			t.Fatalf("login check present = %t with --logins = %t", found, logins)
 		}
 	}
 }

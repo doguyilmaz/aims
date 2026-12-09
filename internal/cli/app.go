@@ -149,7 +149,7 @@ func appDoctorCheck() doctorCheck {
 
 func desktopDoctorCheck(s desktop.Status) doctorCheck {
 	if s.Installed {
-		return doctorCheck{"macos-app", "ok", "Aims Usage " + s.Version + ": " + fsx.Tildify(s.Path), "aims app open"}
+		return doctorCheck{ID: "macos-app", Status: "ok", Message: "Aims Usage " + s.Version + ": " + fsx.Tildify(s.Path), Command: "aims app open"}
 	}
-	return doctorCheck{"macos-app", "info", "optional macOS menu bar and Edge Dock are not installed", "aims app install"}
+	return doctorCheck{ID: "macos-app", Status: "info", Message: "optional macOS menu bar and Edge Dock are not installed", Command: "aims app install"}
 }
