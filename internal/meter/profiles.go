@@ -93,7 +93,7 @@ func readingIdentity(key string) (Identity, bool) {
 	if r.Account == nil {
 		return Identity{}, false
 	}
-	if kind, _ := ErrorKind(r.Error); kind == KindSignIn {
+	if kind, _ := r.errorKind(); kind == KindSignIn {
 		return Identity{}, false
 	}
 	id := Identity{Name: r.Account.Name, User: r.Account.User, Team: r.Account.Team}

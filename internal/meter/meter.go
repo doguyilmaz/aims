@@ -114,11 +114,12 @@ func targets(ids []string, installedOnly bool) []target {
 
 // Reading is what a tool reported. Rows are model groups or workspaces.
 type Reading struct {
-	Plan        string    `json:"plan,omitempty"`
-	Rows        []Row     `json:"rows,omitempty"`
-	Error       string    `json:"error,omitempty"`
-	At          time.Time `json:"at,omitzero"`
-	AttemptedAt time.Time `json:"attemptedAt,omitzero"`
+	Plan              string    `json:"plan,omitempty"`
+	Rows              []Row     `json:"rows,omitempty"`
+	Error             string    `json:"error,omitempty"`
+	At                time.Time `json:"at,omitzero"`
+	AttemptedAt       time.Time `json:"attemptedAt,omitzero"`
+	SignInUnconfirmed bool      `json:"signInUnconfirmed,omitempty"`
 	// Account is whom the tool reported the reading for, when it says.
 	Account *Account `json:"account,omitempty"`
 }
@@ -159,22 +160,24 @@ func (s Status) RowPrefix() string { return profileRowPrefix(s.ID, s.Profile, s.
 func (s Status) ProfileRowID(r Row, i int) string { return profileRowID(s.ID, s.RowPrefix(), r, i) }
 
 func (s Status) ErrorText() string {
-	if s.Profile != "" && !s.existing {
-		if kind, _ := ErrorKind(s.Error); kind == KindSignIn {
-			if m, ok := ProfiledMeter(s.ID); ok {
-				return fmt.Sprintf("%s is signed out. Run aims login %s %s to sign in.", m.Title(), s.ID, s.Profile)
-			}
-		}
+	if _, recognized := ErrorKind(s.Error); !recognized {
+		return s.Error
 	}
-	return s.Error
+	text, _ := s.UserError()
+	return text
 }
 
 func (s Status) UserError() (text, kind string) {
 	if s.Error == "" {
 		return "", ""
 	}
-	if kind, ok := ErrorKind(s.Error); ok {
-		return s.ErrorText(), kind
+	if kind, ok := s.errorKind(); ok {
+		if kind == KindSignIn && s.Profile != "" && !s.existing {
+			if m, ok := ProfiledMeter(s.ID); ok {
+				return fmt.Sprintf("%s is signed out. Run aims login %s %s to sign in.", m.Title(), s.ID, s.Profile), kind
+			}
+		}
+		return s.Error, kind
 	}
 	return "Usage refresh failed; the previous reading is retained. Check the provider CLI.", KindFailed
 }
@@ -239,6 +242,15 @@ func Cached() []Status {
 // Refresh asks every installed tool at once and saves what they report. A
 // tool that fails keeps its last numbers, with the error beside them.
 func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
+	return refresh(ctx, ids, len(ids) == 0)
+}
+
+// RefreshNow asks every installed meter, sharing any read already in progress.
+func RefreshNow(ctx context.Context) ([]Status, error) {
+	return refresh(ctx, nil, false)
+}
+
+func refresh(ctx context.Context, ids []string, dueOnly bool) ([]Status, error) {
 	var mu sync.Mutex
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
@@ -255,7 +267,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	for _, t := range asked {
 		byKey[t.key] = t
 	}
-	mine, busy := claim(asked, len(ids) == 0)
+	mine, busy := claim(asked, dueOnly)
 	for _, t := range asked {
 		if _, owned := mine[t.key]; !owned {
 			continue
@@ -291,6 +303,9 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 			if old.AttemptedAt.After(r.AttemptedAt) && !old.AttemptedAt.After(config.Now()) {
 				continue
 			}
+			kind, _ := ErrorKind(r.Error)
+			previousKind, _ := ErrorKind(old.Error)
+			r.SignInUnconfirmed = kind == KindSignIn && previousKind != KindSignIn && r.Error != AgyVerify
 			for i, row := range r.Rows {
 				committed = append(committed, usagehist.Reading{Key: byKey[id].historyKey(row, i), Windows: row.Windows, At: r.At})
 			}
@@ -348,7 +363,7 @@ func due(id string, last Reading, now time.Time) bool {
 	if id == (agy{}).ID() {
 		wait = agyInterval
 	}
-	if kind, _ := ErrorKind(last.Error); kind == KindSignIn {
+	if kind, _ := last.errorKind(); kind == KindSignIn {
 		wait = waitOnTheUser
 	}
 	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= wait
@@ -372,6 +387,13 @@ const (
 	KindUnsupported = "unsupported"
 	KindFailed      = "failed"
 )
+
+func (r Reading) errorKind() (kind string, ok bool) {
+	if r.SignInUnconfirmed {
+		return "", false
+	}
+	return ErrorKind(r.Error)
+}
 
 // ErrorKind classifies a meter error written for the user. ok is false for
 // any other error, which may carry raw CLI or network output.

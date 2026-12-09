@@ -18,7 +18,12 @@ stdout 'agy update'
 
 env AIMS_AGY_BIN=$WORK/signed-out-agy
 exec aims usage agy --json --refresh
+stdout '"errorKind":"failed"'
+stdout '"pct":36.8'
+! stdout 'Antigravity is signed out'
+exec aims usage agy --json --refresh
 stdout 'Antigravity is signed out'
+stdout '"errorKind":"signIn"'
 
 -- fake-agy --
 #!/bin/sh

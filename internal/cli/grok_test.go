@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/testutil"
@@ -53,6 +55,41 @@ func TestPickMeterProfile(t *testing.T) {
 				t.Fatalf("pick = %q, %q, %v; want %q, %q, %v", got, note, warn, c.want, c.note, c.warn)
 			}
 		})
+	}
+}
+
+func TestUnconfirmedMeterSignInKeepsTheActiveProfileUsable(t *testing.T) {
+	testutil.Sandbox(t)
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("GROK_AUTH_PATH", "")
+	m, _ := meter.ProfiledMeter(grokID)
+	for _, name := range []string{"work", "personal"} {
+		if _, err := meter.AddProfile(m, name, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, unconfirmed := range []bool{true, false} {
+		if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), map[string]meter.Reading{
+			"grok/work":     {Error: meter.GrokSignedOut, SignInUnconfirmed: unconfirmed, Rows: []meter.Row{{Name: "previous"}}},
+			"grok/personal": {Rows: []meter.Row{{Name: "available"}}},
+		}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		statuses, err := meterStatuses(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		work := statuses[0].Profiles[0]
+		if work.Name != "work" || work.LoggedIn == nil || *work.LoggedIn != unconfirmed || work.Usable != unconfirmed || work.Relogin == unconfirmed {
+			t.Errorf("work profile with unconfirmed=%v: %+v", unconfirmed, work)
+		}
+		want := "work"
+		if !unconfirmed {
+			want = "personal"
+		}
+		if name, note, warn := pickMeterProfile(statuses[0]); name != want || warn || strings.Contains(note, "not logged in") == unconfirmed {
+			t.Errorf("picked %q, %q, %v with unconfirmed=%v; want %q", name, note, warn, unconfirmed, want)
+		}
 	}
 }
 

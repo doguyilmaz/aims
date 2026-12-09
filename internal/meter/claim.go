@@ -38,10 +38,9 @@ func (c claimRecord) live(now time.Time) bool {
 }
 
 // claim takes the readings this process should ask for, keyed by target. A
-// bulk refresh skips one another process is asking or that is not due, judged
-// on the cache as it is now rather than as it was when this process started; a
-// named refresh ignores the due check and shares a read already in progress.
-func claim(ts []target, bulk bool) (mine, busy map[string]claimRecord) {
+// scheduled refresh skips claimed targets and checks whether each unclaimed
+// target is due using the current cache. Other refreshes share active reads.
+func claim(ts []target, dueOnly bool) (mine, busy map[string]claimRecord) {
 	if len(ts) == 0 {
 		return nil, nil
 	}
@@ -55,12 +54,12 @@ func claim(ts []target, bulk bool) (mine, busy map[string]claimRecord) {
 		}
 		for _, t := range ts {
 			if other, taken := claims[t.key]; taken {
-				if !bulk {
+				if !dueOnly {
 					busy[t.key] = other
 				}
 				continue
 			}
-			if bulk && !due(t.m.ID(), observedReading(cache[t.key]), now) {
+			if dueOnly && !due(t.m.ID(), observedReading(cache[t.key]), now) {
 				continue
 			}
 			claims[t.key] = claimRecord{PID: os.Getpid(), At: now.UTC()}
@@ -72,11 +71,19 @@ func claim(ts []target, bulk bool) (mine, busy map[string]claimRecord) {
 		return fsx.WriteJSON(claimsPath(), claims, 0o600)
 	})
 	if err != nil {
-		// Without the shared claim this process still asks what is due.
-		mine, busy = make(map[string]claimRecord), nil
-		cache, now := loadReadings(), config.Now()
+		mine = make(map[string]claimRecord)
+		claims, cache, now := loadClaims(), loadReadings(), config.Now()
 		for _, t := range ts {
-			if !bulk || due(t.m.ID(), observedReading(cache[t.key]), now) {
+			if _, shared := busy[t.key]; shared {
+				continue
+			}
+			if other, taken := claims[t.key]; taken && other.live(now) {
+				if !dueOnly {
+					busy[t.key] = other
+				}
+				continue
+			}
+			if !dueOnly || due(t.m.ID(), observedReading(cache[t.key]), now) {
 				mine[t.key] = claimRecord{}
 			}
 		}
