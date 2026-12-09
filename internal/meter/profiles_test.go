@@ -15,6 +15,30 @@ import (
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
 
+func TestProfileSignInErrorText(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, profile string
+		existing          bool
+		message, want     string
+	}{
+		{"managed grok", "grok", "work", false, GrokSignedOut, "Grok is signed out. Run aims login grok work to sign in."},
+		{"managed opencode", "opencode", "work", false, OpenCodeSignedOut, "OpenCode is signed out. Run aims login opencode work to sign in."},
+		{"adopted", "grok", "personal", true, GrokSignedOut, GrokSignedOut},
+		{"native", "opencode", "", true, OpenCodeSignedOut, OpenCodeSignedOut},
+		{"other error", "grok", "work", false, GrokTeamManaged, GrokTeamManaged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Status{ID: tc.id, Profile: tc.profile, existing: tc.existing, Reading: Reading{Error: tc.message}}
+			if got := s.ErrorText(); got != tc.want {
+				t.Errorf("error text = %q, want %q", got, tc.want)
+			}
+			if s.Error != tc.message {
+				t.Errorf("reading error = %q, want %q", s.Error, tc.message)
+			}
+		})
+	}
+}
+
 func TestGrokProfileEnvDropsParentCredentials(t *testing.T) {
 	base := []string{"PATH=/bin", "XAI_API_KEY=k", "GROK_CODE_XAI_API_KEY=k2", "GROK_AUTH=t", "GROK_AUTH_PATH=/shared/auth.json", "GROK_HOME=/native"}
 	env := (grok{}).Env(base, "/p/work", Profile{})

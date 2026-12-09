@@ -17,6 +17,47 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
+func TestSnapshotMeterSignInHints(t *testing.T) {
+	testutil.Sandbox(t)
+	store := meter.Store{Version: 1, Meters: map[string]*meter.Accounts{
+		"opencode": {
+			Order: []string{"work", "personal"},
+			Profiles: map[string]*meter.Profile{
+				"work": {}, "personal": {Existing: true},
+			},
+		},
+	}}
+	if err := fsx.WriteJSON(filepath.Join(config.Home(), "meter-profiles.json"), store, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), map[string]meter.Reading{
+		"opencode": {Error: meter.OpenCodeSignedOut},
+		"opencode/work": {
+			Error: meter.OpenCodeSignedOut,
+			Rows:  []meter.Row{{ID: "team-a", Name: "Team A"}, {ID: "team-b", Name: "Team B"}},
+		},
+	}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load("opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := s.Providers[0].Rows
+	if len(rows) != 3 {
+		t.Fatalf("want two retained work rows and one personal row, got %+v", rows)
+	}
+	for i, want := range []struct{ profile, message string }{
+		{"work", "OpenCode is signed out. Run aims login opencode work to sign in."},
+		{"work", "OpenCode is signed out. Run aims login opencode work to sign in."},
+		{"personal", meter.OpenCodeSignedOut},
+	} {
+		if row := rows[i]; row.Profile != want.profile || row.Error != want.message || row.ErrorKind != meter.KindSignIn {
+			t.Errorf("row %d = %+v, want %s with sign-in error %q", i, row, want.profile, want.message)
+		}
+	}
+}
+
 func TestNamedMeterUsageFiltersHistoryAndRemindersByItsRowID(t *testing.T) {
 	testutil.Sandbox(t)
 	grok, _ := meter.ProfiledMeter("grok")
