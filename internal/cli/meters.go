@@ -2,7 +2,8 @@ package cli
 
 // Profiled meters (Grok, OpenCode) keep named logins the way Claude Code and Codex
 // profiles do, but stay outside the tool adapters: aims reads their usage and
-// logs them in and out, and does not run or move their sessions.
+// logs them in and out, and moves no running session. aims grok starts Grok
+// on a profile (see grok.go).
 
 import (
 	"context"

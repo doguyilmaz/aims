@@ -13,6 +13,8 @@ func TestRewrite(t *testing.T) {
 	cases := map[string]string{
 		"claude@work -p hi": "run claude@work -p hi",
 		"codex:personal":    "run codex:personal",
+		"grok@work -p hi":   "run grok@work -p hi",
+		"opencode@work":     "opencode@work",
 		"status":            "status",
 		"gemini@work":       "gemini@work",
 		"claude@-x":         "claude@-x",
