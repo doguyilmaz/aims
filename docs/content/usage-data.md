@@ -26,6 +26,8 @@ Grok's plan usage can provide a reset time without a usage percentage. Aims disp
 
 For Kiro, Grok, Antigravity and OpenCode, a first sign-in error is shown as a failed refresh. The last numbers stay visible and aims retries at the provider's normal interval. Two consecutive sign-in errors show a sign-in request and extend the interval to an hour. Antigravity's Google verification request is shown immediately and starts the hourly interval on the first attempt. Sign-in errors from older cache formats remain confirmed.
 
+The app's **Refresh** button runs `aims usage --refresh --force`. It asks every installed meter immediately and reuses reads already in progress. Automatic refreshes follow the usual intervals. A refresh that names a provider already asks it immediately.
+
 `aims usage --refresh` and the app's automatic five-minute refresh do not send a model prompt. Claude reads the exact profile's existing OAuth access through aims and requests Anthropic's usage API with a bounded timeout and response size. It never follows redirects, renews a token, writes credentials or falls back to a paid probe. If access has expired or is rejected, use that account in Claude Code and retry Refresh; API/token overrides do not fall back to an unrelated subscription login. The menu app receives only the credential-free usage snapshot. Native status-line reports continue to update the cache independently.
 
 The refresh timestamp of one provider never makes another provider's numbers fresh. A failure retains the original observation time and reports the reason. When the provider omits a reset time, the app shows **Not reported** with an explanatory tooltip. After a window's reset passes, the terminal and app show a missing percentage until a new reading arrives. The app's tooltip labels the previous percentage as belonging to the previous period. The Dock and menu summary exclude it. Aims displays zero only for a measured zero.
@@ -50,6 +52,7 @@ The snapshot has `schemaVersion: 1`, `generatedAt`, ordered `providers`, and `cu
 
 ```sh
 aims usage --refresh --json
+aims usage --refresh --force --json
 aims usage agy --json
 aims usage reset add codex personal --at 2026-12-01T09:00:00+03:00 --label 'Check reset'
 aims usage reset remove REMINDER_ID

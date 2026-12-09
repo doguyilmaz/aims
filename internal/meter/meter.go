@@ -242,6 +242,15 @@ func Cached() []Status {
 // Refresh asks every installed tool at once and saves what they report. A
 // tool that fails keeps its last numbers, with the error beside them.
 func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
+	return refresh(ctx, ids, len(ids) == 0)
+}
+
+// RefreshNow asks every installed meter, sharing any read already in progress.
+func RefreshNow(ctx context.Context) ([]Status, error) {
+	return refresh(ctx, nil, false)
+}
+
+func refresh(ctx context.Context, ids []string, dueOnly bool) ([]Status, error) {
 	var mu sync.Mutex
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
@@ -258,7 +267,7 @@ func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	for _, t := range asked {
 		byKey[t.key] = t
 	}
-	mine, busy := claim(asked, len(ids) == 0)
+	mine, busy := claim(asked, dueOnly)
 	for _, t := range asked {
 		if _, owned := mine[t.key]; !owned {
 			continue

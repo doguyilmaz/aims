@@ -164,7 +164,7 @@ func otherTools() []string {
 }
 
 func newUsageCmd() *cobra.Command {
-	var live, refresh, asJSON, history bool
+	var live, refresh, force, asJSON, history bool
 	cmd := &cobra.Command{
 		Use:   "usage [provider]",
 		Short: "Show provider limits and their reported reset times",
@@ -194,6 +194,9 @@ aims usage agy`,
 			if history && !asJSON {
 				return fmt.Errorf("--history needs --json")
 			}
+			if force && !refresh {
+				return fmt.Errorf("--force needs --refresh")
+			}
 			if _, err := usage.Load(filter); err != nil {
 				return err
 			}
@@ -222,10 +225,13 @@ aims usage agy`,
 			}
 			if (refresh || live) && (!core || (refresh && filter == "")) {
 				var err error
-				if filter == "" {
-					_, err = meter.Refresh(cmd.Context())
-				} else {
+				switch {
+				case filter != "":
 					_, err = meter.Refresh(cmd.Context(), filter)
+				case force:
+					_, err = meter.RefreshNow(cmd.Context())
+				default:
+					_, err = meter.Refresh(cmd.Context())
 				}
 				if err != nil {
 					return err
@@ -285,6 +291,7 @@ aims usage agy`,
 	}
 	cmd.Flags().BoolVar(&live, "live", false, "ask the providers first (Codex: free account API; Claude: a one-word prompt; other tools: their usage commands)")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh quotas without a model prompt; Claude reads its existing OAuth session without renewing credentials")
+	cmd.Flags().BoolVar(&force, "force", false, "with --refresh, ask all meters even when their next refresh is not due")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the versioned usage snapshot without credentials or account e-mail")
 	cmd.Flags().BoolVar(&history, "history", false, "with --json, add each window's usage over the last 14 days")
 	cmd.MarkFlagsMutuallyExclusive("live", "refresh")

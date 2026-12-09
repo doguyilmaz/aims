@@ -167,6 +167,36 @@ import UsageCore
     #expect(model.snapshot != nil)
 }
 
+@MainActor @Test func onlyManualBulkRefreshForcesMeterReads() async {
+    let fixture = UsageRefreshFixture()
+    var calls: [[String]] = []
+    let model = UsageModel(
+        configHomeOverride: "",
+        commandRunner: { arguments in
+            calls.append(arguments)
+            return fixture.reading()
+        })
+    await model.refresh(force: false)
+    await model.refresh()
+    #expect(calls == [["usage", "--json", "--refresh"], ["usage", "--json", "--refresh", "--force"]])
+}
+
+@MainActor @Test func anAimsWithoutForceStillRefreshesUsage() async {
+    let fixture = UsageRefreshFixture()
+    var calls: [[String]] = []
+    let model = UsageModel(
+        configHomeOverride: "",
+        commandRunner: { arguments in
+            calls.append(arguments)
+            if arguments.contains("--force") { throw UsageError.commandFailed(2, message: "unknown flag: --force") }
+            return fixture.reading()
+        })
+    await model.refresh()
+    #expect(calls == [["usage", "--json", "--refresh", "--force"], ["usage", "--json", "--refresh"]])
+    #expect(model.snapshot != nil)
+    #expect(model.error == nil)
+}
+
 @MainActor @Test func failedProviderRefreshesBackOffUntilOneSucceeds() async {
     let fixture = UsageRefreshFixture()
     let model = UsageModel(
@@ -205,7 +235,7 @@ import UsageCore
     await model.refresh()
     await model.reloadCached()
     model.readHistoryIfDue()
-    #expect(calls == [["usage", "--json", "--history"], ["usage", "--json", "--refresh"], ["usage", "--json"]])
+    #expect(calls == [["usage", "--json", "--history"], ["usage", "--json", "--refresh", "--force"], ["usage", "--json"]])
     #expect(model.history.rows["codex/work"]?["7d"]?.count == 2)
     #expect(model.snapshot?.history == nil)
 }

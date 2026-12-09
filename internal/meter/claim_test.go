@@ -59,6 +59,11 @@ func TestConcurrentBulkRefreshesAskAToolOnce(t *testing.T) {
 	if _, err := Refresh(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := RefreshNow(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("forced refresh did not respect the active claim: %v", err)
+	}
 	close(finish)
 	wg.Wait()
 	if n := calls.Load(); n != 1 {

@@ -315,13 +315,13 @@ final class UsageModel {
     }
 
     func run() async {
-        await refresh(live: false)
-        if automaticRefresh && fixtureURL == nil { await refresh() }
+        await readSnapshot(live: false, preserveRefreshError: false)
+        if automaticRefresh && fixtureURL == nil { await refresh(force: false) }
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             summaryDate = Date()
             if automaticRefresh && fixtureURL == nil && providerRefreshDue {
-                await refresh()
+                await refresh(force: false)
             } else {
                 await reloadCached()
             }
@@ -347,7 +347,9 @@ final class UsageModel {
         await reloadCached()
     }
 
-    func refresh(live: Bool = true) async { await readSnapshot(live: live, preserveRefreshError: false) }
+    func refresh(force: Bool = true) async {
+        await readSnapshot(live: true, force: force, preserveRefreshError: false)
+    }
 
     func refresh(provider: String) async {
         await readSnapshot(live: true, provider: provider, preserveRefreshError: false)
@@ -366,7 +368,7 @@ final class UsageModel {
         lastHistoryRead = .now
     }
 
-    private func readSnapshot(live: Bool, provider: String? = nil, preserveRefreshError: Bool) async {
+    private func readSnapshot(live: Bool, provider: String? = nil, force: Bool = false, preserveRefreshError: Bool) async {
         guard !isRefreshing, !shuttingDown else { return }
         isRefreshing = true
         defer {
@@ -379,7 +381,7 @@ final class UsageModel {
         do {
             let reading = try await loadSnapshot(
                 live: live, provider: provider, configHome: configHome, additionalPaths: additionalPaths,
-                executablePath: executablePath, history: readsHistory)
+                executablePath: executablePath, history: readsHistory, force: force)
             try Task.checkCancellation()
             snapshot = reading
             if readsHistory { keepHistory(of: reading) }
@@ -398,7 +400,7 @@ final class UsageModel {
 
     private func loadSnapshot(
         live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String,
-        history: Bool = false
+        history: Bool = false, force: Bool = false
     ) async throws -> UsageSnapshot {
         if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
         // `aims usage <provider> --json` reports only that provider, so the full snapshot is read afterwards from cache.
@@ -409,13 +411,16 @@ final class UsageModel {
             try Task.checkCancellation()
         }
         let arguments = ["usage", "--json"] + (live && provider == nil ? ["--refresh"] : [])
+        let extra = force ? ["--force"] : history ? ["--history"] : []
         do {
             let data = try await runCommand(
-                arguments + (history ? ["--history"] : []), configHome: configHome, additionalPaths: additionalPaths,
-                executablePath: executablePath)
+                arguments + extra, configHome: configHome, additionalPaths: additionalPaths,
+                executablePath: executablePath, reportsErrors: force)
             return try UsageSnapshot.decode(data)
-        } catch UsageError.commandFailed where history {
-            // An aims older than --history refuses the flag; its cached read still works without a trend.
+        } catch UsageError.commandFailed(_, let message)
+            where history || (force && message?.contains("unknown flag: --force") == true)
+        {
+            try Task.checkCancellation()
             let data = try await runCommand(
                 arguments, configHome: configHome, additionalPaths: additionalPaths, executablePath: executablePath)
             return try UsageSnapshot.decode(data)
@@ -462,11 +467,12 @@ final class UsageModel {
             additionalPaths: additionalPaths)
     }
 
-    private func runCommand(_ arguments: [String], configHome: String, additionalPaths: String, executablePath: String)
-        async throws -> Data
-    {
+    private func runCommand(
+        _ arguments: [String], configHome: String, additionalPaths: String, executablePath: String,
+        reportsErrors: Bool = false
+    ) async throws -> Data {
         if let commandRunner { return try await commandRunner(arguments) }
-        let command = UsageCommand()
+        let command = UsageCommand(reportsErrors: reportsErrors)
         self.command = command
         return try await command.run(
             executable: executable(at: executablePath), arguments: arguments, configHome: configHome,
