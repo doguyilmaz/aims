@@ -123,7 +123,9 @@ struct UsageDashboard: View {
                     model.requestedSettingsSection = .health
                     showSettings()
                 }
-                Button("Terminal command…") { showingTerminalCommand = true }
+                if !model.isDemo {
+                    Button("Terminal command…") { showingTerminalCommand = true }
+                }
                 if model.updater.isConfigured {
                     CheckForUpdatesButton(updater: model.updater)
                 }

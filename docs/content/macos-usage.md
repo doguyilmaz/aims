@@ -106,3 +106,7 @@ For a direct app install, **More → Terminal command…** or **Settings → Gen
 Sparkle checks every hour and installs a new release without asking, which reopens the app; it updates the app, Dock and bundled CLI together. Development builds have no update feed. While automatic checks are on, the app also looks every hour at the `aims` on your PATH: an older release installed by Homebrew, npm or the install script is upgraded in the background with its own installer, logged to `cli-update.log` in the aims cache folder. For Homebrew that is `brew update` and an upgrade of the aims cask alone, without cleanup or autoremove, so no other package changes. Provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
 
 [Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
+
+## Try the setup and health demo
+
+From a source checkout, run `scripts/demo-app.sh` for a fresh setup or `scripts/demo-app.sh --with-accounts` for example profiles with a repairable Health check. Add `--build-only` to build without launching. The script prints the app and a matching CLI command. The demo uses a separate preferences domain, scratch data and simulated providers and keepalive. Updates are disabled.

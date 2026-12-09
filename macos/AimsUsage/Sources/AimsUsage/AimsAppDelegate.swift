@@ -46,6 +46,8 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(true, forKey: "hasLaunched")
         if UserDefaults.standard.bool(forKey: "edgePanelVisible") {
             overview.restorePinned()
+        } else if model.isDemo {
+            showOverview(from: .menuBar)
         } else if model.fixtureURL != nil {
             showOverview(from: .dock)
         }

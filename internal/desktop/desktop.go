@@ -15,7 +15,7 @@ import (
 
 const BundleID = "com.doguyilmaz.aims.usage"
 
-func Supported() bool { return runtime.GOOS == "darwin" }
+func Supported() bool { return runtime.GOOS == "darwin" && os.Getenv("AIMS_USAGE_DEMO") != "1" }
 
 type Status struct {
 	SchemaVersion string `json:"schemaVersion"`

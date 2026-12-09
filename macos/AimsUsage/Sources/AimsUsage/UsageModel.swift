@@ -186,6 +186,13 @@ final class UsageModel {
         additionalPaths = pathDefaults.string(forKey: "additionalPaths") ?? ""
         executablePath = pathDefaults.string(forKey: "executablePath") ?? ""
         self.commandRunner = commandRunner
+        if Self.demoBundle {
+            configHome = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("data").path
+            additionalPaths = ""
+            executablePath = ""
+            automaticRefresh = false
+            return
+        }
         if let configHomeOverride {
             configHome = configHomeOverride
             return
@@ -222,7 +229,7 @@ final class UsageModel {
     }
 
     func applyPaths(configHome: String, additionalPaths: String, executablePath: String) async -> Bool {
-        guard !isRefreshing, !shuttingDown, fixtureURL == nil else { return false }
+        guard !isRefreshing, !shuttingDown, fixtureURL == nil, !isDemo else { return false }
         isRefreshing = true
         defer {
             isRefreshing = false
@@ -284,7 +291,11 @@ final class UsageModel {
     }
     private(set) var executablePath: String
 
+    private static let demoBundle = Bundle.main.object(forInfoDictionaryKey: "AimsUsageDemo") as? Bool == true
+    var isDemo: Bool { Self.demoBundle }
+
     var fixtureURL: URL? {
+        if isDemo { return nil }
         if let path = ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "usage-preview", withExtension: "json")
@@ -294,6 +305,7 @@ final class UsageModel {
 
     /// aims status --json in the preview build, or AIMS_STATUS_FIXTURE.
     var statusFixtureURL: URL? {
+        if isDemo { return nil }
         if let path = ProcessInfo.processInfo.environment["AIMS_STATUS_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "status-preview", withExtension: "json")
@@ -303,6 +315,7 @@ final class UsageModel {
 
     /// aims sessions --json in the preview build, or AIMS_SESSIONS_FIXTURE.
     var sessionsFixtureURL: URL? {
+        if isDemo { return nil }
         if let path = ProcessInfo.processInfo.environment["AIMS_SESSIONS_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "sessions-preview", withExtension: "json")

@@ -124,11 +124,13 @@ struct UsageSettings: View {
                 )
             }
             Section("Updates") { AppUpdateSettings(updater: model.updater) }
-            TerminalCommandSettings()
-            Section {
-                DisclosureGroup("CLI and data paths") { pathSettings }
-            } header: {
-                Text("Advanced")
+            if !model.isDemo {
+                TerminalCommandSettings()
+                Section {
+                    DisclosureGroup("CLI and data paths") { pathSettings }
+                } header: {
+                    Text("Advanced")
+                }
             }
         }.formStyle(.grouped)
     }
