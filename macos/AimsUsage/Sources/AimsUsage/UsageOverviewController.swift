@@ -217,7 +217,8 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate, NSWindowDelega
 
     func windowDidResignKey(_ notification: Notification) {
         guard let panel, notification.object as? NSWindow === panel, panel.attachedSheet == nil,
-            let model, case .presented(let request) = model.overviewPresentation, !request.pinned
+            let model, case .presented(let request) = model.overviewPresentation, !request.pinned,
+            request.source != .demo
         else { return }
         // A transient dismissal leaves the stored pin preference alone, as with NSPopover.
         model.overviewPresentation.close()
