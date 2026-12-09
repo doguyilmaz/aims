@@ -2,11 +2,15 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class UsageOverviewController: NSObject, NSPopoverDelegate {
+final class UsageOverviewController: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private let popover = NSPopover()
     private weak var model: UsageModel?
     private var resolveAnchor: (@MainActor (UsageOverviewSource) -> UsageOverviewAnchor?)?
-    private var host: UsageOverviewHostingController?
+    private var panel: UsagePanel?
+    private var host: UsageOverviewHostingController? {
+        if let panel { return panel.contentViewController as? UsageOverviewHostingController }
+        return popover.contentViewController as? UsageOverviewHostingController
+    }
     private var desiredHeight: CGFloat = 420
     private var configuration = 0
     private var nativeClosing = false
@@ -45,14 +49,17 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate {
     func show(from source: UsageOverviewSource) {
         guard let model, !focusSheetIfPresent() else { return }
         pointerOpening = UsagePointerFocus.isPointerEvent
-        let wasShown = popover.isShown
+        let wasShown = popover.isShown || panel != nil
         let source = source == .dock && !model.edgeDockEnabled ? .menuBar : source
         model.overviewPresentation.show(
             from: source, pinnedWhenOpening: UserDefaults.standard.bool(forKey: "edgePanelVisible"))
         drive()
-        if wasShown && popover.isShown && !nativeClosing {
-            host?.view.window?.makeKeyAndOrderFront(nil)
-            UsagePointerFocus.clear(in: host?.view.window, pointerInitiated: pointerOpening)
+        if wasShown, case .presented = model.overviewPresentation, !nativeClosing {
+            reposition()
+            if case .presented = model.overviewPresentation {
+                host?.view.window?.makeKeyAndOrderFront(nil)
+                UsagePointerFocus.clear(in: host?.view.window, pointerInitiated: pointerOpening)
+            }
         }
     }
 
@@ -75,16 +82,23 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate {
         NotificationCenter.default.removeObserver(self)
         popover.delegate = nil
         popover.close()
+        dismissPanel()
     }
 
     func reposition() {
-        guard let model, case .presented(let request) = model.overviewPresentation,
-            let anchor = resolveAnchor?(request.source)
-        else { return }
-        guard configureContent(anchor: anchor) else { return }
-        if popover.isShown {
+        guard let model, case .presented(let request) = model.overviewPresentation, !nativeClosing else { return }
+        let anchor = resolveAnchor?(request.source)
+        guard request.source != .dock || anchor != nil else { return }
+        if let anchor, popover.isShown, let frame = anchor.view.window?.screen?.visibleFrame {
+            _ = configureContent(in: frame)
             popover.positioningRect = anchor.rect
-        } else if !nativeClosing {
+        } else if anchor == nil, panel != nil, let frame = fallbackVisibleFrame {
+            _ = configureContent(in: frame)
+        } else if popover.isShown || panel != nil {
+            guard host?.view.window?.attachedSheet == nil else { return }
+            model.overviewPresentation = .closing(current: request, next: request)
+            drive()
+        } else {
             drive()
         }
     }
@@ -94,59 +108,120 @@ final class UsageOverviewController: NSObject, NSPopoverDelegate {
         switch model.overviewPresentation {
         case .hidden: return
         case .closing:
-            if popover.isShown && !nativeClosing { popover.performClose(nil) }
+            if panel != nil {
+                dismissPanel()
+                model.overviewPresentation.didClose()
+                drive()
+            } else if popover.isShown && !nativeClosing {
+                popover.performClose(nil)
+            }
         case .presented(let request):
-            guard !popover.isShown, !nativeClosing else { return }
-            guard let anchor = resolveAnchor?(request.source), anchor.view.window != nil, !anchor.rect.isEmpty else {
-                model.overviewPresentation = .hidden
+            guard !popover.isShown, panel == nil, !nativeClosing else { return }
+            if let anchor = resolveAnchor?(request.source), let frame = anchor.view.window?.screen?.visibleFrame,
+                !anchor.rect.isEmpty, configureContent(in: frame)
+            {
+                popover.behavior = request.pinned ? .applicationDefined : .transient
+                popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
                 return
             }
-            guard configureContent(anchor: anchor) else {
-                model.overviewPresentation = .hidden
-                return
-            }
-            popover.behavior = request.pinned ? .applicationDefined : .transient
-            popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
+            if request.source != .dock, let frame = fallbackVisibleFrame, showPanel(in: frame) { return }
+            model.overviewPresentation = .hidden
         }
     }
 
-    private func configureContent(anchor: UsageOverviewAnchor) -> Bool {
-        guard let model, let frame = anchor.view.window?.screen?.visibleFrame, !frame.isEmpty else { return false }
+    private var fallbackVisibleFrame: CGRect? {
+        // The first screen owns the main menu bar. NSScreen.main follows the key window.
+        NSScreen.screens.first?.visibleFrame
+    }
+
+    private func showPanel(in frame: CGRect) -> Bool {
+        let panel = UsagePanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Aims Usage"
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = UsagePanel.castsWindowShadow
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.delegate = self
+        panel.onCancel = { [weak self] in self?.close() }
+        self.panel = panel
+        guard configureContent(in: frame) else {
+            dismissPanel()
+            return false
+        }
+        panel.makeKeyAndOrderFront(nil)
+        UsagePointerFocus.clear(in: panel, pointerInitiated: pointerOpening)
+        return true
+    }
+
+    private func dismissPanel() {
+        guard let panel else { return }
+        configuration += 1
+        self.panel = nil
+        panel.delegate = nil
+        panel.orderOut(nil)
+    }
+
+    private func configureContent(in frame: CGRect) -> Bool {
+        guard let model, !frame.isEmpty else { return false }
         configuration += 1
         let version = configuration
         let width = UsageOverviewLayout.width(in: frame)
         let maximum = UsageOverviewLayout.maximumBodyHeight(in: frame)
         guard width > 0 else { return false }
-        let root = AnyView(
-            UsageDashboard(
-                model: model, togglePin: { [weak self] in self?.togglePin() },
-                close: { [weak self] in self?.close() }, width: width, maximumBodyHeight: maximum,
-                heightDidChange: { [weak self] height in
-                    guard let self, self.configuration == version else { return }
-                    self.desiredHeight = height
-                    if !self.nativeClosing {
-                        self.resize(width: width, height: min(height, maximum + UsageOverviewLayout.chromeHeight))
-                    }
-                }))
+        let dashboard = UsageDashboard(
+            model: model, togglePin: { [weak self] in self?.togglePin() },
+            close: { [weak self] in self?.close() }, width: width, maximumBodyHeight: maximum,
+            heightDidChange: { [weak self] height in
+                guard let self, self.configuration == version else { return }
+                self.desiredHeight = height
+                if !self.nativeClosing {
+                    self.resize(
+                        width: width, height: min(height, maximum + UsageOverviewLayout.chromeHeight), in: frame)
+                }
+            })
+        let root =
+            panel == nil
+            ? AnyView(dashboard)
+            : AnyView(dashboard.usagePanelSurface(in: RoundedRectangle(cornerRadius: 16)))
         if let host {
             host.rootView = root
         } else {
             let host = UsageOverviewHostingController(rootView: root)
             host.onCancel = { [weak self] in self?.close() }
-            self.host = host
-            popover.contentViewController = host
+            if let panel {
+                host.sizingOptions = []
+                panel.contentViewController = host
+            } else {
+                popover.contentViewController = host
+            }
         }
-        resize(width: width, height: min(desiredHeight, maximum + UsageOverviewLayout.chromeHeight))
+        resize(width: width, height: min(desiredHeight, maximum + UsageOverviewLayout.chromeHeight), in: frame)
         return true
     }
 
-    private func resize(width: CGFloat, height: CGFloat) {
+    private func resize(width: CGFloat, height: CGFloat, in frame: CGRect) {
         let size = NSSize(width: width, height: max(0, height))
-        if popover.contentSize != size {
+        if let panel {
+            let position = UsageOverviewLayout.fallbackFrame(in: frame, size: size)
+            if panel.frame != position { panel.setFrame(position, display: true) }
+        } else if popover.contentSize != size {
             host?.preferredContentSize = size
             popover.contentSize = size
         }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let panel, notification.object as? NSWindow === panel, panel.attachedSheet == nil,
+            let model, case .presented(let request) = model.overviewPresentation, !request.pinned
+        else { return }
+        // A transient dismissal leaves the stored pin preference alone, as with NSPopover.
+        model.overviewPresentation.close()
+        drive()
     }
 
     private func focusSheetIfPresent() -> Bool {

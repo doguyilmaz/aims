@@ -3,6 +3,33 @@ import Testing
 
 @testable import AimsUsage
 
+@Test @MainActor func statusItemMustFitAMenuBarToAnchorTheOverview() {
+    let menuBars = [
+        CGRect(x: 0, y: 860, width: 1440, height: 32),
+        CGRect(x: -1920, y: 600, width: 1920, height: 24),
+    ]
+    #expect(UsageOverviewLayout.statusItemIsVisible(CGRect(x: 1300, y: 860, width: 40, height: 32), in: menuBars))
+    #expect(UsageOverviewLayout.statusItemIsVisible(CGRect(x: -120, y: 600, width: 40, height: 24), in: menuBars))
+    #expect(!UsageOverviewLayout.statusItemIsVisible(.zero, in: menuBars))
+    #expect(!UsageOverviewLayout.statusItemIsVisible(CGRect(x: 1300, y: 860, width: 2, height: 2), in: menuBars))
+    #expect(!UsageOverviewLayout.statusItemIsVisible(CGRect(x: 1300, y: 840, width: 40, height: 32), in: menuBars))
+    #expect(!UsageOverviewLayout.statusItemIsVisible(CGRect(x: 1443, y: 860, width: 40, height: 32), in: menuBars))
+    let originMenuBar = CGRect(x: 0, y: 0, width: 1440, height: 24)
+    #expect(
+        !UsageOverviewLayout.statusItemIsVisible(CGRect(x: 0, y: 0, width: 40, height: 24), in: [originMenuBar]))
+}
+
+@Test @MainActor func fallbackOverviewKeepsItsTopRightPositionAsItResizes() {
+    let visibleFrame = CGRect(x: -920, y: 60, width: 900, height: 730)
+    for height in [CGFloat(200), 420, 706] {
+        let size = CGSize(width: 400, height: height)
+        let frame = UsageOverviewLayout.fallbackFrame(in: visibleFrame, size: size)
+        #expect(visibleFrame.contains(frame))
+        #expect(frame.size == size)
+        #expect(frame.maxX == visibleFrame.maxX - 12 && frame.maxY == visibleFrame.maxY - 12)
+    }
+}
+
 @Test @MainActor func nativeOverviewContentFitsDifferentScreensWithoutChoosingItsOwnWindowPosition() {
     for screen in [
         CGRect(x: 0, y: 24, width: 1440, height: 850),

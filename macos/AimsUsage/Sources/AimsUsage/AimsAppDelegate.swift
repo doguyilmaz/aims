@@ -17,6 +17,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
             switch source {
             case .menuBar: self?.status.anchor
             case .dock: self?.dock.overviewAnchor
+            case .demo: nil
             }
         }
         status.start(model: model) { [weak self] in self?.toggleOverview(from: .menuBar) }
@@ -44,13 +45,28 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         refreshTask = Task { await model.run() }
         refreshHealth()
         UserDefaults.standard.set(true, forKey: "hasLaunched")
-        if UserDefaults.standard.bool(forKey: "edgePanelVisible") {
+        if model.isDemo {
+            // SwiftUI installs its Settings command as the app finishes launching.
+            DispatchQueue.main.async { [weak self] in
+                self?.openDemoWindows()
+            }
+        } else if UserDefaults.standard.bool(forKey: "edgePanelVisible") {
             overview.restorePinned()
-        } else if model.isDemo {
-            showOverview(from: .menuBar)
         } else if model.fixtureURL != nil {
             showOverview(from: .dock)
         }
+    }
+
+    private func openDemoWindows() {
+        NSApp.activate()
+        if let appMenu = NSApp.mainMenu?.items.first?.submenu,
+            let settings = appMenu.items.firstIndex(where: {
+                $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command
+            })
+        {
+            appMenu.performActionForItem(at: settings)
+        }
+        showOverview(from: .demo)
     }
 
     private func updateReminders() {

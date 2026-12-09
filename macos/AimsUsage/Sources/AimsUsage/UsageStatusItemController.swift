@@ -8,7 +8,14 @@ final class UsageStatusItemController: NSObject {
     private var open: (@MainActor () -> Void)?
 
     var anchor: UsageOverviewAnchor? {
-        guard let button = item?.button, button.window != nil else { return nil }
+        guard let item, item.isVisible, let button = item.button, let window = button.window, window.isVisible
+        else { return nil }
+        let menuBars = NSScreen.screens.map { screen in
+            let frame = screen.frame
+            let height = max(frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness)
+            return CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+        }
+        guard UsageOverviewLayout.statusItemIsVisible(window.frame, in: menuBars) else { return nil }
         return UsageOverviewAnchor(view: button, rect: button.bounds, edge: .minY)
     }
 
