@@ -35,11 +35,47 @@ case "$*" in
 esac
 exit 1
 EOF
+cat > "$demo/bin/agy" <<'EOF'
+#!/bin/sh
+case "$*" in
+  --version) echo '1.5.22'; exit 0 ;;
+  'usage --json') echo 'Sign in to Antigravity.' >&2 ;;
+esac
+exit 1
+EOF
+cat > "$demo/bin/kiro-cli" <<'EOF'
+#!/bin/sh
+if [ "$*" = "--version" ]; then
+  echo 'kiro-cli 0.0.0'
+  exit 0
+fi
+exit 1
+EOF
+cat > "$demo/bin/grok" <<'EOF'
+#!/bin/sh
+case "$*" in
+  --version) echo 'grok 0.0.0'; exit 0 ;;
+  'usage --json') echo 'Grok is not signed in.' >&2 ;;
+  login) echo 'Demo profile created. No provider sign-in was performed.' ;;
+esac
+exit 1
+EOF
+cat > "$demo/bin/opencode" <<'EOF'
+#!/bin/sh
+case "$*" in
+  --version) echo '0.0.0'; exit 0 ;;
+  'api GET /api/experimental/usage/limits'|'--standalone api GET /api/experimental/usage/limits')
+    echo '{"data":null}'; exit 0 ;;
+  'auth login '*|'--standalone auth login '*)
+    echo 'Demo profile created. No provider sign-in was performed.' ;;
+esac
+exit 1
+EOF
 cat > "$demo/bin/launchctl" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
-chmod 755 "$demo/bin/claude" "$demo/bin/codex" "$demo/bin/launchctl"
+chmod 755 "$demo/bin/"*
 
 go_root=$(cd "$repo" && go env GOROOT)
 PATH="$go_root/bin:$PATH" AIMS_USAGE_DEMO_DIR="$demo" AIMS_USAGE_RELEASE=0 AIMS_USAGE_PREVIEW=0 \
