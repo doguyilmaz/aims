@@ -59,7 +59,25 @@ if [[ "$with_accounts" == true ]]; then
 fi
 
 printf 'CLI demo: AIMS_HOME=%q %q\n' "$demo/data" "$cli"
-printf 'Open demo: open -n %q\n' "$app"
+printf 'Open demo: open %q\n' "$app"
 if [[ "$build_only" == false ]]; then
-  open -n "$app"
+  /usr/bin/swift - <<'SWIFT'
+import AppKit
+
+let demos = NSWorkspace.shared.runningApplications.filter { application in
+    guard let bundle = application.bundleURL, bundle.lastPathComponent == "Aims Usage Demo.app" else { return false }
+    let directory = bundle.deletingLastPathComponent().lastPathComponent
+    return directory.range(of: #"^aims-usage-demo\.[A-Za-z0-9]+$"#, options: .regularExpression) != nil
+}
+for demo in demos { demo.terminate() }
+let deadline = Date().addingTimeInterval(5)
+while demos.contains(where: { !$0.isTerminated }) {
+    guard Date() < deadline else {
+        FileHandle.standardError.write(Data("An earlier Aims Usage Demo did not quit.\n".utf8))
+        exit(1)
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+}
+SWIFT
+  open "$app"
 fi
