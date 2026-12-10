@@ -51,6 +51,12 @@ struct HealthSettings: View {
         .task {
             if !isPreview { await health.refresh() }
         }
+        .task(id: health.report?.updatesPending) {
+            if health.report?.updatesPending == true {
+                guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+                await health.recheckAfterChange()
+            }
+        }
     }
 
     private var controls: some View {

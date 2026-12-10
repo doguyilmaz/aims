@@ -242,3 +242,48 @@ func TestAgentEnvironmentUsesOnlyOneProviderAndPreservesBundledRuntimeOverrides(
 		t.Fatal("unknown profile silently changed accounts")
 	}
 }
+
+func TestLaunchersRepairAnOlderRecordedProviderPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("provider fixture uses symlinks")
+	}
+	self := launcherFixture(t)
+	old, err := InstallLaunchers(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := tools.Get("codex")
+	t.Setenv(a.Layout().BinEnv, "")
+	dir := t.TempDir()
+	updated := filepath.Join(dir, "codex-new")
+	testutil.Write(t, updated, "new provider version")
+	if err := os.Chmod(updated, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stable := filepath.Join(dir, executableName(a))
+	if err := os.Symlink(updated, stable); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	problems := CheckLaunchers(LauncherRoot())
+	if len(problems) != 1 || problems[0].NativeTool != "codex" {
+		t.Fatalf("expected the old Codex path to be diagnosed: %+v", problems)
+	}
+	if latest, err := NativeBinary(a, LauncherRoot(), self, old); err != nil || latest != stable {
+		t.Fatalf("launcher runtime found %q: %v", latest, err)
+	}
+	repaired, err := InstallLaunchers(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", LauncherBin())
+	if recorded := repaired.Tools["codex"].Native; recorded != stable {
+		t.Fatalf("expected the stable path, got %q", recorded)
+	}
+	if latest, err := NativeBinary(a, LauncherRoot(), self, repaired); err != nil || latest != stable {
+		t.Fatalf("launcher fallback found %q: %v", latest, err)
+	}
+	if problems := CheckLaunchers(LauncherRoot()); len(problems) != 0 {
+		t.Fatalf("unexpected launcher problems: %+v", problems)
+	}
+}

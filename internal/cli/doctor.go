@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,8 +28,16 @@ import (
 
 // toolVersion asks a binary for its version, first line only.
 func toolVersion(bin string) string {
-	out, _, err := proc.Output(bin, []string{"--version"}, os.Environ(), 10*time.Second)
-	if err != nil {
+	return probeToolVersion(context.Background(), "", bin, 10*time.Second)
+}
+
+func probeToolVersion(ctx context.Context, id, bin string, timeout time.Duration) string {
+	env := os.Environ()
+	if id == "agy" {
+		env = append(env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	}
+	out, status, err := proc.OutputContext(ctx, bin, []string{"--version"}, env, timeout)
+	if err != nil || status != 0 {
 		return ""
 	}
 	if l := proc.Lines(out); len(l) > 0 {
@@ -38,22 +47,30 @@ func toolVersion(bin string) string {
 }
 
 func newDoctorCmd(version string) *cobra.Command {
-	var fix, check, asJSON, logins bool
+	var fix, check, asJSON, logins, refreshVersions, bridgeOnly bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that every account and shared folder is in order",
-		Long: "Read-only checks of shared folders, routing, launchers and integrations.\n" +
+		Long: "Check shared folders, routing, launchers, integrations and installed CLI versions.\n" +
+			"Provider release lookups refresh a local cache in the background.\n" +
 			"--check is an explicit spelling of the default; --json is for automation.\n" +
 			"--fix repairs missing links and explicit sharing-policy changes, without\n" +
 			"merging independent files or databases. --logins additionally asks the\n" +
-			"installed CLIs for local versions/login status and may read the keychain.",
+			"installed CLIs for login status and may read the keychain.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if refreshVersions {
+				refreshProviderVersions(cmd.Context(), doctorProviderBinaries(), lookUpProviderVersion)
+				return nil
+			}
+			if bridgeOnly && !fix {
+				return fmt.Errorf("--bridge-only requires --fix")
+			}
 			if check && fix || logins && (fix || check) {
 				return fmt.Errorf("use --fix, --check, or --logins separately")
 			}
 			if !logins || asJSON {
-				return runDoctorCheck(cmd, version, fix, asJSON, logins)
+				return runDoctorCheck(cmd, version, fix, asJSON, logins, bridgeOnly)
 			}
 			s := ui.Out
 			problems := 0
@@ -98,7 +115,7 @@ func newDoctorCmd(version string) *cobra.Command {
 					}
 					continue
 				}
-				ok("%s %s", toolVersion(bin), s.Dim.Render(fsx.Tildify(bin)))
+				ok("%s %s", probeToolVersion(cmd.Context(), string(id), bin, 10*time.Second), s.Dim.Render(fsx.Tildify(bin)))
 				if d, isDiagnoser := a.(tool.Diagnoser); isDiagnoser {
 					for _, p := range d.Diagnose(profiles.HubHome(cfg, a)) {
 						bad("%s", p)
@@ -229,9 +246,12 @@ func newDoctorCmd(version string) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&fix, "fix", false, "repair missing links and explicit sharing-policy changes; keep independent content")
-	cmd.Flags().BoolVar(&check, "check", false, "read-only checks without provider commands or credential access (default)")
+	cmd.Flags().BoolVar(&check, "check", false, "check local health and installed CLI versions without checking sign-ins (default)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print a versioned check/repair report")
-	cmd.Flags().BoolVar(&logins, "logins", false, "also inspect local login status and CLI versions (may invoke providers and the keychain)")
+	cmd.Flags().BoolVar(&logins, "logins", false, "also inspect local login status (may invoke providers and the keychain)")
+	cmd.Flags().BoolVar(&bridgeOnly, "bridge-only", false, "repair existing bridge launchers only (with --fix)")
+	cmd.Flags().BoolVar(&refreshVersions, providerVersionRefreshFlag, false, "refresh cached provider release versions")
+	_ = cmd.Flags().MarkHidden(providerVersionRefreshFlag)
 	return cmd
 }
 

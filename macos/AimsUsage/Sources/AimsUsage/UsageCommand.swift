@@ -18,10 +18,17 @@ final class UsageCommand {
     /// Keeps what aims says on stderr as the failure's message.
     private let reportsErrors: Bool
     private let additionalSuccessStatuses: Set<Int32>
+    private let combinesOutput: Bool
+    private let timeout: Duration
 
-    init(reportsErrors: Bool = false, additionalSuccessStatuses: Set<Int32> = []) {
+    init(
+        reportsErrors: Bool = false, additionalSuccessStatuses: Set<Int32> = [], combinesOutput: Bool = false,
+        timeout: Duration = .seconds(180)
+    ) {
         self.reportsErrors = reportsErrors
         self.additionalSuccessStatuses = additionalSuccessStatuses
+        self.combinesOutput = combinesOutput
+        self.timeout = timeout
     }
 
     func cancelAndWait() async {
@@ -72,7 +79,9 @@ final class UsageCommand {
             base: ProcessInfo.processInfo.environment, homeDirectory: home, aimsHome: configHome,
             additionalPaths: additionalPaths)
         child.standardOutput = handle
-        if reportsErrors {
+        if combinesOutput {
+            child.standardError = handle
+        } else if reportsErrors {
             let errors = directory.appendingPathComponent("stderr.txt")
             guard FileManager.default.createFile(atPath: errors.path, contents: nil, attributes: [.posixPermissions: 0o600])
             else { throw CocoaError(.fileWriteUnknown) }
@@ -90,8 +99,8 @@ final class UsageCommand {
         }
         process = child
         try child.run()
-        deadline = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(180)) } catch { return }
+        deadline = Task { [weak self, timeout] in
+            do { try await Task.sleep(for: timeout) } catch { return }
             self?.stop(because: UsageError.timedOut)
         }
     }
@@ -110,7 +119,11 @@ final class UsageCommand {
 
     private func completed(status: Int32) {
         if let failure {
-            finish(.failure(failure))
+            if combinesOutput, case UsageError.timedOut = failure, let output = errorMessage() {
+                finish(.failure(UsageError.commandFailed(status, message: "The updater timed out.\n" + output)))
+            } else {
+                finish(.failure(failure))
+            }
             return
         }
         guard status == 0 || additionalSuccessStatuses.contains(status) else {
@@ -131,8 +144,12 @@ final class UsageCommand {
 
     /// The last lines aims wrote to stderr, without its "Error: " prefix.
     private func errorMessage() -> String? {
-        guard let errorURL, let input = try? FileHandle(forReadingFrom: errorURL) else { return nil }
+        guard let url = combinesOutput ? outputURL : errorURL,
+            let input = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? input.close() }
+        if combinesOutput, let size = try? input.seekToEnd() {
+            try? input.seek(toOffset: size > 4096 ? size - 4096 : 0)
+        }
         let text = String(decoding: (try? input.read(upToCount: 4096)) ?? Data(), as: UTF8.self)
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }

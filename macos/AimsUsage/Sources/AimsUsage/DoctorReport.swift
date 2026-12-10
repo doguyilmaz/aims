@@ -6,6 +6,7 @@ struct DoctorReport: Decodable {
     let aimsVersion: String?
     let checks: [Check]
     let profileCount: Int?
+    let updatesPending: Bool?
 
     var needsAttention: Bool { checks.contains { $0.status.needsAttention } }
     var accountsAdded: Bool { (profileCount ?? 0) > 0 }
@@ -30,7 +31,7 @@ struct DoctorReport: Decodable {
             }
             return Provider(
                 tool: tool, accountNames: names, nativeAccount: nativeAccount,
-                status: status, installationDetail: binary.message)
+                status: status, installationDetail: binary.message, update: binary.update)
         }
     }
 
@@ -57,6 +58,7 @@ struct DoctorReport: Decodable {
         let nativeAccount: Check?
         let status: Status
         let installationDetail: String
+        let update: Check.Update?
 
         var id: String { tool.id }
         var title: String { tool.id == "claude" ? "Claude" : tool.title }
@@ -98,6 +100,52 @@ struct DoctorReport: Decodable {
         let profileNames: [String]?
         let nativeSignIn: NativeSignIn?
         let signedIn: Bool?
+        let update: Update?
+
+        struct Update: Decodable {
+            let current: String
+            let latest: String?
+            let executable: String
+            let arguments: [String]
+
+            var isAvailable: Bool {
+                guard let latest else { return false }
+                let (currentCore, currentPrerelease) = Self.precedence(current)
+                let (latestCore, latestPrerelease) = Self.precedence(latest)
+                let coreOrder = latestCore.compare(currentCore, options: .numeric)
+                if coreOrder != .orderedSame { return coreOrder == .orderedDescending }
+                if currentPrerelease.isEmpty || latestPrerelease.isEmpty {
+                    return !currentPrerelease.isEmpty && latestPrerelease.isEmpty
+                }
+                for (current, latest) in zip(currentPrerelease, latestPrerelease) where current != latest {
+                    let currentNumeric = current.allSatisfy(\.isNumber)
+                    let latestNumeric = latest.allSatisfy(\.isNumber)
+                    if currentNumeric != latestNumeric { return currentNumeric }
+                    return currentNumeric ? latest.compare(current, options: .numeric) == .orderedDescending : latest > current
+                }
+                return latestPrerelease.count > currentPrerelease.count
+            }
+
+            var summary: String? {
+                guard isAvailable, let latest else { return nil }
+                return "Update available · \(current) → \(latest)"
+            }
+
+            var actionTitle: String { "Update" }
+            var command: String {
+                ([executable] + arguments).map(AccountTerminalCommand.quote).joined(separator: " ")
+            }
+
+            private static func precedence(_ version: String) -> (String, [Substring]) {
+                let version = version.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)[0]
+                let parts = version.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+                return (String(parts[0]), parts.dropFirst().first?.split(separator: ".") ?? [])
+            }
+        }
+
+        static let updatingLabel = "Updating"
+        static let updateErrorLabel = "Update couldn’t finish"
+        static let updateMenuLabel = "Update options"
 
         struct NativeSignIn: Decodable {
             let executable: String

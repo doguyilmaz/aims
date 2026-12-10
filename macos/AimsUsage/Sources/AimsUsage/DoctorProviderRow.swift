@@ -15,6 +15,8 @@ struct DoctorProviderRow: View {
             run: model.runAims))
     }
 
+    private var health: HealthModel { model.health }
+
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
@@ -27,10 +29,35 @@ struct DoctorProviderRow: View {
                         HealthStatusIcon(status: provider.status)
                     }
                     .font(.caption).foregroundStyle(.secondary)
+                    if let summary = provider.update?.summary {
+                        Text(summary).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let error = health.updateErrors[provider.id] {
+                        Label(DoctorReport.Check.updateErrorLabel, systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange).help(error)
+                    }
                 }
             }
             .help(provider.installationDetail)
             Spacer(minLength: 8)
+            if health.updatingProviders.contains(provider.id) {
+                ProgressView().controlSize(.small).accessibilityLabel(DoctorReport.Check.updatingLabel)
+            } else if let update = provider.update {
+                if update.isAvailable {
+                    updateButton(update).controlSize(.small).help(update.command)
+                } else if update.latest == nil {
+                    Menu {
+                        updateButton(update).help(update.command)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(DoctorReport.Check.updateMenuLabel)
+                    .help(update.command)
+                }
+            }
             if let nativeAccount = provider.nativeAccount {
                 HealthActionButton(check: nativeAccount, health: model.health)
             } else if provider.accountNames != nil, AccountCapabilities(provider.tool).allows(.login) {
@@ -46,5 +73,9 @@ struct DoctorProviderRow: View {
                 tool: provider.tool, title: provider.title, accounts: accounts, adopt: false,
                 knownAccountNames: provider.accountNames) {}
         }
+    }
+
+    private func updateButton(_ update: DoctorReport.Check.Update) -> some View {
+        Button(update.actionTitle) { Task { await health.updateProvider(provider.id) } }
     }
 }

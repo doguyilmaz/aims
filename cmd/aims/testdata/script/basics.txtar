@@ -26,12 +26,13 @@ stdout 'claude interactive as default'
 exec aims status
 stdout 'no accounts yet'
 
-# The default doctor is read-only; login/version inspection is explicit.
+# The default doctor shows installed versions; login inspection is explicit.
 exec aims doctor
 stdout 'Claude Code executable:'
 stdout 'Codex executable:'
 stdout 'aims init'
-! stdout '2\.1\.0'
+stdout 'Claude Code executable: .*2\.1\.0'
+stdout 'Codex executable: .*0\.200\.0'
 exec aims doctor --logins
 stdout '2\.1\.0 .*claude'
 stdout '0\.200\.0 .*codex'

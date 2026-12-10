@@ -98,25 +98,30 @@ func ReadLaunchers(root string) (*Launchers, error) {
 	return &m, nil
 }
 
+type LauncherProblem struct {
+	NativeTool tool.ID
+	Message    string
+}
+
 // CheckLaunchers diagnoses an existing installation without running a binary
 // or installing optional integrations. Ownership failures are never repaired.
-func CheckLaunchers(root string) []string {
+func CheckLaunchers(root string) []LauncherProblem {
 	m, err := ReadLaunchers(root)
 	if err != nil {
-		return []string{err.Error()}
+		return []LauncherProblem{{Message: err.Error()}}
 	}
 	if m == nil {
 		return nil
 	}
 	if err := owned(root, m); err != nil {
-		return []string{err.Error()}
+		return []LauncherProblem{{Message: err.Error()}}
 	}
-	var out []string
+	var out []LauncherProblem
 	if fsx.Real(m.ConfigHome) != fsx.Real(config.Home()) {
-		out = append(out, "bridge launchers belong to another aims configuration home; review before reinstalling")
+		out = append(out, LauncherProblem{Message: "bridge launchers belong to another aims configuration home; review before reinstalling"})
 	}
 	if _, err := exec.LookPath(m.Aims); err != nil {
-		out = append(out, "bridge aims executable is missing; run aims bridge install from a persistent installation")
+		out = append(out, LauncherProblem{Message: "bridge aims executable is missing; run aims bridge install from a persistent installation"})
 	}
 	for _, a := range tools.All() {
 		l, ok := m.Tools[a.ID()]
@@ -124,14 +129,16 @@ func CheckLaunchers(root string) []string {
 			continue
 		}
 		if _, err := exec.LookPath(filepath.Join(root, "bin", l.Name)); err != nil {
-			out = append(out, string(a.ID())+" bridge launcher is missing or not executable")
+			out = append(out, LauncherProblem{Message: string(a.ID()) + " bridge launcher is missing or not executable"})
 		}
 		if _, err := exec.LookPath(l.Native); err != nil {
-			out = append(out, string(a.ID())+" recorded native executable is missing; reinstall the launcher after upgrading the CLI")
+			out = append(out, LauncherProblem{a.ID(), string(a.ID()) + " recorded native executable is missing; reinstall the launcher after upgrading the CLI"})
+		} else if native, err := NativeBinary(a, root, m.Aims, m); err == nil && !samePath(l.Native, native) {
+			out = append(out, LauncherProblem{a.ID(), string(a.ID()) + " recorded native executable differs from the current CLI; reinstall the launcher"})
 		}
 		if p := m.Adapters[a.ID()]; p != "" {
 			if _, err := exec.LookPath(p); err != nil {
-				out = append(out, string(a.ID())+" recorded ACP adapter is missing; reinstall the launcher after upgrading the adapter")
+				out = append(out, LauncherProblem{Message: string(a.ID()) + " recorded ACP adapter is missing; reinstall the launcher after upgrading the adapter"})
 			}
 		}
 	}

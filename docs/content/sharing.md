@@ -75,7 +75,7 @@ Tools often save a file by writing a new one and renaming it over the old, which
 - If both the profile and hub already have a Codex database with the same name, both are kept. For an index or log, Codex reads the hub's (`CODEX_SQLITE_HOME`) and doctor names the profile's copy as unused; for one that holds data, the profile keeps using its own and doctor reports incomplete history sharing.
 - An existing private `thread-writer-locks/` directory is never merged: replacing a lock file could bypass a live writer's lock. aims sets it aside, on its own, only once no process has a file in it open. See [private writer locks](../troubleshooting#private-writer-locks).
 
-`aims doctor` checks without changing files. `aims doctor --fix` repairs missing links and explicit sharing-policy changes, and archives verified-unused index/log copies with their sidecars. Independent files and data databases stay. `aims sync` explicitly reconciles independent files and folders, keeping conflicting versions; it reports failure if anything still needs a decision.
+`aims doctor` leaves profile files and sharing links untouched. `aims doctor --fix` repairs missing links and explicit sharing-policy changes, and archives verified-unused index/log copies with their sidecars. Independent files and data databases stay. `aims sync` explicitly reconciles independent files and folders, keeping conflicting versions; it reports failure if anything still needs a decision.
 
 ## Changing the mode later
 

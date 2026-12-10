@@ -99,7 +99,7 @@ aims --version
 aims doctor
 ```
 
-`doctor` checks paths, shared folders and integrations without changes or credential access. Use `aims doctor --fix` for conservative repairs and `aims doctor --logins` for explicit local login/version inspection. Then go on with the [Quick start](../quick-start).
+`doctor` checks paths, shared folders, integrations and installed CLI versions. It refreshes provider release information in a background cache. Use `aims doctor --fix` for repairs and `aims doctor --logins` to inspect local logins. Then go on with the [Quick start](../quick-start).
 
 ## Supported platforms
 
