@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,11 +28,18 @@ import (
 )
 
 type doctorCheck struct {
-	ID      string      `json:"id"`
-	Status  string      `json:"status"`
-	Message string      `json:"message"`
-	Command string      `json:"command,omitempty"`
-	Tool    *doctorTool `json:"tool,omitempty"`
+	ID           string              `json:"id"`
+	Status       string              `json:"status"`
+	Message      string              `json:"message"`
+	Command      string              `json:"command,omitempty"`
+	Tool         *doctorTool         `json:"tool,omitempty"`
+	ProfileNames *[]string           `json:"profileNames,omitempty"`
+	NativeSignIn *doctorNativeSignIn `json:"nativeSignIn,omitempty"`
+}
+
+type doctorNativeSignIn struct {
+	Executable string   `json:"executable"`
+	Arguments  []string `json:"arguments"`
 }
 
 type doctorTool struct {
@@ -70,6 +79,19 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 		case count > 0:
 			add(t.ID+"/binary", "fail", t.Title+" is not installed, but profiles exist", "")
 		}
+	}
+	addProfiles := func(id, title, emptyCommand string, names []string) {
+		check := doctorCheck{ID: id + "/profiles", Status: "ok", ProfileNames: &names}
+		switch len(names) {
+		case 0:
+			names = []string{}
+			check.Status, check.Message, check.Command = "info", "no "+title+" profiles yet", emptyCommand
+		case 1:
+			check.Message = title + " has 1 profile"
+		default:
+			check.Message = fmt.Sprintf("%s has %d profiles", title, len(names))
+		}
+		r.Checks = append(r.Checks, check)
 	}
 	if fix {
 		r.Mode = "fix"
@@ -131,8 +153,8 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 			installedVersion = toolVersion(bin)
 		}
 		addBinary(doctorTool{ID: string(id), Title: a.Title(), Installed: bin != "", Kind: "tool"}, bin, installedVersion, len(t.Profiles))
+		addProfiles(string(id), a.Title(), "aims init", slices.Sorted(maps.Keys(t.Profiles)))
 		if len(t.Profiles) == 0 {
-			add(string(id)+"/profiles", "info", "no "+a.Title()+" profiles yet", "aims init")
 			continue
 		}
 		for _, name := range t.Order {
@@ -210,13 +232,27 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	}
 	for _, m := range meter.All() {
 		bin := meter.BinPath(m)
-		count := len(store.Of(m.ID()).Profiles)
+		accounts := store.Of(m.ID()).Profiles
+		count := len(accounts)
 		profileCount += count
+		_, profiled := m.(meter.Profiled)
 		var capabilities []string
-		if _, ok := m.(meter.Profiled); ok {
+		if profiled {
 			capabilities = meterCapabilities
 		}
 		addBinary(doctorTool{ID: m.ID(), Title: m.Title(), Installed: bin != "", Kind: "meter", Capabilities: capabilities}, bin, "", count)
+		if profiled && err == nil {
+			command := ""
+			if bin != "" {
+				command = "aims login " + m.ID() + " <name>"
+			}
+			addProfiles(m.ID(), m.Title(), command, slices.Sorted(maps.Keys(accounts)))
+		}
+		if !profiled && bin != "" {
+			if check, ok := doctorNativeAccount(m, bin); ok {
+				r.Checks = append(r.Checks, check)
+			}
+		}
 	}
 	if err == nil {
 		r.ProfileCount = &profileCount
@@ -270,6 +306,27 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 		return exitCode(1)
 	}
 	return nil
+}
+
+func doctorNativeAccount(m meter.Meter, bin string) (doctorCheck, bool) {
+	arguments := []string{}
+	switch m.ID() {
+	case "agy":
+	case "kiro":
+		arguments = []string{"login"}
+	default:
+		return doctorCheck{}, false
+	}
+	executable, err := filepath.Abs(bin)
+	if err != nil {
+		return doctorCheck{}, false
+	}
+	return doctorCheck{
+		ID: m.ID() + "/account", Status: "info",
+		Message:      m.Title() + " manages its own sign-in",
+		Command:      strings.Join(append([]string{m.Bin()}, arguments...), " "),
+		NativeSignIn: &doctorNativeSignIn{Executable: executable, Arguments: arguments},
+	}, true
 }
 
 func doctorLoginChecks(ctx context.Context, cfg *config.Config, a tool.Adapter) []doctorCheck {

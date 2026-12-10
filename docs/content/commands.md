@@ -319,6 +319,8 @@ Read-only checks of shared folders, account routing, existing bridge launchers, 
 | `--fix` | Create missing links, apply explicit sharing-policy changes and repair an existing owned launcher installation; keep independent settings, histories and data databases |
 | `--logins` | Inspect local login status and provider versions, account sharing and MCP secret warnings; may invoke installed CLIs, read login files/keychain and update aims' cached account details |
 
+The JSON report includes a `<provider>/profiles` check with a `profileNames` array for each provider that supports named profiles. An empty array means no profiles are configured. An unreadable meter profile store is reported as a failed check. An installed provider that manages its own sign-in may have an `<provider>/account` check with the native executable and sign-in arguments.
+
 `--fix --json` reports attempted repairs and then checks the resulting state. Repeating a successful fix makes no further changes. Use `--logins` with `--json` to include login checks in the report.
 
 Fix never forces an open database to move. Verified-unused index/log copies and their SQLite sidecars are archived together in a private `.aims-recovery-*` folder in the profile. The report gives the recovery path. A missing open-file inspection capability leaves them in place. Independent content requires an explicit `aims sync` after closing affected tools; two independent data databases require deliberate SQLite reconciliation. Existing symlinks managed by other tools remain untouched. See [Troubleshooting](../troubleshooting).

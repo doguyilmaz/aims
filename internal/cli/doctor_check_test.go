@@ -176,3 +176,81 @@ func TestDoctorJSONProfileCountAndOptionalLogins(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorReportsConfiguredProfilesForEveryProvider(t *testing.T) {
+	home := testutil.Sandbox(t)
+	testutil.Fakes(t)
+	fake, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"AGY", "KIRO", "GROK", "OPENCODE"} {
+		t.Setenv("AIMS_"+id+"_BIN", fake)
+	}
+	if _, err := config.Update(func(c *config.Config) error {
+		c.Tools["codex"].Profiles["work"] = &config.Profile{Share: config.ShareNone}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, filepath.Join(home, ".aims", "meter-profiles.json"),
+		`{"version":1,"meters":{"grok":{"order":["work","personal"],"profiles":{"work":{},"personal":{}}}}}`)
+
+	run := func(flags ...string) string {
+		t.Helper()
+		cmd := newRoot("1.2.3")
+		var out strings.Builder
+		cmd.SetOut(&out)
+		cmd.SetArgs(append([]string{"doctor"}, flags...))
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("doctor: %v\n%s", err, out.String())
+		}
+		return out.String()
+	}
+	var report doctorReport
+	if err := json.Unmarshal([]byte(run("--json")), &report); err != nil {
+		t.Fatalf("decode report: %v", err)
+	}
+	if report.SchemaVersion != "1.0.0" || report.AimsVersion != "1.2.3" || report.ProfileCount == nil || *report.ProfileCount != 3 {
+		t.Fatalf("unexpected report metadata: %+v", report)
+	}
+	checks := map[string]doctorCheck{}
+	for _, check := range report.Checks {
+		checks[check.ID] = check
+	}
+	for id, names := range map[string][]string{
+		"claude": {}, "codex": {"work"}, "grok": {"personal", "work"}, "opencode": {},
+	} {
+		if bin := checks[id+"/binary"]; bin.Tool == nil || !bin.Tool.Installed {
+			t.Errorf("%s: missing installed tool metadata: %+v", id, bin)
+		}
+		profiles := checks[id+"/profiles"]
+		if profiles.ProfileNames == nil || !reflect.DeepEqual(*profiles.ProfileNames, names) {
+			t.Errorf("%s: wrong profile names, want %v: %+v", id, names, profiles)
+		}
+		if len(names) == 0 && (profiles.Status != "info" || profiles.Command == "") {
+			t.Errorf("%s: missing informational setup suggestion: %+v", id, profiles)
+		}
+		if len(names) > 0 && (profiles.Status != "ok" || profiles.Command != "") {
+			t.Errorf("%s: unexpected setup suggestion: %+v", id, profiles)
+		}
+	}
+	for id, args := range map[string][]string{"agy": {}, "kiro": {"login"}} {
+		if bin := checks[id+"/binary"]; bin.Tool == nil || !bin.Tool.Installed {
+			t.Errorf("%s: missing installed tool metadata: %+v", id, bin)
+		}
+		account := checks[id+"/account"]
+		if account.Status != "info" || account.NativeSignIn == nil || account.NativeSignIn.Executable != fake ||
+			!reflect.DeepEqual(account.NativeSignIn.Arguments, args) {
+			t.Errorf("%s: missing native sign-in: %+v", id, account)
+		}
+		if _, ok := checks[id+"/profiles"]; ok {
+			t.Errorf("%s: native login incorrectly reported as profiles", id)
+		}
+	}
+	if out := run(); !strings.Contains(out, "info: Antigravity manages its own sign-in\n  → agy") ||
+		!strings.Contains(out, "info: no OpenCode profiles yet\n  → aims login opencode <name>") ||
+		!strings.Contains(out, "ok: Grok has 2 profiles") {
+		t.Fatalf("missing meter profile summary in text output:\n%s", out)
+	}
+}
