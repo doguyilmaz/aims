@@ -138,7 +138,14 @@ type Row struct {
 	Name    string        `json:"name"`
 	Windows []tool.Window `json:"windows"`
 	// Detail is the amount behind the percentage, "$33.50 of $50".
-	Detail string `json:"detail,omitempty"`
+	Detail string  `json:"detail,omitempty"`
+	Amount *Amount `json:"amount,omitempty"`
+}
+
+type Amount struct {
+	Used  float64 `json:"used"`
+	Limit float64 `json:"limit"`
+	Unit  string  `json:"unit"`
 }
 
 // Status is one installed tool and its last reading.

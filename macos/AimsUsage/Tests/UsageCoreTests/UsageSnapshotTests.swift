@@ -23,6 +23,30 @@ import Testing
     #expect(snapshot.generatedAt.timeIntervalSince1970 > 0)
 }
 
+@Test func decodesOptionalUsageAmountsAndLegacyDetail() throws {
+    let snapshot = try UsageSnapshot.decode(Data(
+        #"""
+        {"schemaVersion":1,"generatedAt":"2026-11-12T00:00:00Z","providers":[
+          {"id":"kiro","name":"Kiro","installed":true,"rows":[
+            {"id":"credits","name":"Credits","detail":"3774.83 of 5000 credits","amount":{"used":3774.83,"limit":5000,"unit":"credits"}},
+            {"id":"old","name":"Old reading","detail":"5000 credits allowance"}]},
+          {"id":"opencode","name":"OpenCode","installed":true,"rows":[
+            {"id":"budget","name":"Budget","detail":"$39.89 of $50","amount":{"used":39.89,"limit":50,"unit":"USD"}}]}]}
+        """#.utf8))
+    let credits = try #require(snapshot.providers[0].rows[0].amount)
+    #expect(credits.used == Decimal(string: "3774.83"))
+    #expect(credits.limit == 5_000)
+    #expect(credits.unit == "credits")
+    #expect(snapshot.providers[0].rows[1].amount == nil)
+    #expect(snapshot.providers[0].rows[1].detail == "5000 credits allowance")
+
+    let budget = try #require(snapshot.providers[1].rows[0].amount)
+    #expect(budget.used == Decimal(string: "39.89"))
+    #expect(budget.limit == 50)
+    #expect(budget.unit == "USD")
+    #expect(snapshot.providers[1].rows[0].detail == "$39.89 of $50")
+}
+
 @Test func pastResetRequiresRefreshWithoutChangingUsage() throws {
     let snapshot = try UsageSnapshot.decode(
         Data(

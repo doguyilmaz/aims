@@ -45,6 +45,9 @@ func TestParseOpenCode(t *testing.T) {
 	if row.Name != "Acme" || row.Detail != "$33.50 of $50" || row.Windows[0].Percent != 67 || row.Windows[0].Label != "budget" {
 		t.Errorf("%+v", row)
 	}
+	if want := (Amount{Used: 33.4996, Limit: 50, Unit: "USD"}); row.Amount == nil || *row.Amount != want {
+		t.Errorf("amount = %+v, want %+v", row.Amount, want)
+	}
 	if !row.Windows[0].ResetsAt.Equal(time.Unix(1793491200, 0)) {
 		t.Errorf("resets %v", row.Windows[0].ResetsAt)
 	}
@@ -70,13 +73,21 @@ func TestParseGrok(t *testing.T) {
 
 func TestParseKiro(t *testing.T) {
 	r := parseKiro([]byte(`{"subscriptionInfo":{"subscriptionTitle":"KIRO PRO MAX"},"usageBreakdownList":[{"displayNamePlural":"Credits",
-		"currentUsageWithPrecision":5000,"currentOveragesWithPrecision":0,"usageLimitWithPrecision":5000,"nextDateReset":1793491200.0}]}`))
-	if r.Plan != "KIRO PRO MAX" || len(r.Rows) != 1 {
+		"currentUsageWithPrecision":3774.83,"currentOveragesWithPrecision":0,"usageLimitWithPrecision":5000,"nextDateReset":1793491200.0},
+		{"currentUsageWithPrecision":5001.25,"currentOveragesWithPrecision":1.25,"usageLimitWithPrecision":5000}]}`))
+	if r.Plan != "KIRO PRO MAX" || len(r.Rows) != 2 {
 		t.Fatalf("%+v", r)
 	}
 	row := r.Rows[0]
-	if row.Windows[0].Percent != 100 || row.Windows[0].Label != "month" || row.Detail != "5000 of 5000 credits" {
+	if row.Windows[0].Percent != 75.5 || row.Windows[0].Label != "month" || row.Detail != "3774.83 of 5000 credits" {
 		t.Errorf("%+v", row)
+	}
+	if want := (Amount{Used: 3774.83, Limit: 5000, Unit: "credits"}); row.Amount == nil || *row.Amount != want {
+		t.Errorf("amount = %+v, want %+v", row.Amount, want)
+	}
+	over := r.Rows[1]
+	if want := (Amount{Used: 5001.25, Limit: 5000, Unit: "credits"}); over.Amount == nil || *over.Amount != want || over.Detail != "5000 of 5000 credits, 1.25 over" || over.Windows[0].Percent != 100 {
+		t.Errorf("overage row = %+v, want amount %+v", over, want)
 	}
 }
 

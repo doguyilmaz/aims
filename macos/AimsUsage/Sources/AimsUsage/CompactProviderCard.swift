@@ -8,6 +8,7 @@ struct CompactProviderCard: View {
     var deadlines: [ResetDeadline] = []
     var resetThresholds = DockResetThresholds.standard
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.locale) private var locale
     @Environment(\.usageHistory) private var history
     private var isMini: Bool { controlSize == .mini }
 
@@ -19,7 +20,9 @@ struct CompactProviderCard: View {
                         ProviderMark(id: provider.id, size: 20)
                         Text(ProviderStyle.title(provider)).font(.system(size: 13, weight: .semibold))
                         Spacer()
-                        if provider.rows.count == 1, let detail = provider.rows.first?.detail, !detail.isEmpty {
+                        if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
+                            let detail = row.detail, !detail.isEmpty
+                        {
                             Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(detail)
                         }
                         if let error = provider.error, !error.isEmpty {
@@ -50,8 +53,18 @@ struct CompactProviderCard: View {
                                         .help(row.error ?? provider.error ?? issue.label)
                                 } else if let note = state.note(now: context.date) {
                                     Text(note).help(
-                                        [row.error ?? provider.error, state.detail].compactMap { $0 }
+                                        [row.error ?? provider.error, state.detail, row.amount?.usedLabel(locale: locale)]
+                                            .compactMap { $0 }
                                             .joined(separator: " · "))
+                                } else if let amount = row.amount,
+                                    row.windows?.contains(where: { $0.needsRefresh(at: context.date) }) != true
+                                {
+                                    Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
+                                        .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
+                                        .allowsTightening(true).minimumScaleFactor(0.8)
+                                        .help(
+                                            [amount.usedLabel(locale: locale), ProviderStyle.planLabel(row.plan)]
+                                                .compactMap { $0 }.joined(separator: " · "))
                                 } else if let plan = ProviderStyle.planLabel(row.plan) {
                                     Text(plan)
                                 }

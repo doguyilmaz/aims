@@ -177,6 +177,15 @@ func TestIncompleteNativeQuotaDoesNotReportZeroUsage(t *testing.T) {
 			t.Fatalf("missing usage and explicit zero were conflated: %+v", windows)
 		}
 	}
+	if kiro.Rows[0].Amount != nil || opencode.Rows[0].Amount != nil || opencode.Rows[1].Amount != nil {
+		t.Fatal("amount was reported without absolute usage")
+	}
+	if a := kiro.Rows[1].Amount; a == nil || *a != (Amount{Limit: 50, Unit: "credits"}) {
+		t.Errorf("Kiro zero usage = %+v", a)
+	}
+	if a := opencode.Rows[2].Amount; a == nil || *a != (Amount{Limit: 50, Unit: "USD"}) {
+		t.Errorf("OpenCode zero spend = %+v", a)
+	}
 }
 
 func TestOpenCodeKeepsGoMetricsWhenBudgetsAreAbsent(t *testing.T) {
@@ -205,6 +214,15 @@ func TestOpenCodeKeepsZeroBudgetsGoAndPerModelLimits(t *testing.T) {
 	}
 	if r.Rows[2].Windows[0].Percent != 50 || !r.Rows[3].Windows[0].PercentUnknown {
 		t.Fatal("per-model spend was guessed from an aggregate")
+	}
+	if r.Rows[0].Amount != nil || r.Rows[3].Amount != nil {
+		t.Fatal("Go quota or missing model spend was reported as a budget amount")
+	}
+	if a := r.Rows[1].Amount; a == nil || *a != (Amount{Unit: "USD"}) {
+		t.Errorf("zero budget = %+v", a)
+	}
+	if a := r.Rows[2].Amount; a == nil || *a != (Amount{Used: 5, Limit: 10, Unit: "USD"}) {
+		t.Errorf("per-model budget = %+v", a)
 	}
 }
 
