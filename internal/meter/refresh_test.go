@@ -97,9 +97,9 @@ func TestMeterSignInRequiresConsecutiveFailures(t *testing.T) {
 			}
 			now = now.Add(time.Second)
 			refresh(KindSignIn, 3)
-			now = now.Add(waitOnTheUser - time.Second)
+			now = now.Add(tc.interval - time.Second)
 			if _, err := Refresh(t.Context()); err != nil || calls != 3 {
-				t.Fatalf("asked before the hourly interval: %d, %v", calls, err)
+				t.Fatalf("asked a signed-out tool before the normal interval: %d, %v", calls, err)
 			}
 			now = now.Add(time.Second)
 			m.result = Reading{Error: "offline"}
@@ -125,8 +125,8 @@ func TestMeterVerificationIsConfirmedImmediately(t *testing.T) {
 	if kind != KindSignIn || text != AgyVerify {
 		t.Errorf("verification error = %q (%s)", text, kind)
 	}
-	if r := got[0].Reading; due("agy", r, r.AttemptedAt.Add(agyInterval)) || !due("agy", r, r.AttemptedAt.Add(waitOnTheUser)) {
-		t.Errorf("verification did not wait an hour: %+v", r)
+	if r := got[0].Reading; due("agy", r, r.AttemptedAt.Add(agyInterval-time.Second)) || !due("agy", r, r.AttemptedAt.Add(agyInterval)) {
+		t.Errorf("verification was not rechecked at the normal interval: %+v", r)
 	}
 }
 
@@ -139,8 +139,8 @@ func TestLegacyMeterSignInRemainsConfirmed(t *testing.T) {
 	if text, kind := (Status{Reading: r}).UserError(); kind != KindSignIn || text != AgySignedOut {
 		t.Errorf("legacy sign-in error = %q (%s)", text, kind)
 	}
-	if due("agy", r, r.AttemptedAt.Add(agyInterval)) || !due("agy", r, r.AttemptedAt.Add(waitOnTheUser)) {
-		t.Errorf("legacy sign-in error did not wait an hour: %+v", r)
+	if due("agy", r, r.AttemptedAt.Add(agyInterval-time.Second)) || !due("agy", r, r.AttemptedAt.Add(agyInterval)) {
+		t.Errorf("legacy sign-in error was not rechecked at the normal interval: %+v", r)
 	}
 }
 
@@ -301,7 +301,7 @@ func TestRefreshOfEveryToolSparesRecentlyAskedOnes(t *testing.T) {
 	if err := fsx.WriteJSON(path(), map[string]Reading{
 		"recent": {AttemptedAt: now.Add(-2 * time.Minute)},
 		"stale":  {AttemptedAt: now.Add(-20 * time.Minute)},
-		"verify": {Error: AgyVerify, AttemptedAt: now.Add(-30 * time.Minute)},
+		"verify": {Error: AgyVerify, AttemptedAt: now.Add(-2 * time.Minute)},
 	}, 0o600); err != nil {
 		t.Fatal(err)
 	}
