@@ -20,6 +20,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/links"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tool/claude"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
@@ -904,18 +905,48 @@ func Live(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) 
 // ReadUsage updates observation caches without changing manual routing/login
 // marks. A passive usage display must not clear a profile's existing busy mark.
 func ReadUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (tool.Probe, error) {
-	if ps := config.LoadStateFor(cfg).Get(a.ID(), name); config.Now().Before(ps.UsageRestUntil) {
-		return tool.Probe{Status: tool.ProbeError, Detail: ps.UsageError, UsageError: ps.UsageError}, nil
+	id := a.ID()
+	if id == "claude" {
+		if cfg.Tools[id] == nil || cfg.Tools[id].Profiles[name] == nil || cfg.Tools[id].Profiles[name].Purge != nil {
+			return tool.Probe{}, config.ErrProfileChanged
+		}
+		unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), "claude-usage-"+name), 0)
+		if err != nil {
+			return tool.Probe{}, err
+		}
+		if !ok {
+			return cachedUsage(config.LoadStateFor(cfg).Get(id, name)), nil
+		}
+		defer unlock()
 	}
-	binding, revision := config.CaptureUsageAccount(a.ID(), name)
+	ps := config.LoadStateFor(cfg).Get(id, name)
+	now := config.Now()
+	if now.Before(ps.UsageRestUntil) || id == "claude" && now.Before(ps.UsageReadAt.Add(claude.UsageInterval)) {
+		return cachedUsage(ps), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return tool.Probe{}, err
+	}
+	binding, revision := config.CaptureUsageAccount(id, name)
 	p := readProbe(ctx, cfg, a, name, true)
 	if ctx.Err() != nil {
 		return p, ctx.Err()
 	}
 	var hist []usagehist.Reading
-	if err := config.CommitUsageObservation(cfg, a.ID(), name, binding, revision, func(ps *config.ProfileState) {
+	if err := config.CommitUsageObservation(cfg, id, name, binding, revision, func(ps *config.ProfileState) {
 		before := ps.Usage
 		applyObservation(ps, p)
+		if id == "claude" {
+			if p.UsageRateLimited {
+				ps.UsageRateLimits = min(3, max(0, ps.UsageRateLimits)) + 1
+				if p.UsageRest == 0 {
+					rest := min(30*time.Minute, claude.UsageInterval<<(ps.UsageRateLimits-1))
+					ps.UsageRestUntil = ps.UsageAttemptedAt.Add(rest)
+				}
+			} else {
+				ps.UsageRateLimits = 0
+			}
+		}
 		if p.Email != "" || p.Plan != "" {
 			observeAccount(ps, p.Email, p.Plan)
 		}
@@ -927,6 +958,17 @@ func ReadUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 	}
 	_ = usagehist.Record(hist...) // optional trend data, written after the observation commit
 	return p, nil
+}
+
+func cachedUsage(ps *config.ProfileState) tool.Probe {
+	p := tool.Probe{Status: tool.ProbeOK, UsageRateLimited: ps.UsageRateLimited}
+	if ps.UsageError != "" {
+		p.Status, p.Detail, p.UsageError = tool.ProbeError, ps.UsageError, ps.UsageError
+	}
+	if ps.Usage != nil {
+		p.Windows, p.Groups, p.Resets, p.UsageReported = ps.Usage.Windows, ps.Usage.Groups, ps.Usage.Resets, true
+	}
+	return p
 }
 
 // AskFree asks the provider about the named accounts at once and records

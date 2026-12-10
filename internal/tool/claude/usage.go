@@ -22,6 +22,9 @@ var _ tool.UsageReader = (*Adapter)(nil)
 // extra-usage billing block aims does not show.
 const usageEndpoint = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1"
 
+const UsageInterval = 5 * time.Minute
+const UsageWaitMessage = "Claude asked aims to wait before checking usage again."
+
 // The reset inventory is only reported to Claude Code's own surface, so the
 // request names the installed Claude Code version as Claude Code does.
 var (
@@ -70,13 +73,17 @@ func (*Adapter) Usage(ctx context.Context, h tool.Home) tool.Probe {
 	return fetchUsage(ctx, usageClient(), credential.AccessToken, claudeUserAgent(ctx, h.Bin))
 }
 
-// usageRest is how long to leave the usage endpoint alone after a 429: what
-// Retry-After asks, between one and thirty minutes, else five.
-func usageRest(retryAfter string) time.Duration {
-	if seconds, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && seconds > 0 {
-		return min(max(time.Duration(seconds)*time.Second, time.Minute), 30*time.Minute)
+func usageRest(retryAfter string, now time.Time) time.Duration {
+	retryAfter = strings.TrimSpace(retryAfter)
+	if seconds, err := strconv.ParseUint(retryAfter, 10, 64); err == nil {
+		maxSeconds := uint64(math.MaxInt64 / int64(time.Second))
+		delay := time.Duration(min(seconds, maxSeconds)) * time.Second
+		return max(UsageInterval, delay)
 	}
-	return 5 * time.Minute
+	if date, err := http.ParseTime(retryAfter); err == nil {
+		return max(UsageInterval, date.Sub(now))
+	}
+	return 0
 }
 
 func usageClient() *http.Client {
@@ -113,8 +120,9 @@ func fetchUsage(ctx context.Context, client *http.Client, token, userAgent strin
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return usageFailure("Claude usage access was rejected; open this account's /usage in Claude Code, then retry Refresh. Aims did not change the login.")
 	case http.StatusTooManyRequests:
-		p := usageFailure("Claude usage is temporarily rate limited; the previous measurement is retained. Retry Refresh later.")
-		p.UsageRest = usageRest(response.Header.Get("Retry-After"))
+		p := usageFailure(UsageWaitMessage)
+		p.UsageRateLimited = true
+		p.UsageRest = usageRest(response.Header.Get("Retry-After"), time.Now())
 		return p
 	default:
 		return usageFailure("Claude usage is temporarily unavailable; the previous measurement is retained.")

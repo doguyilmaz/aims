@@ -2,13 +2,15 @@ package profiles
 
 import (
 	"context"
-	"github.com/doguyilmaz/aims/internal/fsx"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tools"
 )
 
 type passiveUsageReader struct {
@@ -207,5 +209,103 @@ func TestRateLimitedUsageRestsBeforeAskingAgain(t *testing.T) {
 	ReadUsage(t.Context(), cfg, a, "a")
 	if ps := config.LoadStateFor(cfg).Get(a.ID(), "a"); a.usageCalls != 2 || ps.UsageError != "" || !ps.UsageRestUntil.IsZero() {
 		t.Fatalf("did not ask after the rest: calls=%d state=%+v", a.usageCalls, ps)
+	}
+}
+
+func claudeUsageFixture(t *testing.T) (*config.Config, *passiveUsageReader, *time.Time) {
+	t.Helper()
+	testutil.Sandbox(t)
+	at := now
+	old := config.Now
+	config.Now = func() time.Time { return at }
+	t.Cleanup(func() { config.Now = old })
+	cfg, err := config.Update(func(c *config.Config) error {
+		for _, name := range []string{"a", "b"} {
+			c.Tools["claude"].Profiles[name] = &config.Profile{}
+			c.Tools["claude"].Order = append(c.Tools["claude"].Order, name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &passiveUsageReader{Adapter: tools.Get("claude"), result: tool.Probe{
+		Status: tool.ProbeOK, Email: "fixture@example.test", Windows: []tool.Window{{Label: "7d", Percent: 12}},
+	}}
+	return cfg, a, &at
+}
+
+func TestClaudeUsageMinimumIntervalIsPerAccount(t *testing.T) {
+	cfg, a, at := claudeUsageFixture(t)
+	read := func(name string) tool.Probe {
+		t.Helper()
+		p, err := ReadUsage(t.Context(), cfg, a, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	read("a")
+	a.result.Windows = []tool.Window{{Label: "7d", Percent: 90}}
+	*at = now.Add(time.Minute)
+	if p := read("a"); a.usageCalls != 1 || p.Status != tool.ProbeOK || len(p.Windows) != 1 || p.Windows[0].Percent != 12 {
+		t.Fatalf("cached request at one minute: calls=%d, probe=%+v", a.usageCalls, p)
+	}
+	read("b")
+	if a.usageCalls != 2 {
+		t.Fatalf("another account was throttled: calls=%d", a.usageCalls)
+	}
+	*at = now.Add(5 * time.Minute)
+	if err := RecordUsage(a.ID(), "a", a.result.Windows, "statusline", cfg); err != nil {
+		t.Fatal(err)
+	}
+	read("a")
+	if a.usageCalls != 3 {
+		t.Fatalf("native reading changed the provider interval: calls=%d", a.usageCalls)
+	}
+	read("b")
+	if a.usageCalls != 3 {
+		t.Fatalf("another account refreshed early: calls=%d", a.usageCalls)
+	}
+}
+
+func TestClaudeUsage429BackoffAndRecovery(t *testing.T) {
+	cfg, a, at := claudeUsageFixture(t)
+	success := a.result
+	limited := tool.Probe{Status: tool.ProbeError, UsageError: "rate limited", UsageRateLimited: true}
+	read := func() *config.ProfileState {
+		t.Helper()
+		if _, err := ReadUsage(t.Context(), cfg, a, "a"); err != nil {
+			t.Fatal(err)
+		}
+		return config.LoadStateFor(cfg).Get(a.ID(), "a")
+	}
+	read()
+	*at = at.Add(5 * time.Minute)
+	for i, tc := range []struct{ retryAfter, rest time.Duration }{
+		{0, 5 * time.Minute}, {0, 10 * time.Minute}, {0, 20 * time.Minute}, {7 * time.Minute, 7 * time.Minute},
+		{0, 30 * time.Minute}, {0, 30 * time.Minute}, {45 * time.Minute, 45 * time.Minute},
+	} {
+		a.result = limited
+		a.result.UsageRest = tc.retryAfter
+		ps := read()
+		if a.usageCalls != i+2 || !ps.UsageRateLimited || !ps.UsageRestUntil.Equal(at.Add(tc.rest)) || !ps.Usage.At.Equal(now) {
+			t.Fatalf("attempt %d: calls=%d, state=%+v, want rest=%v", i+1, a.usageCalls, ps, tc.rest)
+		}
+		*at = ps.UsageRestUntil.Add(-time.Second)
+		read()
+		if a.usageCalls != i+2 {
+			t.Fatalf("attempt %d retried during rest: calls=%d", i+1, a.usageCalls)
+		}
+		*at = ps.UsageRestUntil
+	}
+	a.result = success
+	if ps := read(); ps.UsageRateLimits != 0 || ps.UsageRateLimited || !ps.UsageRestUntil.IsZero() || !ps.Usage.At.Equal(*at) {
+		t.Fatalf("success did not clear rate limit: %+v", ps)
+	}
+	*at = at.Add(5 * time.Minute)
+	a.result = limited
+	if ps := read(); !ps.UsageRestUntil.Equal(at.Add(5*time.Minute)) || ps.UsageRateLimits != 1 {
+		t.Fatalf("backoff did not restart at five minutes: %+v", ps)
 	}
 }

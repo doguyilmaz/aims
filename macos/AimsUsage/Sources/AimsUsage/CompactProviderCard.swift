@@ -37,75 +37,95 @@ struct CompactProviderCard: View {
                 ForEach(provider.rows) { row in
                     let state = ReadingState(
                         row: row, provider: provider, refreshFailed: refreshFailed, now: context.date)
-                    HStack(spacing: isMini ? 8 : 12) {
-                        VStack(alignment: .leading, spacing: isMini ? 2 : 4) {
-                            HStack(spacing: 4) {
-                                Text(ProviderStyle.accountName(row)).font(
-                                    .system(size: isMini ? 11 : 12, weight: .medium)
-                                )
-                                .lineLimit(1).truncationMode(.middle).help(row.name)
-                                UsageReadingDetails(provider: provider, row: row)
-                            }
-                            HStack(spacing: 4) {
-                                if let issue = [row.issue, provider.issue].compactMap({ $0 }).max(), issue >= .update {
-                                    Text(issue.label).fontWeight(.medium)
-                                        .foregroundStyle(issue == .signIn ? Color.red : .blue)
-                                        .help(row.error ?? provider.error ?? issue.label)
-                                } else if let note = state.note(now: context.date) {
-                                    Text(note).help(
-                                        [row.error ?? provider.error, state.detail, row.amount?.usedLabel(locale: locale)]
+                    let wait = row.rateLimitHelp(at: context.date)
+                    let softNote: String? = if case .rateLimited = state { state.note(now: context.date) } else { nil }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: isMini ? 8 : 12) {
+                            VStack(alignment: .leading, spacing: isMini ? 2 : 4) {
+                                HStack(spacing: 4) {
+                                    Text(ProviderStyle.accountName(row)).font(
+                                        .system(size: isMini ? 11 : 12, weight: .medium)
+                                    )
+                                    .lineLimit(1).truncationMode(.middle).help(row.name)
+                                    UsageReadingDetails(provider: provider, row: row, now: context.date)
+                                }
+                                HStack(spacing: 4) {
+                                    if let issue = [row.issue, provider.issue].compactMap({ $0 }).max(),
+                                        issue >= .update
+                                    {
+                                        Text(issue.label).fontWeight(.medium)
+                                            .foregroundStyle(issue == .signIn ? Color.red : .blue)
+                                            .help(row.actionableError ?? provider.error ?? issue.label)
+                                    } else if let note = state.note(now: context.date), softNote == nil {
+                                        Text(note).help(
+                                            [
+                                                row.actionableError ?? provider.error, state.detail,
+                                                row.amount?.usedLabel(locale: locale),
+                                            ]
                                             .compactMap { $0 }
                                             .joined(separator: " · "))
-                                } else if let amount = row.amount,
-                                    row.windows?.contains(where: { $0.needsRefresh(at: context.date) }) != true
-                                {
-                                    Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
-                                        .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
-                                        .allowsTightening(true).minimumScaleFactor(0.8)
-                                        .help(
-                                            [amount.usedLabel(locale: locale), ProviderStyle.planLabel(row.plan)]
-                                                .compactMap { $0 }.joined(separator: " · "))
-                                } else if let plan = ProviderStyle.planLabel(row.plan) {
-                                    Text(plan)
-                                }
-                                if row.bankedResets != nil {
-                                    UsageReadingDetails(provider: provider, row: row, labelStyle: .compactBanked)
-                                }
-                                if let alert = DockResetAlert(
-                                    deadlines: deadlines, providerID: provider.id, account: .account(row.id),
-                                    now: context.date, thresholds: resetThresholds)
-                                {
-                                    ResetAlertDetails(provider: provider, row: row, alert: alert, now: context.date)
-                                }
-                            }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1).frame(
-                                height: 14)
-                        }.frame(width: isMini ? 96 : 124, alignment: .leading)
-                        if let windows = row.windows, !windows.isEmpty {
-                            LazyVGrid(
-                                columns: Array(
-                                    repeating: GridItem(.flexible(), spacing: isMini ? 8 : 12),
-                                    count: min(2, windows.count)),
-                                spacing: isMini ? 6 : 10
-                            ) {
-                                ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                                    VStack(spacing: 2) {
-                                        UsageMetricView(
-                                            reading: WindowReading(window: window, state: state, now: context.date),
-                                            tint: ProviderStyle.tint(provider.id), now: context.date)
-                                        UsageSparkline(
-                                            trend: history.trend(
-                                                provider: provider.id, row: row.id, window: window, now: context.date),
-                                            tint: ProviderStyle.tint(provider.id), label: WindowText.label(window))
+                                    } else if let amount = row.amount,
+                                        row.windows?.contains(where: { $0.needsRefresh(at: context.date) }) != true
+                                    {
+                                        Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
+                                            .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
+                                            .allowsTightening(true).minimumScaleFactor(0.8)
+                                            .help(
+                                                [amount.usedLabel(locale: locale), ProviderStyle.planLabel(row.plan)]
+                                                    .compactMap { $0 }.joined(separator: " · "))
+                                    } else if provider.id == "claude", state.isCurrent, let observedAt = row.observedAt
+                                    {
+                                        let updated =
+                                            "Updated \(ReadingState.timeAgo(since: observedAt, now: context.date))"
+                                        Text(updated).help(wait ?? ProviderStyle.planLabel(row.plan) ?? updated)
+                                    } else if let plan = ProviderStyle.planLabel(row.plan) {
+                                        Text(plan)
                                     }
-                                }
-                            }.frame(maxWidth: .infinity)
-                        } else {
-                            Text("Limits not reported").font(.system(size: isMini ? 11 : 12)).foregroundStyle(
-                                .secondary
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    if row.bankedResets != nil {
+                                        UsageReadingDetails(
+                                            provider: provider, row: row, now: context.date, labelStyle: .compactBanked)
+                                    }
+                                    if let alert = DockResetAlert(
+                                        deadlines: deadlines, providerID: provider.id, account: .account(row.id),
+                                        now: context.date, thresholds: resetThresholds)
+                                    {
+                                        ResetAlertDetails(provider: provider, row: row, alert: alert, now: context.date)
+                                    }
+                                }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1).frame(
+                                    height: 14)
+                            }.frame(width: isMini ? 96 : 124, alignment: .leading)
+                            if let windows = row.windows, !windows.isEmpty {
+                                LazyVGrid(
+                                    columns: Array(
+                                        repeating: GridItem(.flexible(), spacing: isMini ? 8 : 12),
+                                        count: min(2, windows.count)),
+                                    spacing: isMini ? 6 : 10
+                                ) {
+                                    ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
+                                        VStack(spacing: 2) {
+                                            UsageMetricView(
+                                                reading: WindowReading(window: window, state: state, now: context.date),
+                                                tint: ProviderStyle.tint(provider.id), now: context.date)
+                                            UsageSparkline(
+                                                trend: history.trend(
+                                                    provider: provider.id, row: row.id, window: window,
+                                                    now: context.date),
+                                                tint: ProviderStyle.tint(provider.id), label: WindowText.label(window))
+                                        }
+                                    }
+                                }.frame(maxWidth: .infinity)
+                            } else {
+                                Text("Limits not reported").font(.system(size: isMini ? 11 : 12)).foregroundStyle(
+                                    .secondary
+                                )
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.frame(minHeight: isMini ? 36 : 44)
+                        if let softNote {
+                            Text(softNote).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true).help(wait ?? softNote)
                         }
-                    }.frame(minHeight: isMini ? 36 : 44)
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }

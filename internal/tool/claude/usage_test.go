@@ -165,13 +165,17 @@ func TestRateLimitedUsageAsksForARest(t *testing.T) {
 	for _, tc := range []struct {
 		retryAfter string
 		want       time.Duration
-	}{{"", 5 * time.Minute}, {"120", 2 * time.Minute}, {"5", time.Minute}, {"7200", 30 * time.Minute}, {"Wed, 21 Oct 2026 07:28:00 GMT", 5 * time.Minute}} {
+	}{{"", 0}, {"invalid", 0}, {"120", UsageInterval}, {"0", UsageInterval}, {"7200", 2 * time.Hour}} {
 		client := usageClient()
 		client.Transport = usageTransport(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {tc.retryAfter}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		})
-		if p := fetchUsage(t.Context(), client, "fixture-secret", ""); p.UsageRest != tc.want {
-			t.Errorf("Retry-After %q: rest %v, want %v", tc.retryAfter, p.UsageRest, tc.want)
+		if p := fetchUsage(t.Context(), client, "fixture-secret", ""); !p.UsageRateLimited || p.UsageRest != tc.want || p.UsageError != UsageWaitMessage {
+			t.Errorf("Retry-After %q: got %+v, want a rate limit with rest %v", tc.retryAfter, p, tc.want)
 		}
+	}
+	now := time.Date(2026, 10, 21, 7, 0, 0, 0, time.UTC)
+	if got := usageRest("Wed, 21 Oct 2026 07:28:00 GMT", now); got != 28*time.Minute {
+		t.Fatalf("HTTP date: rest %v, want 28m", got)
 	}
 }
