@@ -5,9 +5,12 @@ struct UsageReadingDetails: View {
     enum LabelStyle { case info, banked, compactBanked }
     let provider: UsageProvider
     let row: UsageRow
+    let now: Date
     var labelStyle: LabelStyle = .info
     @Environment(\.usageSlimScrollbars) private var slimScrollbars
     @State private var presented = false
+
+    private var error: String? { row.actionableError ?? provider.error }
 
     var body: some View {
         Button {
@@ -20,13 +23,13 @@ struct UsageReadingDetails: View {
                 }
                 .font(.system(size: 11)).foregroundStyle(ProviderStyle.tint(provider.id)).fixedSize()
             } else {
-                UsageControlSymbol(icon: row.error != nil || provider.error != nil ? .warning : .info, pointSize: 11)
-                    .foregroundStyle(row.error != nil || provider.error != nil ? .orange : .secondary)
+                UsageControlSymbol(icon: error != nil ? .warning : .info, pointSize: 11)
+                    .foregroundStyle(error != nil ? .orange : .secondary)
                     .frame(width: 18, height: 18).contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)
-        .help("Reading details and banked resets for \(row.name)")
+        .help(error ?? row.rateLimitHelp(at: now) ?? "Reading details and banked resets for \(row.name)")
         .accessibilityLabel(
             "\(labelStyle == .info ? "Details" : "Banked resets") for \(ProviderStyle.title(provider)) \(row.name)"
         )
@@ -42,8 +45,10 @@ struct UsageReadingDetails: View {
                             ?? "Observation time not reported"
                     )
                     .foregroundStyle(.secondary)
-                    if let error = row.error ?? provider.error {
+                    if let error {
                         Text(error).foregroundStyle(.orange).textSelection(.enabled)
+                    } else if let wait = row.rateLimitHelp(at: now) {
+                        Text(wait).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     if provider.id == "codex" || row.bankedResets != nil {
                         Divider()

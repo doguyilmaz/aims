@@ -34,6 +34,7 @@ type usageObservation struct {
 	Error           string    `json:"error,omitempty"`
 	AttemptedAt     time.Time `json:"attemptedAt"`
 	RestUntil       time.Time `json:"restUntil,omitzero"`
+	RateLimits      int       `json:"rateLimits,omitempty"`
 }
 
 // CaptureUsageAccount captures both negative identity fences from one raw state
@@ -155,7 +156,12 @@ func CommitUsageObservation(before *Config, id tool.ID, name string, account *Ac
 			if cache.Profiles[id] == nil {
 				cache.Profiles[id] = map[string]*usageObservation{}
 			}
-			cache.Profiles[id][name] = &usageObservation{Generation: now.Generation, CreatedAt: now.CreatedAt, Account: state.Account, BindingSet: true, Binding: binding, BindingRevision: bindingRevision, Usage: state.Usage, Error: state.UsageError, AttemptedAt: state.UsageAttemptedAt, RestUntil: state.UsageRestUntil}
+			cache.Profiles[id][name] = &usageObservation{
+				Generation: now.Generation, CreatedAt: now.CreatedAt, Account: state.Account,
+				BindingSet: true, Binding: binding, BindingRevision: bindingRevision,
+				Usage: state.Usage, Error: state.UsageError, AttemptedAt: state.UsageAttemptedAt,
+				RestUntil: state.UsageRestUntil, RateLimits: state.UsageRateLimits,
+			}
 			for toolID, entries := range cache.Profiles {
 				for label, entry := range entries {
 					var p *Profile
@@ -196,6 +202,14 @@ func overlayUsageObservations(cfg *Config, state, raw State) error {
 			ps := state.Get(id, name)
 			ps.Generation = p.Generation
 			state[id][name] = ps
+			if id == "claude" {
+				ps.UsageReadAt = entry.AttemptedAt
+				ps.UsageRestUntil = entry.RestUntil
+				ps.UsageRateLimits = entry.RateLimits
+				if !entry.RestUntil.IsZero() {
+					ps.UsageRateLimits = max(1, ps.UsageRateLimits)
+				}
+			}
 			mainAt := ps.UsageAttemptedAt
 			if ps.Usage != nil && ps.Usage.At.After(mainAt) {
 				mainAt = ps.Usage.At
@@ -234,6 +248,7 @@ func overlayUsageObservations(cfg *Config, state, raw State) error {
 			// settle it. Never rewind an error to an older successful attempt.
 			if entry.AttemptedAt.After(mainAt) || ps.UsageError == "" && (!entry.AttemptedAt.Before(mainAt) || entry.Error != "" && !mainIsQuotaSuccess) {
 				ps.UsageError, ps.UsageAttemptedAt, ps.UsageRestUntil = entry.Error, entry.AttemptedAt, entry.RestUntil
+				ps.UsageRateLimited = id == "claude" && !entry.RestUntil.IsZero() && entry.Error != ""
 			}
 		}
 	}

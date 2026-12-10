@@ -8,12 +8,14 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tool/claude"
 	"github.com/doguyilmaz/aims/internal/usage"
 )
 
@@ -122,5 +124,66 @@ func TestClaudeRefreshUsesThePassiveReaderAndKeepsTheLastMeasurement(t *testing.
 	row := snapshot.Providers[0].Rows[0]
 	if row.Error != "Claude usage access is unavailable; open this account in Claude Code and retry Refresh." || len(row.Windows) != 1 || row.Windows[0].Percent != 97 || row.AttemptedAt.IsZero() {
 		t.Fatalf("Claude refresh skipped the passive reader or lost the old measurement: %+v", row)
+	}
+}
+
+func TestClaudeForceRefreshKeepsCachedReadingDuringIntervalAndRest(t *testing.T) {
+	testutil.Sandbox(t)
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AIMS_CLAUDE_BIN", bin)
+	cfg, err := config.Update(func(c *config.Config) error {
+		for _, name := range []string{"recent", "resting"} {
+			c.Tools["claude"].Profiles[name] = &config.Profile{}
+			c.Tools["claude"].Order = append(c.Tools["claude"].Order, name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := config.Now().UTC()
+	recent, resting := now.Add(-time.Minute), now.Add(-10*time.Minute)
+	for _, name := range cfg.Tools["claude"].Order {
+		if err := config.UpdateUsageObservationFor(cfg, "claude", name, func(ps *config.ProfileState) {
+			at := recent
+			if name == "resting" {
+				at = resting
+				ps.UsageError = "Claude usage is temporarily rate limited; the previous measurement is retained. Retry Refresh later."
+				ps.UsageRestUntil = now.Add(20 * time.Minute)
+			}
+			ps.UsageAttemptedAt = at
+			ps.Usage = &config.Usage{At: at, Windows: []tool.Window{{Label: "7d", Percent: 42}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := newRoot("v1.0.0")
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs([]string{"usage", "--refresh", "--force", "--json"})
+	if err := root.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot usage.Snapshot
+	if err := json.Unmarshal(out.Bytes(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(snapshot.Providers, func(p usage.Provider) bool { return p.ID == "claude" })
+	if i < 0 {
+		t.Fatal("usage snapshot did not report Claude")
+	}
+	rows := snapshot.Providers[i].Rows
+	if len(rows) != 2 || !rows[0].AttemptedAt.Equal(recent) || rows[0].Error != "" ||
+		!rows[1].AttemptedAt.Equal(resting) || rows[1].ErrorKind != "rateLimited" ||
+		rows[1].Error != claude.UsageWaitMessage || !rows[1].RestUntil.Equal(now.Add(20*time.Minute)) {
+		t.Fatalf("force changed a cached observation: %+v", rows)
+	}
+	for _, row := range rows {
+		if len(row.Windows) != 1 || row.Windows[0].Percent != 42 || !row.ObservedAt.Equal(row.AttemptedAt) {
+			t.Fatalf("force changed the retained reading: %+v", row)
+		}
 	}
 }

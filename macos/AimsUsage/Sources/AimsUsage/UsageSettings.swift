@@ -123,7 +123,7 @@ struct UsageSettings: View {
                 Text("Refresh")
             } footer: {
                 Text(
-                    "Adaptive checks more often near a limit and less often when idle. Longer intervals reduce provider requests. The local cache is still checked every minute."
+                    "Adaptive checks more often near a limit and less often when idle. Each Claude account is checked at most once every 5 minutes, including manual refreshes. The local cache is checked every minute."
                 )
             }
             Section("Updates") { AppUpdateSettings(updater: model.updater) }

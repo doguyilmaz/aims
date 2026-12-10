@@ -12,6 +12,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tool/claude"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
@@ -52,6 +53,7 @@ type Row struct {
 	Error       string             `json:"error,omitempty"`
 	ErrorKind   string             `json:"errorKind,omitempty"`
 	AttemptedAt time.Time          `json:"attemptedAt,omitzero"`
+	RestUntil   time.Time          `json:"restUntil,omitzero"`
 	// Profile names the account of a Grok or OpenCode profile row.
 	Profile string `json:"profile,omitempty"`
 }
@@ -82,6 +84,9 @@ func Load(filter string) (Snapshot, error) {
 		for _, n := range cfg.Tools[id].Order {
 			cached := state.Get(id, n)
 			r := Row{ID: n, Name: n, Windows: []tool.Window{}, Error: cached.UsageError, ErrorKind: profileErrorKind(cached.UsageError), AttemptedAt: cached.UsageAttemptedAt}
+			if cached.UsageRateLimited {
+				r.Error, r.ErrorKind, r.RestUntil = claude.UsageWaitMessage, "rateLimited", cached.UsageRestUntil
+			}
 			if cached.Account != nil {
 				r.Plan = cached.Account.Plan
 			}
@@ -92,7 +97,10 @@ func Load(filter string) (Snapshot, error) {
 				}
 				p.Rows = append(p.Rows, r)
 				for _, g := range u.Groups {
-					p.Rows = append(p.Rows, Row{ID: n + "/" + g.ID, Name: n + " · " + g.Name, Windows: g.Windows, ObservedAt: u.At, Source: u.Source, Error: cached.UsageError, ErrorKind: r.ErrorKind, AttemptedAt: cached.UsageAttemptedAt})
+					p.Rows = append(p.Rows, Row{
+						ID: n + "/" + g.ID, Name: n + " · " + g.Name, Windows: g.Windows, ObservedAt: u.At, Source: u.Source,
+						Error: r.Error, ErrorKind: r.ErrorKind, AttemptedAt: r.AttemptedAt, RestUntil: r.RestUntil,
+					})
 				}
 			} else {
 				p.Rows = append(p.Rows, r)

@@ -7,14 +7,15 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func provider(
     observed minutesAgo: Double, pct: Double = 99, limited: Bool = false, resetsIn: TimeInterval = 3_600,
-    rowError: String? = nil, providerError: String? = nil
+    rowError: String? = nil, errorKind: String? = nil, providerError: String? = nil, restUntil: Date? = nil
 ) throws -> UsageProvider {
     func text(_ value: String?) -> String { value.map { "\"\($0)\"" } ?? "null" }
     return try UsageSnapshot.decode(
         Data(
             """
             {"schemaVersion":1,"generatedAt":"\(now.ISO8601Format())","providers":[{"id":"codex","name":"Codex","installed":true,"error":\(text(providerError)),"rows":[
-              {"id":"work","name":"work","error":\(text(rowError)),"observedAt":"\(now.addingTimeInterval(-minutesAgo * 60).ISO8601Format())",
+              {"id":"work","name":"work","error":\(text(rowError)),"errorKind":\(text(errorKind)),
+               "restUntil":\(text(restUntil?.ISO8601Format())),"observedAt":"\(now.addingTimeInterval(-minutesAgo * 60).ISO8601Format())",
                "windows":[{"label":"5h","pct":\(pct),"limited":\(limited),"resetsAt":"\(now.addingTimeInterval(resetsIn).ISO8601Format())"}]}]}]}
             """.utf8)
     ).providers[0]
@@ -66,4 +67,49 @@ private func reading(_ provider: UsageProvider, refreshFailed: Bool = false) thr
     #expect(reset.isReset)
     #expect(reset.percent == nil)
     #expect(!reset.warns && !reset.blocked && reset.level == .normal)
+}
+
+@Test func aFreshRateLimitedReadingKeepsItsNormalPresentation() throws {
+    let provider = try provider(
+        observed: 29, pct: 12, rowError: "Claude asked aims to wait before checking usage again.",
+        errorKind: "rateLimited", restUntil: now.addingTimeInterval(180))
+    let row = try #require(provider.rows.first)
+    let fresh = try reading(provider)
+    #expect(fresh.state == .current)
+    #expect(fresh.percent == 12 && !fresh.dimmed)
+    #expect(fresh.state.note(now: now) == nil)
+    #expect(row.issue == nil && row.actionableError == nil)
+    #expect(row.rateLimitHelp(at: now) == "Claude asked aims to wait. Next check in 3 min or later.")
+    #expect(ReadingState.timeAgo(since: try #require(row.observedAt), now: now) == "29 min ago")
+}
+
+@Test func aStaleRateLimitedReadingShowsOnlyAQuietNote() throws {
+    for minutes in [30.0, 35.0] {
+        let provider = try provider(
+            observed: minutes, limited: true, rowError: "Claude asked aims to wait.", errorKind: "rateLimited")
+        let row = try #require(provider.rows.first)
+        let stale = try reading(provider)
+        #expect(stale.state == .rateLimited(lastGood: row.observedAt))
+        #expect(stale.percent == 99 && stale.dimmed && !stale.warns && !stale.blocked)
+        #expect(stale.state.note(now: now) == "Couldn't refresh — showing reading from \(Int(minutes)) min ago")
+        #expect(row.issue == nil && row.actionableError == nil)
+    }
+}
+
+@Test func rateLimitingDoesNotHideARealRefreshFailure() throws {
+    let provider = try provider(
+        observed: 10, rowError: "Claude asked aims to wait.", errorKind: "rateLimited",
+        providerError: "Cache unreadable")
+    let failed = try reading(provider)
+    #expect(failed.state == .failed(lastGood: now.addingTimeInterval(-600)))
+    #expect(failed.state.note(now: now) == "Couldn't read · 10m")
+}
+
+@Test func anOlderCLIRateLimitAlsoKeepsAFreshReading() throws {
+    let provider = try provider(
+        observed: 10,
+        rowError: "Claude usage is temporarily rate limited; the previous measurement is retained. Retry Refresh later.",
+        errorKind: "failed")
+    #expect(try reading(provider).state == .current)
+    #expect(provider.rows.first?.issue == nil)
 }

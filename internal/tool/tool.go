@@ -447,8 +447,9 @@ type Probe struct {
 	Resets  *ResetBalance
 	// UsageReported distinguishes a complete, empty report from an unavailable
 	// report. UsageError does not change the provider's session eligibility.
-	UsageReported bool
-	UsageError    string
+	UsageReported    bool
+	UsageError       string
+	UsageRateLimited bool
 	// UsageRest is how long the provider asked not to be asked again.
 	UsageRest time.Duration
 }
