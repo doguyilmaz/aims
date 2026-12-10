@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/testutil"
 )
 
@@ -240,7 +242,7 @@ func TestDoctorReportsConfiguredProfilesForEveryProvider(t *testing.T) {
 			t.Errorf("%s: missing installed tool metadata: %+v", id, bin)
 		}
 		account := checks[id+"/account"]
-		if account.Status != "info" || account.NativeSignIn == nil || account.NativeSignIn.Executable != fake ||
+		if account.Status != "info" || account.SignedIn != nil || account.NativeSignIn == nil || account.NativeSignIn.Executable != fake ||
 			!reflect.DeepEqual(account.NativeSignIn.Arguments, args) {
 			t.Errorf("%s: missing native sign-in: %+v", id, account)
 		}
@@ -252,5 +254,64 @@ func TestDoctorReportsConfiguredProfilesForEveryProvider(t *testing.T) {
 		!strings.Contains(out, "info: no OpenCode profiles yet\n  → aims login opencode <name>") ||
 		!strings.Contains(out, "ok: Grok has 2 profiles") {
 		t.Fatalf("missing meter profile summary in text output:\n%s", out)
+	}
+}
+
+func TestDoctorReportsCachedNativeSignIn(t *testing.T) {
+	fake, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := config.Now()
+	for _, tc := range []struct {
+		name    string
+		reading meter.Reading
+		status  string
+		message string
+		want    *bool
+	}{
+		{"signed in", meter.Reading{At: now}, "ok", " is signed in", new(true)},
+		{"signed out", meter.Reading{Error: meter.KiroSignedOut, AttemptedAt: now}, "info", " is not signed in", new(false)},
+		{"unconfirmed", meter.Reading{Error: meter.KiroSignedOut, AttemptedAt: now, SignInUnconfirmed: true}, "info", " manages its own sign-in", nil},
+		{"other error", meter.Reading{Error: meter.KiroRenewPending, At: now, AttemptedAt: now}, "info", " manages its own sign-in", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := testutil.Sandbox(t)
+			t.Setenv("AIMS_KIRO_BIN", fake)
+			if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), map[string]meter.Reading{
+				"kiro": tc.reading,
+			}, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := doctorTree(t, home)
+			cmd := newRoot("1.2.3")
+			var out strings.Builder
+			cmd.SetOut(&out)
+			cmd.SetArgs([]string{"doctor", "--check", "--json"})
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("doctor: %v\n%s", err, out.String())
+			}
+			var report doctorReport
+			if err := json.Unmarshal([]byte(out.String()), &report); err != nil {
+				t.Fatalf("decode report: %v", err)
+			}
+			var account doctorCheck
+			for _, check := range report.Checks {
+				if check.ID == "kiro/account" {
+					account = check
+					break
+				}
+			}
+			if account.Status != tc.status || account.Message != "Kiro"+tc.message ||
+				!reflect.DeepEqual(account.SignedIn, tc.want) {
+				t.Errorf("unexpected account check: %+v\n%s", account, out.String())
+			}
+			if tc.want == nil && strings.Contains(out.String(), `"signedIn"`) {
+				t.Error("reported signedIn for an unknown state")
+			}
+			if after := doctorTree(t, home); !reflect.DeepEqual(before, after) {
+				t.Error("doctor check wrote to the filesystem")
+			}
+		})
 	}
 }

@@ -35,6 +35,7 @@ type doctorCheck struct {
 	Tool         *doctorTool         `json:"tool,omitempty"`
 	ProfileNames *[]string           `json:"profileNames,omitempty"`
 	NativeSignIn *doctorNativeSignIn `json:"nativeSignIn,omitempty"`
+	SignedIn     *bool               `json:"signedIn,omitempty"`
 }
 
 type doctorNativeSignIn struct {
@@ -230,6 +231,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	if err != nil {
 		add("meter-profiles", "fail", err.Error(), "")
 	}
+	cached := meter.Cached()
 	for _, m := range meter.All() {
 		bin := meter.BinPath(m)
 		accounts := store.Of(m.ID()).Profiles
@@ -249,7 +251,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 			addProfiles(m.ID(), m.Title(), command, slices.Sorted(maps.Keys(accounts)))
 		}
 		if !profiled && bin != "" {
-			if check, ok := doctorNativeAccount(m, bin); ok {
+			if check, ok := doctorNativeAccount(m, bin, cached); ok {
 				r.Checks = append(r.Checks, check)
 			}
 		}
@@ -308,7 +310,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	return nil
 }
 
-func doctorNativeAccount(m meter.Meter, bin string) (doctorCheck, bool) {
+func doctorNativeAccount(m meter.Meter, bin string, cached []meter.Status) (doctorCheck, bool) {
 	arguments := []string{}
 	switch m.ID() {
 	case "agy":
@@ -321,12 +323,27 @@ func doctorNativeAccount(m meter.Meter, bin string) (doctorCheck, bool) {
 	if err != nil {
 		return doctorCheck{}, false
 	}
-	return doctorCheck{
+	check := doctorCheck{
 		ID: m.ID() + "/account", Status: "info",
 		Message:      m.Title() + " manages its own sign-in",
 		Command:      strings.Join(append([]string{m.Bin()}, arguments...), " "),
 		NativeSignIn: &doctorNativeSignIn{Executable: executable, Arguments: arguments},
-	}, true
+	}
+	i := slices.IndexFunc(cached, func(s meter.Status) bool { return s.ID == m.ID() && s.Profile == "" })
+	if i >= 0 {
+		reading := cached[i]
+		_, kind := reading.UserError()
+		switch {
+		case reading.Error == "" && !reading.At.IsZero():
+			check.Status, check.Message = "ok", m.Title()+" is signed in"
+			check.SignedIn = new(true)
+			check.Command = ""
+		case kind == meter.KindSignIn:
+			check.Message = m.Title() + " is not signed in"
+			check.SignedIn = new(false)
+		}
+	}
+	return check, true
 }
 
 func doctorLoginChecks(ctx context.Context, cfg *config.Config, a tool.Adapter) []doctorCheck {

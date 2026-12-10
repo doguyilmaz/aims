@@ -62,7 +62,9 @@ struct DoctorReport: Decodable {
         var title: String { tool.id == "claude" ? "Claude" : tool.title }
 
         var summary: String {
-            if nativeAccount != nil { return "Installed · Single account" }
+            if let signedIn = nativeAccount?.signedIn {
+                return signedIn ? "Installed · Signed in" : "Installed · Not signed in"
+            }
             return switch accountNames?.count {
             case 0: "Installed · No accounts yet"
             case 1: "Installed · 1 account"
@@ -95,6 +97,7 @@ struct DoctorReport: Decodable {
         let tool: ToolAccounts?
         let profileNames: [String]?
         let nativeSignIn: NativeSignIn?
+        let signedIn: Bool?
 
         struct NativeSignIn: Decodable {
             let executable: String
@@ -139,6 +142,7 @@ struct DoctorReport: Decodable {
 
         var action: Action? {
             if let nativeSignIn, nativeSignIn.executable.hasPrefix("/") {
+                guard signedIn != true else { return nil }
                 return .terminal(nativeSignIn.arguments, executable: nativeSignIn.executable)
             }
             guard !id.hasSuffix("/profiles"), let command, command != "aims app install" else { return nil }

@@ -35,7 +35,7 @@ import Testing
     #expect(report.providers.map(\.id) == ["claude", "grok", "codex", "kiro"])
     #expect(report.providers.map(\.title) == ["Claude", "Grok", "Codex", "Kiro"])
     #expect(report.providers.map(\.summary) == [
-        "Installed · No accounts yet", "Installed · 2 accounts", "Installed · 1 account", "Installed · Single account",
+        "Installed · No accounts yet", "Installed · 2 accounts", "Installed · 1 account", "Installed",
     ])
     #expect(report.providers.map(\.status) == [.info, .fail, .ok, .info])
     let claude = try #require(report.providers.first)
@@ -55,6 +55,23 @@ import Testing
     #expect(report.diagnostics.map(\.id) == ["agy/binary", "grok/work/login", "grok/work/settings.json"])
     #expect(report.check("grok/work/login")?.action == .terminal(["login", "grok", "work"]))
     #expect(report.check("grok/work/settings.json")?.action == .background(["doctor", "--fix"]))
+}
+
+@MainActor @Test(arguments: [true, false])
+func showsConfirmedNativeSignInState(signedIn: Bool) throws {
+    let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
+        {"schemaVersion":"1.0.0","checks":[
+          {"id":"agy/binary","status":"ok","message":"Antigravity executable",
+           "tool":{"tool":"agy","title":"Antigravity","installed":true,"kind":"meter"}},
+          {"id":"agy/account","status":"\(signedIn ? "ok" : "info")","message":"Sign-in state","signedIn":\(signedIn),
+           "command":"agy","nativeSignIn":{"executable":"/demo/bin/agy","arguments":[]}}
+        ]}
+        """.utf8))
+
+    let provider = try #require(report.providers.first)
+    #expect(provider.summary == (signedIn ? "Installed · Signed in" : "Installed · Not signed in"))
+    #expect(provider.status == (signedIn ? .ok : .info))
+    #expect(provider.nativeAccount?.action == (signedIn ? nil : .terminal([], executable: "/demo/bin/agy")))
 }
 
 @MainActor @Test func decodesOlderReportsWithoutPerProviderNames() throws {
