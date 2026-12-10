@@ -2,33 +2,77 @@ import Foundation
 import Testing
 @testable import AimsUsage
 
-@MainActor @Test func decodesHealthChecksAndTheirActions() throws {
-    let data = Data("""
-        {"schemaVersion":"1.0.0","profileCount":0,"repairs":[],"checks":[
+@MainActor @Test func groupsDoctorChecksIntoProvidersSetupAndDiagnostics() throws {
+    let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
+        {"schemaVersion":"1.0.0","aimsVersion":"0.22.2+local.b062fcd88268","profileCount":3,"repairs":[],"checks":[
+          {"id":"aims","status":"ok","message":"aims 0.22.2+local.b062fcd88268"},
+          {"id":"claude/binary","status":"ok","message":"Claude Code executable: /demo/bin/claude",
+           "tool":{"tool":"claude","title":"Claude Code","installed":true,"kind":"tool"}},
+          {"id":"grok/binary","status":"ok","message":"Grok executable",
+           "tool":{"tool":"grok","title":"Grok","installed":true,"kind":"meter","capabilities":["login"]}},
+          {"id":"codex/binary","status":"ok","message":"Codex executable",
+           "tool":{"tool":"codex","title":"Codex","installed":true,"kind":"tool"}},
+          {"id":"kiro/binary","status":"ok","message":"Kiro executable",
+           "tool":{"tool":"kiro","title":"Kiro","installed":true,"kind":"meter"}},
+          {"id":"agy/binary","status":"fail","message":"Antigravity is not installed",
+           "tool":{"tool":"agy","title":"Antigravity","installed":false,"kind":"meter","capabilities":["login"]}},
+          {"id":"claude/profiles","status":"info","message":"No Claude profiles","command":"aims init","profileNames":[]},
+          {"id":"grok/profiles","status":"ok","message":"Grok has 2 profiles","profileNames":["personal","work"]},
+          {"id":"codex/profiles","status":"ok","message":"Codex has 1 profile","profileNames":["work"]},
+          {"id":"kiro/account","status":"info","message":"Kiro manages its sign-in","command":"kiro-cli login",
+           "nativeSignIn":{"executable":"/demo with spaces/bin/kiro-cli","arguments":["login"]}},
+          {"id":"grok/work/login","status":"warn","message":"Out of date","command":"aims login grok work"},
+          {"id":"grok/work/settings.json","status":"fail","message":"Missing link","command":"aims doctor --fix"},
+          {"id":"macos-app","status":"info","message":"Install app","command":"aims app install"},
+          {"id":"keepalive","status":"ok","message":"Login keepalive installed"},
+          {"id":"shell","status":"info","message":"No shell integration","command":"aims setup --shell"}
+        ]}
+        """.utf8))
+
+    #expect(report.schemaVersion == "1.0.0")
+    #expect(report.aimsVersion == "0.22.2+local.b062fcd88268")
+    #expect(report.displayVersion == "0.22.2")
+    #expect(report.providers.map(\.id) == ["claude", "grok", "codex", "kiro"])
+    #expect(report.providers.map(\.title) == ["Claude", "Grok", "Codex", "Kiro"])
+    #expect(report.providers.map(\.summary) == [
+        "Installed · No accounts yet", "Installed · 2 accounts", "Installed · 1 account", "Installed · Single account",
+    ])
+    #expect(report.providers.map(\.status) == [.info, .fail, .ok, .info])
+    let claude = try #require(report.providers.first)
+    #expect(claude.installationDetail.contains("/demo/bin/claude"))
+    let grok = try #require(report.providers.first { $0.id == "grok" })
+    #expect(grok.accountNames == ["personal", "work"])
+    #expect(AccountCapabilities(grok.tool).allows(.login))
+    let kiro = try #require(report.providers.first { $0.id == "kiro" })
+    #expect(kiro.accountNames == nil)
+    #expect(kiro.nativeAccount?.action == .terminal(["login"], executable: "/demo with spaces/bin/kiro-cli"))
+    #expect(kiro.nativeAccount?.action?.title == "Sign in")
+    #expect(report.check("claude/profiles")?.action == nil)
+    #expect(report.integrations.map(\.title) == ["Shell integration", "Login keepalive"])
+    #expect(report.integrations.map(\.summary) == ["Off", "On"])
+    #expect(report.integrations.map(\.check.action) == [.background(["setup", "--shell", "--no-skill", "--no-mcp"]), nil])
+    #expect(report.integrations.first?.check.action?.title == "Enable shell integration")
+    #expect(report.diagnostics.map(\.id) == ["agy/binary", "grok/work/login", "grok/work/settings.json"])
+    #expect(report.check("grok/work/login")?.action == .terminal(["login", "grok", "work"]))
+    #expect(report.check("grok/work/settings.json")?.action == .background(["doctor", "--fix"]))
+}
+
+@MainActor @Test func decodesOlderReportsWithoutPerProviderNames() throws {
+    let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
+        {"schemaVersion":"1.0.0","profileCount":1,"checks":[
           {"id":"claude/binary","status":"ok","message":"Claude executable",
            "tool":{"tool":"claude","title":"Claude Code","installed":true,"kind":"tool"}},
           {"id":"grok/binary","status":"ok","message":"Grok executable",
            "tool":{"tool":"grok","title":"Grok","installed":true,"kind":"meter","capabilities":["login"]}},
           {"id":"claude/profiles","status":"info","message":"No Claude profiles","command":"aims init"},
-          {"id":"macos-app","status":"info","message":"Install app","command":"aims app install"},
-          {"id":"shell","status":"info","message":"No shell integration","command":"aims setup --shell"},
-          {"id":"keepalive","status":"info","message":"No keepalive","command":"aims keepalive on"},
-          {"id":"links","status":"fail","message":"Missing link","command":"aims doctor --fix"}
+          {"id":"keepalive","status":"info","message":"No keepalive","command":"aims keepalive on"}
         ]}
-        """.utf8)
-    let report = try JSONDecoder().decode(DoctorReport.self, from: data)
-    #expect(report.schemaVersion == "1.0.0")
-    #expect(report.installedTools.map(\.id) == ["claude", "grok"])
-    #expect(report.check("claude/binary")?.action == nil)
-    #expect(report.check("claude/profiles")?.action == .terminal(["init"]))
-    #expect(report.check("macos-app")?.action == nil)
-    #expect(report.check("keepalive")?.action == .background(["keepalive", "on"]))
-    #expect(report.check("shell")?.action == .background(["setup", "--shell", "--no-skill", "--no-mcp"]))
-    #expect(report.check("links")?.action == .background(["doctor", "--fix"]))
-    #expect(report.check("claude/profiles")?.action?.title == "Add accounts")
-    #expect(report.check("keepalive")?.action?.title == "Enable keepalive")
-    #expect(report.check("shell")?.action?.title == "Enable shell integration")
-    #expect(report.check("links")?.action?.title == "Fix")
+        """.utf8))
+
+    #expect(report.displayVersion == nil)
+    #expect(report.providers.map(\.summary) == ["Installed · No accounts yet", "Installed"])
+    #expect(report.integrations.first?.check.action == .background(["keepalive", "on"]))
+    #expect(report.integrations.first?.check.action?.title == "Enable login keepalive")
 }
 
 @MainActor @Test(arguments: ["ok", "info", "warn", "fail", "problem"])
@@ -77,20 +121,24 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
 
 @MainActor @Test func healthOnlyChecksLoginsOnRequestAndRechecksAfterActions() async {
     var calls: [[String]] = []
+    var nativePaths: [String?] = []
     let health = HealthModel { arguments, statuses in
         calls.append(arguments)
         #expect(statuses == (arguments.first == "doctor" ? [1] : []))
         return Data(#"{"schemaVersion":"1.0.0","checks":[],"profileCount":0}"#.utf8)
-    } openInTerminal: { arguments in
+    } openInTerminal: { arguments, executable in
         calls.append(arguments)
+        nativePaths.append(executable)
     }
     await health.refresh()
     await health.refresh(checkLogins: true)
     await health.perform(.background(["keepalive", "on"]))
     await health.perform(.terminal(["init"]))
+    await health.perform(.terminal([], executable: "/demo/bin/agy"))
+    #expect(nativePaths == [nil, "/demo/bin/agy"])
     #expect(calls == [
         ["doctor", "--json"], ["doctor", "--json", "--logins"],
-        ["keepalive", "on"], ["doctor", "--json"], ["init"], ["doctor", "--json"],
+        ["keepalive", "on"], ["doctor", "--json"], ["init"], ["doctor", "--json"], [], ["doctor", "--json"],
     ])
 }
 

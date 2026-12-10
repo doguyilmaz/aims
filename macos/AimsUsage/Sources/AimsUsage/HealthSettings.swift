@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HealthSettings: View {
     let model: UsageModel
+    @State private var showsDetails = false
 
     private var health: HealthModel { model.health }
     private var isPreview: Bool { model.fixtureURL != nil }
@@ -13,13 +14,34 @@ struct HealthSettings: View {
             } else {
                 controls
                 if let error = health.error {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        .textSelection(.enabled)
+                    Label("Health check couldn’t finish", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).help(error)
                 }
                 if let report = health.report {
-                    Section {
-                        ForEach(report.checks.indices, id: \.self) { index in
-                            row(report.checks[index])
+                    providersSection(report.providers)
+                    let diagnostics = report.diagnostics
+                    setupSection(report, showsVersion: diagnostics.isEmpty)
+                    if !diagnostics.isEmpty {
+                        Section {
+                            DisclosureGroup(
+                                report.needsAttention ? "Some checks need attention" : "Check details",
+                                isExpanded: $showsDetails
+                            ) {
+                                ForEach(Array(diagnostics.enumerated()), id: \.offset) { _, check in
+                                    HStack {
+                                        Label {
+                                            Text(check.diagnosticTitle)
+                                        } icon: {
+                                            HealthStatusIcon(status: check.status)
+                                        }
+                                        .help(check.message)
+                                        Spacer(minLength: 8)
+                                        HealthActionButton(check: check, health: health)
+                                    }
+                                }
+                            }
+                        } footer: {
+                            versionFooter(report)
                         }
                     }
                 }
@@ -34,8 +56,13 @@ struct HealthSettings: View {
     private var controls: some View {
         HStack {
             Button("Recheck") { Task { await health.refresh() } }
-            Button("Check logins") { Task { await health.refresh(checkLogins: true) } }
-                .help("Inspect local provider logins. This may access the keychain.")
+            Button("Check sign-ins") {
+                Task {
+                    await health.refresh(checkLogins: true)
+                    showsDetails = true
+                }
+            }
+            .help("Check whether accounts are signed in. This may access the keychain.")
             if health.report?.profileCount == 0 && model.setupSkipped {
                 Button("Show setup again") { model.resetSetup() }
             }
@@ -44,30 +71,39 @@ struct HealthSettings: View {
         .disabled(health.isBusy)
     }
 
-    private func row(_ check: DoctorReport.Check) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Label {
-                Text(check.message).textSelection(.enabled)
-            } icon: {
-                statusIcon(check.status)
+    private func providersSection(_ providers: [DoctorReport.Provider]) -> some View {
+        Section("Providers") {
+            if providers.isEmpty {
+                Text("No supported providers found.").foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
-            if let action = check.action, let command = check.command {
-                Button(action.title) { Task { await health.perform(action) } }
-                    .controlSize(.small)
-                    .disabled(health.isBusy || health.terminalActions.contains(action))
-                    .help(command)
+            ForEach(providers) { provider in
+                DoctorProviderRow(provider: provider, model: model)
             }
         }
     }
 
-    private func statusIcon(_ status: DoctorReport.Status) -> some View {
-        let (symbol, tint, title): (String, Color, String) = switch status {
-        case .ok: ("checkmark.circle.fill", .green, "OK")
-        case .info: ("info.circle", .secondary, "Information")
-        case .warn: ("exclamationmark.triangle.fill", .orange, "Warning")
-        case .fail: ("xmark.circle.fill", .red, "Failed")
+    private func setupSection(_ report: DoctorReport, showsVersion: Bool) -> some View {
+        Section {
+            ForEach(report.integrations) { integration in
+                HStack {
+                    HealthStatusIcon(status: integration.check.status)
+                    Text(integration.title)
+                    Spacer()
+                    Text(integration.summary).foregroundStyle(.secondary)
+                    HealthActionButton(check: integration.check, health: health)
+                }
+            }
+        } header: {
+            Text("Setup")
+        } footer: {
+            if showsVersion { versionFooter(report) }
         }
-        return Image(systemName: symbol).foregroundStyle(tint).accessibilityLabel(title)
+    }
+
+    @ViewBuilder private func versionFooter(_ report: DoctorReport) -> some View {
+        if let version = report.displayVersion, let fullVersion = report.aimsVersion {
+            Text("aims \(version)").font(.caption).foregroundStyle(.secondary)
+                .help("aims \(fullVersion)")
+        }
     }
 }

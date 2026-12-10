@@ -10,11 +10,11 @@ final class HealthModel {
     private var generation = 0
     private var recheckPending = false
     private let run: @MainActor ([String], Set<Int32>) async throws -> Data
-    private let openInTerminal: @MainActor ([String]) async throws -> Void
+    private let openInTerminal: @MainActor ([String], String?) async throws -> Void
 
     init(
         run: @escaping @MainActor ([String], Set<Int32>) async throws -> Data,
-        openInTerminal: @escaping @MainActor ([String]) async throws -> Void
+        openInTerminal: @escaping @MainActor ([String], String?) async throws -> Void
     ) {
         self.run = run
         self.openInTerminal = openInTerminal
@@ -46,11 +46,11 @@ final class HealthModel {
         switch action {
         case .background(let arguments):
             await update(repair: arguments)
-        case .terminal(let arguments):
+        case .terminal(let arguments, let executable):
             guard terminalActions.insert(action).inserted else { return }
             defer { terminalActions.remove(action) }
             do {
-                try await openInTerminal(arguments)
+                try await openInTerminal(arguments, executable)
                 await recheckAfterChange()
             } catch is CancellationError {
             } catch {

@@ -1,23 +1,10 @@
 import SwiftUI
-import UsageCore
 
 struct SetupCard: View {
     private typealias Step = UsageModel.SetupStep
 
     let model: UsageModel
     let report: DoctorReport
-    @State private var accounts: AccountsModel
-    @State private var addingTool: ToolAccounts?
-
-    init(model: UsageModel, report: DoctorReport) {
-        self.model = model
-        self.report = report
-        _accounts = State(
-            initialValue: AccountsModel(
-                terminalCommand: model.terminalLoginCommand,
-                terminalDidFinish: { [weak model] in await model?.health.recheckAfterChange() },
-                run: model.runAims))
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -34,28 +21,36 @@ struct SetupCard: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }
-            let tools = report.installedTools
-            step(.tools, "Tools found", done: !tools.isEmpty) {
-                Text(tools.isEmpty ? "No supported tools found." : tools.map(\.title).joined(separator: ", "))
-                    .foregroundStyle(.secondary)
+            let providers = report.providers
+            step(.tools, "Providers found", done: !providers.isEmpty) {
+                if providers.isEmpty {
+                    Text("No supported providers found.").foregroundStyle(.secondary)
+                }
             }
-            step(.accounts, DoctorReport.Action.addAccounts.title, done: report.accountsAdded) {
-                let profileTools = tools.filter { AccountCapabilities($0).allows(.login) }
+            step(.accounts, "Add an account", done: report.accountsAdded) {
                 if !report.accountsAdded {
-                    if profileTools.isEmpty {
-                        Text("Install a tool with profile support to add an account.").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(profileTools) { tool in
-                            Button("Add \(tool.title) account") { addingTool = tool }
+                    if providers.isEmpty {
+                        Text("Install a supported provider to add an account.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(providers) { provider in
+                        DoctorProviderRow(provider: provider, model: model)
+                    }
+                }
+            }
+            ForEach(report.integrations) { integration in
+                if let id = Step(rawValue: integration.id) {
+                    step(id, integration.title, done: integration.isOn) {
+                        HStack {
+                            Text(integration.summary).foregroundStyle(.secondary)
+                            HealthActionButton(check: integration.check, health: model.health)
                         }
                     }
                 }
             }
-            integration(.shell, "Shell integration")
-            integration(.keepalive, "Login keepalive")
             if let error = model.health.error {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    .font(.caption)
+                Label("Health check couldn’t finish", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).font(.caption).help(error)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,27 +60,14 @@ struct SetupCard: View {
         .onAppear {
             if report.profileCount == 0 && !model.setupInProgress { model.setupInProgress = true }
         }
-        .sheet(item: $addingTool) { tool in
-            AddAccountSheet(tool: tool, title: tool.title, accounts: accounts, adopt: false) {}
-        }
     }
 
     private var canFinish: Bool {
         report.accountsAdded
-            && [Step.shell, .keepalive].allSatisfy {
-                model.skippedSetupSteps.contains($0) || report.check($0.rawValue)?.status == .ok
+            && [Step.shell, .keepalive].allSatisfy { step in
+                model.skippedSetupSteps.contains(step)
+                    || report.integrations.contains { $0.id == step.rawValue && $0.isOn }
             }
-    }
-
-    private func integration(_ stepID: Step, _ title: String) -> some View {
-        let check = report.check(stepID.rawValue)
-        return step(stepID, title, done: check?.status == .ok) {
-            if let check, let action = check.action, let command = check.command {
-                Button(action.title) { Task { await model.health.perform(action) } }
-                    .disabled(model.health.isBusy || model.health.terminalActions.contains(action))
-                    .help(command)
-            }
-        }
     }
 
     private func step<Content: View>(
@@ -109,7 +91,7 @@ struct SetupCard: View {
                     .accessibilityLabel(isSkipped ? "Undo skip for \(title)" : "Skip \(title)")
                 }
             }
-            if !isSkipped { content().font(.caption) }
+            if !isSkipped { content() }
         }
     }
 }

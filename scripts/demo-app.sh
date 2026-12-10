@@ -40,15 +40,16 @@ cat > "$demo/bin/agy" <<'EOF'
 case "$*" in
   --version) echo '1.5.22'; exit 0 ;;
   'usage --json') echo 'Sign in to Antigravity.' >&2 ;;
+  '') echo 'Demo sign-in. No provider sign-in was performed.'; exit 0 ;;
 esac
 exit 1
 EOF
 cat > "$demo/bin/kiro-cli" <<'EOF'
 #!/bin/sh
-if [ "$*" = "--version" ]; then
-  echo 'kiro-cli 0.0.0'
-  exit 0
-fi
+case "$*" in
+  --version) echo 'kiro-cli 0.0.0'; exit 0 ;;
+  login) echo 'Demo sign-in. No provider sign-in was performed.'; exit 0 ;;
+esac
 exit 1
 EOF
 cat > "$demo/bin/grok" <<'EOF'

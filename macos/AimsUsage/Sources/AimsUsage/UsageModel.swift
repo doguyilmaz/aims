@@ -177,9 +177,16 @@ final class UsageModel {
             guard let self else { throw CancellationError() }
             return try await self.runBundledAims(arguments, additionalSuccessStatuses: statuses)
         },
-        openInTerminal: { [weak self] arguments in
+        openInTerminal: { [weak self] arguments, executable in
             guard let self else { throw CancellationError() }
-            let script = try await self.terminalLoginCommand(arguments).open()
+            let command = if let executable {
+                AccountTerminalCommand(
+                    executable: URL(fileURLWithPath: executable), arguments: arguments,
+                    configHome: self.configHome, additionalPaths: self.additionalPaths)
+            } else {
+                try self.terminalLoginCommand(arguments)
+            }
+            let script = try await command.open()
             try await AccountTerminalCommand.waitForExit(script)
         })
     private var command: UsageCommand?
