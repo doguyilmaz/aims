@@ -200,9 +200,8 @@ const readsPerMeter = 2
 // this often; naming a tool asks it now. Antigravity puts accounts that read
 // often behind a Google verification, so it is asked less often.
 const (
-	bulkInterval  = 5 * time.Minute
-	agyInterval   = 15 * time.Minute
-	waitOnTheUser = time.Hour
+	bulkInterval = 5 * time.Minute
+	agyInterval  = 15 * time.Minute
 )
 
 var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
@@ -366,15 +365,11 @@ func RowKey(key string, r Row, i int) string { return key + "/" + RowID(r, i) }
 
 // Older caches overwrote At on failure. That observation time cannot be
 // recovered, so retain the numbers with unknown age instead of inventing one.
-// due reports whether a refresh of every tool should ask this one again. A
-// reading that waits on the user (sign in, verify) is asked less often.
+// due reports whether a refresh of every tool should ask this one again.
 func due(id string, last Reading, now time.Time) bool {
 	wait := bulkInterval
 	if id == (agy{}).ID() {
 		wait = agyInterval
-	}
-	if kind, _ := last.errorKind(); kind == KindSignIn {
-		wait = waitOnTheUser
 	}
 	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= wait
 }
