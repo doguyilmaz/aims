@@ -287,8 +287,10 @@ func parseKiro(raw []byte) Reading {
 			name = "credits"
 		}
 		detail := fmt.Sprintf("%g %s allowance", u.Limit, name)
+		var amount *Amount
 		if u.Used != nil && *u.Used >= u.Over && u.Over >= 0 {
 			plan := *u.Used - u.Over
+			amount = &Amount{Used: *u.Used, Limit: u.Limit, Unit: name}
 			w.PercentUnknown = false
 			w.Percent = pct(plan, u.Limit)
 			detail = fmt.Sprintf("%g of %g %s", plan, u.Limit, name)
@@ -296,7 +298,7 @@ func parseKiro(raw []byte) Reading {
 				detail += fmt.Sprintf(", %g over", u.Over)
 			}
 		}
-		r.Rows = append(r.Rows, Row{Name: name, Windows: []tool.Window{w}, Detail: detail})
+		r.Rows = append(r.Rows, Row{Name: name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
 	}
 	if len(r.Rows) == 0 {
 		return Reading{Error: "Kiro did not report a usable allowance"}

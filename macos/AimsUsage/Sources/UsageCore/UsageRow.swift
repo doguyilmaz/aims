@@ -5,6 +5,7 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     public let name: String
     public let plan: String?
     public let detail: String?
+    public let amount: UsageAmount?
     public let windows: [UsageWindow]?
     public let bankedResets: ResetBalance?
     public let observedAt: Date?

@@ -17,6 +17,52 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
+func TestSnapshotExportsOptionalMeterAmounts(t *testing.T) {
+	testutil.Sandbox(t)
+	opencode, _ := meter.ProfiledMeter("opencode")
+	if _, err := meter.AddProfile(opencode, "work", false); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, filepath.Join(config.Home(), "meters.json"), `{
+		"kiro":{"rows":[{"name":"credits","detail":"3774.83 of 5000 credits","amount":{"used":3774.83,"limit":5000,"unit":"credits"}}]},
+		"opencode":{"rows":[{"name":"personal","detail":"$0.00 of $0","amount":{"used":0,"limit":0,"unit":"USD"}}]},
+		"opencode/work":{"rows":[{"name":"work","detail":"$39.89 of $50","amount":{"used":39.89,"limit":50,"unit":"USD"}},
+			{"name":"legacy","detail":"$5 budget"}]}
+	}`)
+	for _, tc := range []struct {
+		provider string
+		want     []string
+	}{
+		{"kiro", []string{`{"used":3774.83,"limit":5000,"unit":"credits"}`}},
+		{"opencode", []string{`{"used":0,"limit":0,"unit":"USD"}`, `{"used":39.89,"limit":50,"unit":"USD"}`, ""}},
+	} {
+		s, err := Load(tc.provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := s.Providers[0].Rows
+		if len(rows) != len(tc.want) {
+			t.Fatalf("%s rows = %+v, want %d rows", tc.provider, rows, len(tc.want))
+		}
+		for i, row := range rows {
+			encoded, err := json.Marshal(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["amount"]); got != tc.want[i] {
+				t.Errorf("%s row %d amount = %s, want %s", tc.provider, i, got, tc.want[i])
+			}
+			if row.Detail == "" || len(fields["detail"]) == 0 {
+				t.Errorf("%s row %d lost its detail", tc.provider, i)
+			}
+		}
+	}
+}
+
 func TestSnapshotMeterSignInHints(t *testing.T) {
 	testutil.Sandbox(t)
 	store := meter.Store{Version: 1, Meters: map[string]*meter.Accounts{

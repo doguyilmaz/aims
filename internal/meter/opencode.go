@@ -121,24 +121,28 @@ func parseOpenCode(raw []byte) Reading {
 				mw := w
 				mw.Percent = 0
 				mw.PercentUnknown = m.Spent == nil || limit == 0
+				var amount *Amount
 				detail := fmt.Sprintf("$%g budget per model", limit)
 				if m.Spent != nil {
+					amount = &Amount{Used: *m.Spent, Limit: limit, Unit: "USD"}
 					detail = fmt.Sprintf("$%.2f of $%g per model", *m.Spent, limit)
 					if limit > 0 {
 						mw.Percent = pct(*m.Spent, limit)
 					}
 				}
-				r.Rows = append(r.Rows, Row{ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail})
+				r.Rows = append(r.Rows, Row{ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail, Amount: amount})
 			}
 		} else {
 			detail := fmt.Sprintf("$%g budget", limit)
+			var amount *Amount
 			if b.Spent != nil {
+				amount = &Amount{Used: *b.Spent, Limit: limit, Unit: "USD"}
 				detail = fmt.Sprintf("$%.2f of $%g", *b.Spent, limit)
 			}
 			if limit == 0 {
 				detail += " · $0 budget blocks spend"
 			}
-			r.Rows = append(r.Rows, Row{ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail})
+			r.Rows = append(r.Rows, Row{ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
 		}
 	}
 	if len(r.Rows) == 0 {
