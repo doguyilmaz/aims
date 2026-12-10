@@ -43,3 +43,15 @@ import Testing
         #expect(error.localizedDescription.hasPrefix("aims exited with status 1"))
     }
 }
+
+
+@MainActor @Test func failedUpdaterCapturesStandardOutputAndError() async throws {
+    let arguments = ["-c", "printf 'Downloading\\n'; printf 'Could not write file\\n' >&2; exit 1"]
+    do {
+        _ = try await UsageCommand(combinesOutput: true).run(
+            executable: URL(fileURLWithPath: "/bin/sh"), arguments: arguments)
+        Issue.record("The fixture updater should fail")
+    } catch {
+        #expect(error.localizedDescription == "Downloading\nCould not write file")
+    }
+}

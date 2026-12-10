@@ -188,6 +188,22 @@ final class UsageModel {
             }
             let script = try await command.open()
             try await AccountTerminalCommand.waitForExit(script)
+        },
+        runProviderUpdate: { [weak self] update in
+            guard let self else { throw CancellationError() }
+            let executable: URL
+            let arguments: [String]
+            if self.isDemo {
+                guard let bundled = self.bundledExecutable else { throw UsageError.missingCLI }
+                executable = bundled
+                arguments = ["demo-provider-update", update.executable] + update.arguments
+            } else {
+                executable = URL(fileURLWithPath: update.executable)
+                arguments = update.arguments
+            }
+            _ = try await UsageCommand(combinesOutput: true, timeout: .seconds(900)).run(
+                executable: executable, arguments: arguments, configHome: self.configHome,
+                additionalPaths: self.additionalPaths)
         })
     private var command: UsageCommand?
     private var shuttingDown = false

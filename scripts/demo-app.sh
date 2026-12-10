@@ -15,26 +15,45 @@ done
 
 demo=$(mktemp -d "${TMPDIR:-/tmp}/aims-usage-demo.XXXXXX")
 demo=$(cd "$demo" && pwd -P)
-mkdir "$demo/home" "$demo/data" "$demo/bin" "$demo/tmp"
+claude_versions="$demo/home/.local/share/claude/versions"
+codex_package="$demo/npm/lib/node_modules/@openai/codex"
+mkdir -p "$demo/data/provider-versions" "$demo/bin" "$demo/tmp" "$claude_versions" "$codex_package/bin" "$demo/npm/bin"
 touch "$demo/.aims-usage-demo"
 
-cat > "$demo/bin/claude" <<'EOF'
+cat > "$claude_versions/1.0.0" <<'EOF'
 #!/bin/sh
 case "$*" in
-  --version) echo '0.0.0 (Claude Code)'; exit 0 ;;
+  --version)
+    if [ -f "$HOME/.demo-claude-updated" ]; then echo '1.1.0 (Claude Code)'; else echo '1.0.0 (Claude Code)'; fi
+    exit 0 ;;
+  update) : > "$HOME/.demo-claude-updated"; echo 'Claude Code updated to 1.1.0'; exit 0 ;;
   'auth login'*) echo 'Demo profile created. No provider sign-in was performed.' ;;
 esac
 exit 1
 EOF
-cat > "$demo/bin/codex" <<'EOF'
+cat > "$codex_package/bin/codex" <<'EOF'
 #!/bin/sh
 case "$*" in
-  --version) echo 'codex-cli 0.0.0'; exit 0 ;;
+  --version)
+    if [ -f "$HOME/.demo-codex-updated" ]; then echo 'codex-cli 1.1.0'; else echo 'codex-cli 1.0.0'; fi
+    exit 0 ;;
   'login status') ;;
   login*) echo 'Demo profile created. No provider sign-in was performed.' ;;
 esac
 exit 1
 EOF
+ln -s "$claude_versions/1.0.0" "$demo/bin/claude"
+ln -s "$codex_package/bin/codex" "$demo/bin/codex"
+cat > "$demo/npm/bin/npm" <<'EOF'
+#!/bin/sh
+[ "$#" -eq 5 ] && [ "$1 $2 $3" = "install --global --prefix" ] &&
+  [ "$4/bin/npm" = "$0" ] && [ "$5" = "@openai/codex@latest" ] || exit 2
+: > "$HOME/.demo-codex-updated"
+echo 'Codex updated to 1.1.0'
+EOF
+printf '{"source":"npm:@openai/codex","checked":"%s","latest":"1.1.0"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$demo/data/provider-versions/codex.json"
+
 cat > "$demo/bin/agy" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -76,7 +95,7 @@ cat > "$demo/bin/launchctl" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
-chmod 755 "$demo/bin/"*
+chmod 755 "$demo/bin/"* "$demo/npm/bin/npm"
 
 go_root=$(cd "$repo" && go env GOROOT)
 PATH="$go_root/bin:$PATH" AIMS_USAGE_DEMO_DIR="$demo" AIMS_USAGE_RELEASE=0 AIMS_USAGE_PREVIEW=0 \

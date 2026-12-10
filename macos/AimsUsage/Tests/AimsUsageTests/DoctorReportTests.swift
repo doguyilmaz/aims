@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UsageCore
 @testable import AimsUsage
 
 @MainActor @Test func groupsDoctorChecksIntoProvidersSetupAndDiagnostics() throws {
@@ -146,6 +147,8 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     } openInTerminal: { arguments, executable in
         calls.append(arguments)
         nativePaths.append(executable)
+    } runProviderUpdate: { _ in
+        Issue.record("Unexpected provider update")
     }
     await health.refresh()
     await health.refresh(checkLogins: true)
@@ -164,4 +167,80 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     return try JSONDecoder().decode(DoctorReport.self, from: Data("""
         {"schemaVersion":"1.0.0"\(count),"checks":[{"id":"check","status":"\(status)","message":"Check"}]}
         """.utf8))
+}
+
+
+@MainActor @Test func providerUpdateRefreshesHealthAndRepairsTheExistingBridge() async throws {
+    var calls: [[String]] = []
+    var updates = 0
+    var finishUpdate: CheckedContinuation<Void, Never>?
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    func report(current: String, bridge: Bool) -> Data {
+        let problem = bridge ? #",{"id":"bridge/codex/native","status":"fail","message":"Old CLI"}"# : ""
+        return Data("""
+            {"schemaVersion":"1.0.0","checks":[
+              {"id":"codex/binary","status":"ok","message":"Codex",
+               "tool":{"tool":"codex","title":"Codex","installed":true,"kind":"tool"},
+               "update":{"current":"\(current)","latest":"1.10.0","executable":"/demo bin/npm","arguments":["install","@openai/codex@latest"]}}
+              \(problem)
+            ]}
+            """.utf8)
+    }
+    let health = HealthModel { arguments, _ in
+        calls.append(arguments)
+        return report(current: updates == 0 ? "1.9.0" : "1.10.0", bridge: updates == 1 && arguments.count == 2)
+    } openInTerminal: { _, _ in
+        Issue.record("Unexpected terminal command")
+    } runProviderUpdate: { update in
+        #expect(update.executable == "/demo bin/npm")
+        #expect(update.arguments == ["install", "@openai/codex@latest"])
+        updates += 1
+        await withCheckedContinuation {
+            finishUpdate = $0
+            signal.yield()
+            signal.finish()
+        }
+    }
+    await health.refresh()
+    let update = try #require(health.report?.providers.first?.update)
+    #expect(update.summary == "Update available · 1.9.0 → 1.10.0")
+    #expect(update.command == "'/demo bin/npm' 'install' '@openai/codex@latest'")
+    let updating = Task { await health.updateProvider("codex") }
+    for await _ in started {
+        #expect(health.updatingProviders == ["codex"])
+        await health.updateProvider("codex")
+        #expect(updates == 1)
+        finishUpdate?.resume()
+    }
+    await updating.value
+    #expect(calls == [
+        ["doctor", "--json"], ["doctor", "--json"], ["doctor", "--fix", "--bridge-only", "--json"],
+    ])
+    #expect(health.updatingProviders.isEmpty)
+    #expect(health.report?.providers.first?.update?.summary == nil)
+    await health.updateProvider("codex")
+    #expect(updates == 1)
+}
+
+@MainActor @Test func providerUpdateRechecksOnFailureAndShowsOutput() async {
+    var reads = 0
+    let health = HealthModel { _, _ in
+        reads += 1
+        return Data(#"""
+            {"schemaVersion":"1.0.0","checks":[
+              {"id":"claude/binary","status":"ok","message":"Claude",
+               "update":{"current":"1.0.0","executable":"/demo/bin/claude","arguments":["update"]}}
+            ]}
+            """#.utf8)
+    } openInTerminal: { _, _ in
+        Issue.record("Unexpected terminal command")
+    } runProviderUpdate: { _ in
+        throw UsageError.commandFailed(1, message: "Couldn’t write to the installation folder.")
+    }
+    await health.refresh()
+    #expect(health.report?.check("claude/binary")?.update?.actionTitle == "Update")
+    await health.updateProvider("claude")
+    #expect(reads == 2)
+    #expect(health.updateErrors["claude"] == "Couldn’t write to the installation folder.")
+    #expect(health.updatingProviders.isEmpty)
 }

@@ -11,9 +11,9 @@ aims doctor
 ```
 
 ```bash
-aims doctor --check --json   # read-only, scriptable report
+aims doctor --check --json   # scriptable health report
 aims doctor --fix            # conservative repairs; recovery copies stay
-aims doctor --logins         # optional login/version inspection
+aims doctor --logins         # optional local login inspection
 aims doctor --json --logins  # include login checks in the JSON report
 ```
 

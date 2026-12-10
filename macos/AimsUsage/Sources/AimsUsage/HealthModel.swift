@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UsageCore
 
 @MainActor @Observable
 final class HealthModel {
@@ -7,17 +8,23 @@ final class HealthModel {
     private(set) var error: String?
     private(set) var isBusy = false
     private(set) var terminalActions: Set<DoctorReport.Action> = []
+    private(set) var updatingProviders: Set<String> = []
+    private(set) var updateErrors: [String: String] = [:]
+    private var pendingBridgeRepairs: Set<String> = []
     private var generation = 0
     private var recheckPending = false
     private let run: @MainActor ([String], Set<Int32>) async throws -> Data
+    private let runProviderUpdate: @MainActor (DoctorReport.Check.Update) async throws -> Void
     private let openInTerminal: @MainActor ([String], String?) async throws -> Void
 
     init(
         run: @escaping @MainActor ([String], Set<Int32>) async throws -> Data,
-        openInTerminal: @escaping @MainActor ([String], String?) async throws -> Void
+        openInTerminal: @escaping @MainActor ([String], String?) async throws -> Void,
+        runProviderUpdate: @escaping @MainActor (DoctorReport.Check.Update) async throws -> Void
     ) {
         self.run = run
         self.openInTerminal = openInTerminal
+        self.runProviderUpdate = runProviderUpdate
     }
 
     var needsAttention: Bool { report?.needsAttention == true }
@@ -28,6 +35,8 @@ final class HealthModel {
         error = nil
         isBusy = false
         recheckPending = false
+        pendingBridgeRepairs.removeAll()
+        updateErrors.removeAll()
     }
 
     func refresh(checkLogins: Bool = false) async {
@@ -39,6 +48,30 @@ final class HealthModel {
             recheckPending = true
         } else {
             await refresh()
+        }
+    }
+
+    func updateProvider(_ id: String) async {
+        guard let update = report?.check(id + "/binary")?.update, update.executable.hasPrefix("/"),
+            !update.arguments.isEmpty, update.latest == nil || update.isAvailable,
+            updatingProviders.insert(id).inserted else { return }
+        let generation = self.generation
+        updateErrors[id] = nil
+        defer { updatingProviders.remove(id) }
+        do {
+            try await runProviderUpdate(update)
+        } catch {
+            if generation == self.generation {
+                updateErrors[id] = switch error {
+                case UsageError.commandFailed(let code, nil): "The updater exited with status \(code)."
+                case UsageError.timedOut: "The updater timed out."
+                default: error.localizedDescription
+                }
+            }
+        }
+        if generation == self.generation {
+            pendingBridgeRepairs.insert(id)
+            await recheckAfterChange()
         }
     }
 
@@ -92,9 +125,14 @@ final class HealthModel {
         guard generation == self.generation else { return }
         do {
             let arguments = ["doctor", "--json"] + (checkLogins ? ["--logins"] : [])
-            let report = try await read(arguments)
+            let pendingBridgeRepairs = self.pendingBridgeRepairs
+            var report = try await read(arguments)
+            if pendingBridgeRepairs.contains(where: { report.check("bridge/" + $0 + "/native") != nil }) {
+                report = try await read(["doctor", "--fix", "--bridge-only", "--json"])
+            }
             try Task.checkCancellation()
             guard generation == self.generation else { return }
+            self.pendingBridgeRepairs.subtract(pendingBridgeRepairs)
             self.report = report
             error = repairError
         } catch is CancellationError {

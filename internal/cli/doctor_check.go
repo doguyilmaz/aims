@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -28,14 +29,15 @@ import (
 )
 
 type doctorCheck struct {
-	ID           string              `json:"id"`
-	Status       string              `json:"status"`
-	Message      string              `json:"message"`
-	Command      string              `json:"command,omitempty"`
-	Tool         *doctorTool         `json:"tool,omitempty"`
-	ProfileNames *[]string           `json:"profileNames,omitempty"`
-	NativeSignIn *doctorNativeSignIn `json:"nativeSignIn,omitempty"`
-	SignedIn     *bool               `json:"signedIn,omitempty"`
+	ID           string                `json:"id"`
+	Status       string                `json:"status"`
+	Message      string                `json:"message"`
+	Command      string                `json:"command,omitempty"`
+	Tool         *doctorTool           `json:"tool,omitempty"`
+	ProfileNames *[]string             `json:"profileNames,omitempty"`
+	NativeSignIn *doctorNativeSignIn   `json:"nativeSignIn,omitempty"`
+	Update       *doctorProviderUpdate `json:"update,omitempty"`
+	SignedIn     *bool                 `json:"signedIn,omitempty"`
 }
 
 type doctorNativeSignIn struct {
@@ -52,15 +54,16 @@ type doctorTool struct {
 }
 
 type doctorReport struct {
-	SchemaVersion string        `json:"schemaVersion"`
-	AimsVersion   string        `json:"aimsVersion"`
-	Mode          string        `json:"mode"`
-	ProfileCount  *int          `json:"profileCount,omitempty"`
-	Checks        []doctorCheck `json:"checks"`
-	Repairs       []doctorCheck `json:"repairs"`
+	SchemaVersion  string        `json:"schemaVersion"`
+	AimsVersion    string        `json:"aimsVersion"`
+	Mode           string        `json:"mode"`
+	ProfileCount   *int          `json:"profileCount,omitempty"`
+	Checks         []doctorCheck `json:"checks"`
+	UpdatesPending bool          `json:"updatesPending,omitempty"`
+	Repairs        []doctorCheck `json:"repairs"`
 }
 
-func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool) error {
+func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins, bridgeOnly bool) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -69,14 +72,27 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	add := func(id, status, message, command string) {
 		r.Checks = append(r.Checks, doctorCheck{ID: id, Status: status, Message: message, Command: command})
 	}
-	addBinary := func(t doctorTool, bin, version string, count int) {
+	providers := doctorProviderBinaries()
+	versions := doctorProviderVersions(cmd.Context(), providers)
+	addBinary := func(t doctorTool, count int) {
+		bin := providers[t.ID]
+		version := versions[t.ID]
 		switch {
 		case bin != "":
 			message := t.Title + " executable: " + fsx.Tildify(bin)
 			if version != "" {
 				message += " (" + version + ")"
 			}
-			r.Checks = append(r.Checks, doctorCheck{ID: t.ID + "/binary", Status: "ok", Message: message, Tool: &t})
+			check := doctorCheck{ID: t.ID + "/binary", Status: "ok", Message: message, Tool: &t}
+			if current := parseProviderVersion(version); current != "" {
+				if installation := detectProviderInstallation(t.ID, bin); installation != nil {
+					check.Update = &doctorProviderUpdate{Current: current, Executable: installation.executable, Arguments: installation.arguments}
+					latest, due := cachedProviderVersion(t.ID, installation.source, time.Now())
+					check.Update.Latest = latest
+					r.UpdatesPending = r.UpdatesPending || due
+				}
+			}
+			r.Checks = append(r.Checks, check)
 		case count > 0:
 			add(t.ID+"/binary", "fail", t.Title+" is not installed, but profiles exist", "")
 		}
@@ -96,18 +112,20 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	}
 	if fix {
 		r.Mode = "fix"
-		for _, a := range tools.All() {
-			for _, name := range cfg.Tools[a.ID()].Order {
-				p := cfg.Tools[a.ID()].Profiles[name]
-				if p.Purge != nil {
-					continue // only another explicitly confirmed rm --purge may delete this home
-				}
-				if v, ok := profiles.EnvOverride(p, a.Layout().HomeEnv); ok && v != cfg.HomeEnv(a.ID(), name) {
-					continue
-				}
-				for _, rep := range profiles.RepairSharing(cfg, a, name) {
-					if rep.Action != links.OK && rep.Action != links.Skipped {
-						r.Repairs = append(r.Repairs, doctorCheck{ID: string(a.ID()) + "/" + name + "/" + rep.Name, Status: string(rep.Action), Message: rep.Detail})
+		if !bridgeOnly {
+			for _, a := range tools.All() {
+				for _, name := range cfg.Tools[a.ID()].Order {
+					p := cfg.Tools[a.ID()].Profiles[name]
+					if p.Purge != nil {
+						continue // only another explicitly confirmed rm --purge may delete this home
+					}
+					if v, ok := profiles.EnvOverride(p, a.Layout().HomeEnv); ok && v != cfg.HomeEnv(a.ID(), name) {
+						continue
+					}
+					for _, rep := range profiles.RepairSharing(cfg, a, name) {
+						if rep.Action != links.OK && rep.Action != links.Skipped {
+							r.Repairs = append(r.Repairs, doctorCheck{ID: string(a.ID()) + "/" + name + "/" + rep.Name, Status: string(rep.Action), Message: rep.Detail})
+						}
 					}
 				}
 			}
@@ -148,12 +166,8 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 		id, l := a.ID(), a.Layout()
 		t := cfg.Tools[id]
 		profileCount += len(t.Profiles)
-		bin := profiles.Bin(a)
-		var installedVersion string
-		if logins && bin != "" {
-			installedVersion = toolVersion(bin)
-		}
-		addBinary(doctorTool{ID: string(id), Title: a.Title(), Installed: bin != "", Kind: "tool"}, bin, installedVersion, len(t.Profiles))
+		bin := providers[string(id)]
+		addBinary(doctorTool{ID: string(id), Title: a.Title(), Installed: bin != "", Kind: "tool"}, len(t.Profiles))
 		addProfiles(string(id), a.Title(), "aims init", slices.Sorted(maps.Keys(t.Profiles)))
 		if len(t.Profiles) == 0 {
 			continue
@@ -233,7 +247,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	}
 	cached := meter.Cached()
 	for _, m := range meter.All() {
-		bin := meter.BinPath(m)
+		bin := providers[m.ID()]
 		accounts := store.Of(m.ID()).Profiles
 		count := len(accounts)
 		profileCount += count
@@ -242,7 +256,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 		if profiled {
 			capabilities = meterCapabilities
 		}
-		addBinary(doctorTool{ID: m.ID(), Title: m.Title(), Installed: bin != "", Kind: "meter", Capabilities: capabilities}, bin, "", count)
+		addBinary(doctorTool{ID: m.ID(), Title: m.Title(), Installed: bin != "", Kind: "meter", Capabilities: capabilities}, count)
 		if profiled && err == nil {
 			command := ""
 			if bin != "" {
@@ -267,8 +281,12 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 			add(string(tr.Tool)+"/environment", "info", "inherited login overrides: "+strings.Join(tr.ConflictingEnv, ", ")+" (aims drops these for a selected profile)", "")
 		}
 	}
-	for i, message := range bridge.CheckLaunchers(bridge.LauncherRoot()) {
-		add(fmt.Sprintf("bridge/%d", i), "fail", message, "aims bridge install")
+	for i, problem := range bridge.CheckLaunchers(bridge.LauncherRoot()) {
+		id := fmt.Sprintf("bridge/%d", i)
+		if problem.NativeTool != "" {
+			id = "bridge/" + string(problem.NativeTool) + "/native"
+		}
+		add(id, "fail", problem.Message, "aims bridge install")
 	}
 	if shell.Installed(shell.Detect()) {
 		add("shell", "ok", "shell integration", "")
@@ -287,6 +305,9 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 	for _, c := range r.Repairs {
 		problems = problems || c.Status == string(links.Conflict)
 	}
+	if r.UpdatesPending {
+		r.UpdatesPending = startProviderVersionRefresh()
+	}
 	if asJSON {
 		if err := writeJSON(cmd, r); err != nil {
 			return err
@@ -298,6 +319,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool
 		}
 		for _, c := range r.Checks {
 			fmt.Fprintf(out, "%s: %s\n", c.Status, c.Message)
+			printProviderUpdate(out, c.Update)
 			if c.Command != "" {
 				fmt.Fprintln(out, "  → "+c.Command)
 			}
