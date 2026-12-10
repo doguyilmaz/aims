@@ -80,11 +80,26 @@ app="$repo/dist/Aims Usage.app"
 bundle_id=com.doguyilmaz.aims.usage
 display_name='Aims Usage'
 preview=false
+demo=false
+demo_dir=${AIMS_USAGE_DEMO_DIR:-}
+build_number=$version
 if [[ "${AIMS_USAGE_PREVIEW:-0}" == 1 ]]; then
   app="$repo/dist/Aims Usage Preview.app"
   bundle_id=com.doguyilmaz.aims.usage.preview
   display_name='Aims Usage Preview'
   preview=true
+fi
+if [[ -n "$demo_dir" ]]; then
+  demo_name=${demo_dir##*/}
+  if [[ "$release" == 1 || "$preview" == true || "$demo_dir" != /* || ! "$demo_name" =~ ^aims-usage-demo\.[A-Za-z0-9]+$ || ! -d "$demo_dir" ]]; then
+    echo "Use scripts/demo-app.sh to build a demo" >&2
+    exit 2
+  fi
+  app="$demo_dir/Aims Usage Demo.app"
+  bundle_id="com.doguyilmaz.aims.usage.demo.${demo_name##*.}"
+  display_name='Aims Usage Demo'
+  build_number=1
+  demo=true
 fi
 swift_args=(--package-path "$repo/macos/AimsUsage" --scratch-path "$build/swift" -c release)
 if [[ "${AIMS_USAGE_UNIVERSAL:-0}" == 1 ]]; then
@@ -128,7 +143,7 @@ fi
 # The update feed and its key are tapster's: a development or preview build
 # without the key never checks for updates.
 sparkle_keys=
-if [[ -n "$public_key" && "$preview" == false ]]; then
+if [[ -n "$public_key" && "$preview" == false && "$demo" == false ]]; then
   sparkle_keys="
   <key>SUFeedURL</key><string>$feed_url</string>
   <key>SUPublicEDKey</key><string>$public_key</string>
@@ -150,13 +165,14 @@ cat > "$build/Aims Usage.app/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$build_number</string>
   <key>AimsSourceRevision</key><string>$source_revision</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Dogu Yilmaz. MIT license.</string>
   <key>LSMinimumSystemVersion</key><string>14.0.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>AimsUsagePreview</key><$preview/>$sparkle_keys
+  <key>AimsUsagePreview</key><$preview/>
+  <key>AimsUsageDemo</key><$demo/>$sparkle_keys
 </dict></plist>
 EOF
 plutil -lint -s "$build/Aims Usage.app/Contents/Info.plist"
@@ -172,10 +188,18 @@ for component in XPCServices/Downloader.xpc XPCServices/Installer.xpc Autoupdate
   codesign --force --sign - "$framework/Versions/B/$component"
 done
 codesign --force --sign - "$framework"
-codesign --force --sign - "$build/Aims Usage.app/Contents/Resources/aims"
+resources="$build/Aims Usage.app/Contents/Resources"
+if [[ "$demo" == true ]]; then
+  mv "$resources/aims" "$resources/aims-native"
+  cp "$repo/scripts/demo-aims.sh" "$resources/aims"
+  chmod 755 "$resources/aims"
+  codesign --force --sign - "$resources/aims-native"
+else
+  codesign --force --sign - "$resources/aims"
+fi
 codesign --force --sign - "$build/Aims Usage.app"
 codesign --verify --deep --strict "$build/Aims Usage.app"
-mkdir -p "$repo/dist"
+mkdir -p "$(dirname "$app")"
 # Refuse to replace an unrelated directory or a symbolic link.
 if [[ -e "$app" || -L "$app" ]]; then
   if [[ -L "$app" || ! -f "$app/Contents/Info.plist" || $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist") != "$bundle_id" ]]; then

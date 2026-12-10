@@ -200,6 +200,9 @@ const (
 
 var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
 
+// All lists the supported meters without inspecting provider state.
+func All() []Meter { return slices.Clone(all) }
+
 // binOf finds the tool's CLI; AIMS_<ID>_BIN names another one.
 func binOf(id, name string) string {
 	if v := os.Getenv("AIMS_" + strings.ToUpper(id) + "_BIN"); v != "" {

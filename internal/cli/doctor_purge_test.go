@@ -28,7 +28,7 @@ func TestDoctorFixKeepsPendingPurgeUnavailableWithoutRecreatingItsHome(t *testin
 	var output bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&output)
-	if err := runDoctorCheck(cmd, "0.4.7-dev", true, true); err == nil {
+	if err := runDoctorCheck(cmd, "0.4.7-dev", true, true, false); err == nil {
 		t.Fatal("pending purge was reported as healthy")
 	}
 	var report doctorReport

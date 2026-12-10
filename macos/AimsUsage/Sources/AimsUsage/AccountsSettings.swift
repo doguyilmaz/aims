@@ -12,7 +12,10 @@ struct AccountsSettings: View {
         self.model = model
         _accounts = State(
             initialValue: model.statusFixtureURL.map(AccountsModel.preview)
-                ?? AccountsModel(terminalCommand: model.terminalLoginCommand, run: model.runAims))
+                ?? AccountsModel(
+                    terminalCommand: model.terminalLoginCommand,
+                    terminalDidFinish: { [weak model] in await model?.health.recheckAfterChange() },
+                    run: model.runAims))
     }
 
     private var singleAccountProviders: [UsageProvider] {
@@ -54,12 +57,14 @@ struct AccountsSettings: View {
             case .add(let tool, let title, let adopt):
                 AddAccountSheet(tool: tool, title: title, accounts: accounts, adopt: adopt) {
                     await model.reloadAccountUsage()
+                    await model.health.recheckAfterChange()
                 }
             case .remove(let tool, let title, let account):
                 RemoveAccountSheet(
                     tool: tool.id, title: title, name: account.name, email: account.email, adopted: account.existing,
                     accounts: accounts) {
                     if tool.kind == "meter" { await model.reloadAccountUsage() }
+                    await model.health.recheckAfterChange()
                 }
             }
         }

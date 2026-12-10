@@ -40,6 +40,20 @@ aims status --json --meters   # Grok and OpenCode profiles too`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeTools,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 && cmd.Flags().NFlag() == 0 && ui.Interactive() {
+				cfg, err := config.Load()
+				if err != nil {
+					return err
+				}
+				hasAccounts, err := hasConfiguredAccounts(cfg)
+				if err != nil {
+					return err
+				}
+				if !hasAccounts {
+					_, err := firstRunSetup(cmd.Context(), cmd, cmd.Root().Version)
+					return err
+				}
+			}
 			if m, ok, err := meterArg(args); ok {
 				if err != nil {
 					return err

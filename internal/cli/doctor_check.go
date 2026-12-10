@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -14,6 +17,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/desktop"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/links"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/schedule"
@@ -24,28 +28,71 @@ import (
 )
 
 type doctorCheck struct {
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Message string `json:"message"`
-	Command string `json:"command,omitempty"`
+	ID           string              `json:"id"`
+	Status       string              `json:"status"`
+	Message      string              `json:"message"`
+	Command      string              `json:"command,omitempty"`
+	Tool         *doctorTool         `json:"tool,omitempty"`
+	ProfileNames *[]string           `json:"profileNames,omitempty"`
+	NativeSignIn *doctorNativeSignIn `json:"nativeSignIn,omitempty"`
+	SignedIn     *bool               `json:"signedIn,omitempty"`
+}
+
+type doctorNativeSignIn struct {
+	Executable string   `json:"executable"`
+	Arguments  []string `json:"arguments"`
+}
+
+type doctorTool struct {
+	ID           string   `json:"tool"`
+	Title        string   `json:"title"`
+	Installed    bool     `json:"installed"`
+	Kind         string   `json:"kind"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 type doctorReport struct {
 	SchemaVersion string        `json:"schemaVersion"`
 	AimsVersion   string        `json:"aimsVersion"`
 	Mode          string        `json:"mode"`
+	ProfileCount  *int          `json:"profileCount,omitempty"`
 	Checks        []doctorCheck `json:"checks"`
 	Repairs       []doctorCheck `json:"repairs"`
 }
 
-func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error {
+func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins bool) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 	r := doctorReport{SchemaVersion: "1.0.0", AimsVersion: version, Mode: "check", Checks: []doctorCheck{}, Repairs: []doctorCheck{}}
 	add := func(id, status, message, command string) {
-		r.Checks = append(r.Checks, doctorCheck{id, status, message, command})
+		r.Checks = append(r.Checks, doctorCheck{ID: id, Status: status, Message: message, Command: command})
+	}
+	addBinary := func(t doctorTool, bin, version string, count int) {
+		switch {
+		case bin != "":
+			message := t.Title + " executable: " + fsx.Tildify(bin)
+			if version != "" {
+				message += " (" + version + ")"
+			}
+			r.Checks = append(r.Checks, doctorCheck{ID: t.ID + "/binary", Status: "ok", Message: message, Tool: &t})
+		case count > 0:
+			add(t.ID+"/binary", "fail", t.Title+" is not installed, but profiles exist", "")
+		}
+	}
+	addProfiles := func(id, title, emptyCommand string, names []string) {
+		check := doctorCheck{ID: id + "/profiles", Status: "ok", ProfileNames: &names}
+		switch len(names) {
+		case 0:
+			names = []string{}
+			check.Status, check.Message, check.Command = "info", "no "+title+" profiles yet", emptyCommand
+		case 1:
+			check.Message = title + " has 1 profile"
+		default:
+			check.Message = fmt.Sprintf("%s has %d profiles", title, len(names))
+		}
+		r.Checks = append(r.Checks, check)
 	}
 	if fix {
 		r.Mode = "fix"
@@ -60,7 +107,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 				}
 				for _, rep := range profiles.RepairSharing(cfg, a, name) {
 					if rep.Action != links.OK && rep.Action != links.Skipped {
-						r.Repairs = append(r.Repairs, doctorCheck{string(a.ID()) + "/" + name + "/" + rep.Name, string(rep.Action), rep.Detail, ""})
+						r.Repairs = append(r.Repairs, doctorCheck{ID: string(a.ID()) + "/" + name + "/" + rep.Name, Status: string(rep.Action), Message: rep.Detail})
 					}
 				}
 			}
@@ -79,7 +126,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 				if e != nil {
 					status, message = "conflict", e.Error()
 				}
-				r.Repairs = append(r.Repairs, doctorCheck{"bridge", status, message, ""})
+				r.Repairs = append(r.Repairs, doctorCheck{ID: "bridge", Status: status, Message: message})
 			}
 		}
 	}
@@ -91,35 +138,38 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 		add("usage-history", "info", note, "")
 	}
 	if cfg.Status.Chain != "" {
-		add("statusline/chain", "info", "legacy or explicit global statusline.chain is still set; review its intended homes before sharing personal/work commands", "aims config")
+		add("statusline/chain", "info", "legacy or explicit global statusline.chain is still set; review its intended homes before sharing personal/work commands", "")
 	}
 	if desktop.Supported() {
 		r.Checks = append(r.Checks, appDoctorCheck())
 	}
+	profileCount := 0
 	for _, a := range tools.All() {
 		id, l := a.ID(), a.Layout()
 		t := cfg.Tools[id]
-		if bin := profiles.Bin(a); bin != "" {
-			add(string(id)+"/binary", "ok", a.Title()+" executable: "+fsx.Tildify(bin), "")
-		} else if len(t.Profiles) > 0 {
-			add(string(id)+"/binary", "problem", a.Title()+" is not installed, but profiles exist", "")
+		profileCount += len(t.Profiles)
+		bin := profiles.Bin(a)
+		var installedVersion string
+		if logins && bin != "" {
+			installedVersion = toolVersion(bin)
 		}
+		addBinary(doctorTool{ID: string(id), Title: a.Title(), Installed: bin != "", Kind: "tool"}, bin, installedVersion, len(t.Profiles))
+		addProfiles(string(id), a.Title(), "aims init", slices.Sorted(maps.Keys(t.Profiles)))
 		if len(t.Profiles) == 0 {
-			add(string(id)+"/profiles", "info", "no "+a.Title()+" profiles yet", "aims init")
 			continue
 		}
 		for _, name := range t.Order {
 			key := string(id) + "/" + name
 			p := t.Profiles[name]
 			if p.Purge != nil {
-				add(key+"/purge", "problem", key+": profile purge is pending; normal launches are disabled and doctor keeps its files", "aims rm "+string(id)+" "+name+" --purge")
+				add(key+"/purge", "fail", key+": profile purge is pending; normal launches are disabled and doctor keeps its files", "aims rm "+string(id)+" "+name+" --purge")
 				continue
 			}
 			if err := profiles.RequireIsolation(cfg, a, name); err != nil {
-				add(key+"/isolation", "problem", err.Error(), "")
+				add(key+"/isolation", "fail", err.Error(), "")
 			}
 			if v, ok := profiles.EnvOverride(p, l.HomeEnv); ok && v != cfg.HomeEnv(id, name) {
-				add(key+"/home", "problem", "profile environment changes its login home; use the profile dir setting instead of overriding "+l.HomeEnv, "")
+				add(key+"/home", "fail", "profile environment changes its login home; use the profile dir setting instead of overriding "+l.HomeEnv, "")
 			}
 			_, customState := profiles.EnvOverride(p, l.StateEnv)
 			_, customMemory := profiles.EnvOverride(p, l.MemoryEnv)
@@ -132,7 +182,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 					if rep.Repairable {
 						command = "aims doctor --fix"
 					}
-					add(key+"/"+rep.Name, "problem", key+": "+rep.Name+": "+rep.Detail, command)
+					add(key+"/"+rep.Name, "fail", key+": "+rep.Name+": "+rep.Detail, command)
 				} else if rep.Action == links.Unused {
 					add(key+"/"+rep.Name, "info", key+": "+rep.Name+": "+rep.Detail, "aims doctor --fix")
 				}
@@ -141,7 +191,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 		if t.Hub != "" {
 			if d, ok := a.(tool.Diagnoser); ok {
 				for i, message := range d.Diagnose(profiles.HubHome(cfg, a)) {
-					add(fmt.Sprintf("%s/settings/%d", id, i), "problem", message, "")
+					add(fmt.Sprintf("%s/settings/%d", id, i), "fail", message, "")
 				}
 			}
 			if l.SkillsDir != "" {
@@ -152,9 +202,9 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 					case os.IsNotExist(e):
 						add(key, "info", a.Title()+" skill not installed in "+fsx.Tildify(h.Dir), "aims setup --no-mcp --tools "+string(id))
 					case e != nil:
-						add(key, "problem", a.Title()+" skill cannot be read in "+fsx.Tildify(h.Dir), "")
+						add(key, "fail", a.Title()+" skill cannot be read in "+fsx.Tildify(h.Dir), "")
 					case string(b) != aims.Skill:
-						add(key, "problem", a.Title()+" skill is from another aims version or has local edits in "+fsx.Tildify(h.Dir), "aims setup --no-mcp --tools "+string(id))
+						add(key, "fail", a.Title()+" skill is from another aims version or has local edits in "+fsx.Tildify(h.Dir), "aims setup --no-mcp --tools "+string(id))
 					default:
 						add(key, "ok", a.Title()+" skill in "+fsx.Tildify(h.Dir), "")
 					}
@@ -166,13 +216,48 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 					missing, err := au.MCPMissing(h, ops.MCPServer())
 					switch {
 					case err != nil:
-						add(key, "problem", err.Error(), "")
+						add(key, "fail", err.Error(), "")
 					case len(missing) > 0:
-						add(key, "problem", a.Title()+" MCP server is missing "+strings.Join(missing, " and ")+" in "+fsx.Tildify(h.Dir), "aims setup --no-skill --tools "+string(id))
+						add(key, "fail", a.Title()+" MCP server is missing "+strings.Join(missing, " and ")+" in "+fsx.Tildify(h.Dir), "aims setup --no-skill --tools "+string(id))
 					}
 				}
 			}
 		}
+		if logins && bin != "" {
+			r.Checks = append(r.Checks, doctorLoginChecks(cmd.Context(), cfg, a)...)
+		}
+	}
+	store, err := meter.LoadStore()
+	if err != nil {
+		add("meter-profiles", "fail", err.Error(), "")
+	}
+	cached := meter.Cached()
+	for _, m := range meter.All() {
+		bin := meter.BinPath(m)
+		accounts := store.Of(m.ID()).Profiles
+		count := len(accounts)
+		profileCount += count
+		_, profiled := m.(meter.Profiled)
+		var capabilities []string
+		if profiled {
+			capabilities = meterCapabilities
+		}
+		addBinary(doctorTool{ID: m.ID(), Title: m.Title(), Installed: bin != "", Kind: "meter", Capabilities: capabilities}, bin, "", count)
+		if profiled && err == nil {
+			command := ""
+			if bin != "" {
+				command = "aims login " + m.ID() + " <name>"
+			}
+			addProfiles(m.ID(), m.Title(), command, slices.Sorted(maps.Keys(accounts)))
+		}
+		if !profiled && bin != "" {
+			if check, ok := doctorNativeAccount(m, bin, cached); ok {
+				r.Checks = append(r.Checks, check)
+			}
+		}
+	}
+	if err == nil {
+		r.ProfileCount = &profileCount
 	}
 	for _, tr := range bridge.Inspect(cfg, os.Environ()) {
 		for i, w := range tr.Warnings {
@@ -183,7 +268,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 		}
 	}
 	for i, message := range bridge.CheckLaunchers(bridge.LauncherRoot()) {
-		add(fmt.Sprintf("bridge/%d", i), "problem", message, "aims bridge install")
+		add(fmt.Sprintf("bridge/%d", i), "fail", message, "aims bridge install")
 	}
 	if shell.Installed(shell.Detect()) {
 		add("shell", "ok", "shell integration", "")
@@ -197,7 +282,7 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 	}
 	problems := false
 	for _, c := range r.Checks {
-		problems = problems || c.Status == "problem"
+		problems = problems || c.Status == "fail" || c.Status == "warn"
 	}
 	for _, c := range r.Repairs {
 		problems = problems || c.Status == string(links.Conflict)
@@ -223,4 +308,82 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON bool) error 
 		return exitCode(1)
 	}
 	return nil
+}
+
+func doctorNativeAccount(m meter.Meter, bin string, cached []meter.Status) (doctorCheck, bool) {
+	arguments := []string{}
+	switch m.ID() {
+	case "agy":
+	case "kiro":
+		arguments = []string{"login"}
+	default:
+		return doctorCheck{}, false
+	}
+	executable, err := filepath.Abs(bin)
+	if err != nil {
+		return doctorCheck{}, false
+	}
+	check := doctorCheck{
+		ID: m.ID() + "/account", Status: "info",
+		Message:      m.Title() + " manages its own sign-in",
+		Command:      strings.Join(append([]string{m.Bin()}, arguments...), " "),
+		NativeSignIn: &doctorNativeSignIn{Executable: executable, Arguments: arguments},
+	}
+	i := slices.IndexFunc(cached, func(s meter.Status) bool { return s.ID == m.ID() && s.Profile == "" })
+	if i >= 0 {
+		reading := cached[i]
+		_, kind := reading.UserError()
+		switch {
+		case reading.Error == "" && !reading.At.IsZero():
+			check.Status, check.Message = "ok", m.Title()+" is signed in"
+			check.SignedIn = new(true)
+			check.Command = ""
+		case kind == meter.KindSignIn:
+			check.Message = m.Title() + " is not signed in"
+			check.SignedIn = new(false)
+		}
+	}
+	return check, true
+}
+
+func doctorLoginChecks(ctx context.Context, cfg *config.Config, a tool.Adapter) []doctorCheck {
+	id := string(a.ID())
+	evaluations := profiles.EvaluateAll(ctx, cfg, config.LoadStateFor(cfg), a)
+	var checks []doctorCheck
+	for _, ev := range evaluations {
+		if p := cfg.Tools[a.ID()].Profiles[ev.Name]; p.Purge != nil {
+			continue
+		}
+		key := id + "/" + ev.Name
+		check := doctorCheck{ID: key + "/login"}
+		switch {
+		case ev.Account.LoggedIn != nil && !*ev.Account.LoggedIn:
+			check.Status, check.Message = "fail", key+": not logged in"
+		case ev.State != nil && ev.State.NeedsLogin:
+			check.Status, check.Message = "fail", key+": login expired"
+		case ev.Account.Stale:
+			check.Status, check.Message = "warn", key+": login details are out of date"
+		case ev.Account.LoggedIn == nil:
+			check.Status, check.Message = "info", key+": login could not be confirmed"
+		default:
+			check.Status, check.Message = "ok", key+": logged in"
+		}
+		if check.Status == "fail" || check.Status == "warn" {
+			check.Command = "aims login " + id + " " + ev.Name
+		}
+		checks = append(checks, check)
+	}
+	for _, names := range duplicateAccounts(evaluations) {
+		var accounts []string
+		for _, name := range names {
+			accounts = append(accounts, id+"/"+name)
+		}
+		name := names[len(names)-1]
+		checks = append(checks, doctorCheck{
+			ID: id + "/" + name + "/duplicate-login", Status: "warn",
+			Message: strings.Join(accounts, " and ") + " are the same account",
+			Command: "aims login " + id + " " + name,
+		})
+	}
+	return checks
 }

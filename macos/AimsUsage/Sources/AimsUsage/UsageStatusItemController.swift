@@ -8,7 +8,14 @@ final class UsageStatusItemController: NSObject {
     private var open: (@MainActor () -> Void)?
 
     var anchor: UsageOverviewAnchor? {
-        guard let button = item?.button, button.window != nil else { return nil }
+        guard let item, item.isVisible, let button = item.button, let window = button.window, window.isVisible
+        else { return nil }
+        let menuBars = NSScreen.screens.map { screen in
+            let frame = screen.frame
+            let height = max(frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness)
+            return CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+        }
+        guard UsageOverviewLayout.statusItemIsVisible(window.frame, in: menuBars) else { return nil }
         return UsageOverviewAnchor(view: button, rect: button.bounds, edge: .minY)
     }
 
@@ -44,9 +51,12 @@ final class UsageStatusItemController: NSObject {
         guard let model, let button = item?.button else { return }
         withObservationTracking {
             let summary = model.menuSummary
+            let needsAttention = model.health.needsAttention
+            button.image = needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage
             button.title = summary.map { " " + $0 } ?? ""
             button.highlight(model.overviewPresentation.isVisible)
-            button.setAccessibilityLabel("Aims Usage" + (summary.map { ", " + $0 } ?? ""))
+            button.setAccessibilityLabel(
+                "Aims Usage" + (summary.map { ", " + $0 } ?? "") + (needsAttention ? ", health needs attention" : ""))
         } onChange: { [weak self] in
             // Observation fires before the mutation completes; AppKit updates belong to the main run loop.
             DispatchQueue.main.async { self?.observeLabel() }

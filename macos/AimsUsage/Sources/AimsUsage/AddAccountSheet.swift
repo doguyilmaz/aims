@@ -6,6 +6,7 @@ struct AddAccountSheet: View {
     let title: String
     let accounts: AccountsModel
     let adopt: Bool
+    var knownAccountNames: [String]? = nil
     let didAdopt: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var nameFocused: Bool
@@ -14,14 +15,16 @@ struct AddAccountSheet: View {
     @State private var copied = false
     @State private var error: String?
 
-    private var profiles: [AccountStatus] { accounts.tools.first { $0.id == tool.id }?.profiles ?? [] }
+    private var accountNames: [String] {
+        knownAccountNames ?? accounts.tools.first { $0.id == tool.id }?.profiles.map(\.name) ?? []
+    }
 
     private var nameError: String? {
         guard !name.isEmpty else { return nil }
         guard AccountProfileName.isValid(name) else {
             return "Use 1–40 letters, digits, dots, underscores or dashes. Start and end with a letter or digit."
         }
-        if profiles.contains(where: { $0.name.lowercased() == name.lowercased() }) {
+        if accountNames.contains(where: { $0.lowercased() == name.lowercased() }) {
             return "An account already uses this name."
         }
         return nil
@@ -34,7 +37,7 @@ struct AddAccountSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(adopt ? "Keep this \(title) login" : "Add \(title) account").font(.headline)
-            TextField("Profile name", text: $name)
+            TextField("Account name", text: $name)
                 .textFieldStyle(.roundedBorder).focused($nameFocused)
                 .onChange(of: name) { clearFeedback() }
             if let nameError {
@@ -57,11 +60,11 @@ struct AddAccountSheet: View {
                 Text("Continue in Terminal to log in with \(title).")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            if !adopt, AccountCapabilities(tool).allows(.order), !profiles.isEmpty {
+            if !adopt, AccountCapabilities(tool).allows(.order), !accountNames.isEmpty {
                 let first = name.isEmpty || nameError != nil ? "<name>" : name
-                let order = ([first] + profiles.map(\.name)).joined(separator: " ")
-                Text("Want a project to always start on this account? Set its order in that folder: aims order \(tool.tool) \(order)")
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                let command = AccountCommand.help(["order", tool.id, first] + accountNames)
+                Text("You can choose which account a project starts with.")
+                    .font(.caption).foregroundStyle(.secondary).help(command)
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -107,7 +110,7 @@ struct AddAccountSheet: View {
         }
         .padding(20).frame(width: 450)
         .onAppear {
-            if name.isEmpty { name = AccountProfileName.suggestion(avoiding: profiles.map(\.name)) }
+            if name.isEmpty { name = AccountProfileName.suggestion(avoiding: accountNames) }
             nameFocused = true
         }
         .interactiveDismissDisabled(busy)

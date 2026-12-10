@@ -14,6 +14,7 @@ final class AppUpdater: ObservableObject {
         let installer = SilentInstaller()
         self.installer = installer
         guard bundle.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool != true,
+            bundle.object(forInfoDictionaryKey: "AimsUsageDemo") as? Bool != true,
             ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] == nil,
             let feed = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String,
             let url = URL(string: feed), url.scheme == "https", url.host != nil,

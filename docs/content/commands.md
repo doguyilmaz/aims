@@ -40,6 +40,8 @@ aims login codex work -- --device-auth
 
 What is going on, in a few lines. Alias: `aims ls`.
 
+With no accounts, `aims` and plain `aims status` offer guided setup in an interactive terminal. Decline to get the `aims init` hint. Scripts still get the status report.
+
 - **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`, `on hold`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
 - **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`).
 - **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
@@ -317,7 +319,9 @@ Read-only checks of shared folders, account routing, existing bridge launchers, 
 | `--fix` | Create missing links, apply explicit sharing-policy changes and repair an existing owned launcher installation; keep independent settings, histories and data databases |
 | `--logins` | Inspect local login status and provider versions, account sharing and MCP secret warnings; may invoke installed CLIs, read login files/keychain and update aims' cached account details |
 
-`--fix --json` reports attempted repairs and then checks the resulting state. Repeating a successful fix makes no further changes. Use `--logins` separately from the other flags.
+The JSON report includes a `<provider>/profiles` check with a `profileNames` array for each provider that supports named profiles. An empty array means no profiles are configured. An unreadable meter profile store is reported as a failed check. An installed provider that manages its own sign-in may have an `<provider>/account` check with the native executable and sign-in arguments.
+
+`--fix --json` reports attempted repairs and then checks the resulting state. Repeating a successful fix makes no further changes. Use `--logins` with `--json` to include login checks in the report.
 
 Fix never forces an open database to move. Verified-unused index/log copies and their SQLite sidecars are archived together in a private `.aims-recovery-*` folder in the profile. The report gives the recovery path. A missing open-file inspection capability leaves them in place. Independent content requires an explicit `aims sync` after closing affected tools; two independent data databases require deliberate SQLite reconciliation. Existing symlinks managed by other tools remain untouched. See [Troubleshooting](../troubleshooting).
 

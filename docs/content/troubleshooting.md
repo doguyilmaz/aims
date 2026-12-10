@@ -14,6 +14,7 @@ aims doctor
 aims doctor --check --json   # read-only, scriptable report
 aims doctor --fix            # conservative repairs; recovery copies stay
 aims doctor --logins         # optional login/version inspection
+aims doctor --json --logins  # include login checks in the JSON report
 ```
 
 The default check inspects paths and integration settings without invoking a provider or accessing credentials. `--fix` creates missing links and applies explicit sharing-policy changes, then checks again. Independent data and externally managed links are kept. Exit `1` means a problem remains; read its message before retrying. `--logins` may invoke local CLIs, read the keychain and update cached account details.

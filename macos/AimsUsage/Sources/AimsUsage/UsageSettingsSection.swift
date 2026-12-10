@@ -5,6 +5,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
     case providers
     case dock
     case accounts
+    case health
 
     var id: Self { self }
 
@@ -14,6 +15,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .providers: "Providers"
         case .dock: "Edge Dock"
         case .accounts: "Accounts"
+        case .health: "Health"
         }
     }
 
@@ -23,6 +25,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .providers: "list.bullet"
         case .dock: "sidebar.right"
         case .accounts: "person.2"
+        case .health: "heart.text.square"
         }
     }
 
@@ -32,6 +35,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .providers: .orange
         case .dock: .purple
         case .accounts: .green
+        case .health: .orange
         }
     }
 
@@ -41,6 +45,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .providers: "Order or hide providers and choose what Edge Dock shows for each."
         case .dock: "Where the Dock lives, how it behaves and what it shows."
         case .accounts: "Each login aims manages, and the account it really belongs to."
+        case .health: "See which tools are available, what’s set up, and what needs attention."
         }
     }
 }

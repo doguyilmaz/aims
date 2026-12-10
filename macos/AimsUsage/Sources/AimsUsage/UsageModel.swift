@@ -152,6 +152,43 @@ final class UsageModel {
     private(set) var configHome: String
     private(set) var additionalPaths: String
     private let pathDefaults: UserDefaults
+    var setupSkipped: Bool {
+        didSet { pathDefaults.set(setupSkipped, forKey: "setupSkipped") }
+    }
+    var skippedSetupSteps: Set<SetupStep> {
+        didSet { pathDefaults.set(skippedSetupSteps.map(\.rawValue).sorted(), forKey: "skippedSetupSteps") }
+    }
+    var setupInProgress: Bool {
+        didSet { pathDefaults.set(setupInProgress, forKey: "setupInProgress") }
+    }
+
+    enum SetupStep: String {
+        case tools, accounts, shell, keepalive
+    }
+
+    func resetSetup() {
+        skippedSetupSteps = []
+        setupInProgress = false
+        setupSkipped = false
+    }
+
+    @ObservationIgnored lazy var health = HealthModel(
+        run: { [weak self] arguments, statuses in
+            guard let self else { throw CancellationError() }
+            return try await self.runBundledAims(arguments, additionalSuccessStatuses: statuses)
+        },
+        openInTerminal: { [weak self] arguments, executable in
+            guard let self else { throw CancellationError() }
+            let command = if let executable {
+                AccountTerminalCommand(
+                    executable: URL(fileURLWithPath: executable), arguments: arguments,
+                    configHome: self.configHome, additionalPaths: self.additionalPaths)
+            } else {
+                try self.terminalLoginCommand(arguments)
+            }
+            let script = try await command.open()
+            try await AccountTerminalCommand.waitForExit(script)
+        })
     private var command: UsageCommand?
     private var shuttingDown = false
     /// Nil until the first provider refresh, so one is due at once.
@@ -166,12 +203,23 @@ final class UsageModel {
         commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
+        let skippedSteps = pathDefaults.stringArray(forKey: "skippedSetupSteps") ?? []
+        skippedSetupSteps = Set(skippedSteps.compactMap(SetupStep.init(rawValue:)))
+        setupInProgress = pathDefaults.bool(forKey: "setupInProgress")
         automaticRefresh = pathDefaults.object(forKey: "automaticRefresh") as? Bool ?? true
         refreshCadence =
             RefreshPolicy.Cadence(rawValue: pathDefaults.integer(forKey: "providerRefreshMinutes")) ?? .adaptive
         additionalPaths = pathDefaults.string(forKey: "additionalPaths") ?? ""
         executablePath = pathDefaults.string(forKey: "executablePath") ?? ""
         self.commandRunner = commandRunner
+        if Self.demoBundle {
+            configHome = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("data").path
+            additionalPaths = ""
+            executablePath = ""
+            automaticRefresh = false
+            return
+        }
         if let configHomeOverride {
             configHome = configHomeOverride
             return
@@ -208,7 +256,7 @@ final class UsageModel {
     }
 
     func applyPaths(configHome: String, additionalPaths: String, executablePath: String) async -> Bool {
-        guard !isRefreshing, !shuttingDown, fixtureURL == nil else { return false }
+        guard !isRefreshing, !shuttingDown, fixtureURL == nil, !isDemo else { return false }
         isRefreshing = true
         defer {
             isRefreshing = false
@@ -244,6 +292,8 @@ final class UsageModel {
             activity.observe(candidate, at: summaryDate)
             providerFailures = 0
             lastProviderRefresh = nil
+            health.reset()
+            if fixtureURL == nil { await health.refresh() }
             return true
         } catch is CancellationError {
             return false
@@ -268,7 +318,11 @@ final class UsageModel {
     }
     private(set) var executablePath: String
 
+    private static let demoBundle = Bundle.main.object(forInfoDictionaryKey: "AimsUsageDemo") as? Bool == true
+    var isDemo: Bool { Self.demoBundle }
+
     var fixtureURL: URL? {
+        if isDemo { return nil }
         if let path = ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "usage-preview", withExtension: "json")
@@ -278,6 +332,7 @@ final class UsageModel {
 
     /// aims status --json in the preview build, or AIMS_STATUS_FIXTURE.
     var statusFixtureURL: URL? {
+        if isDemo { return nil }
         if let path = ProcessInfo.processInfo.environment["AIMS_STATUS_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "status-preview", withExtension: "json")
@@ -287,6 +342,7 @@ final class UsageModel {
 
     /// aims sessions --json in the preview build, or AIMS_SESSIONS_FIXTURE.
     var sessionsFixtureURL: URL? {
+        if isDemo { return nil }
         if let path = ProcessInfo.processInfo.environment["AIMS_SESSIONS_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "sessions-preview", withExtension: "json")
@@ -465,6 +521,13 @@ final class UsageModel {
         return try await UsageCommand(reportsErrors: true).run(
             executable: executable(at: executablePath), arguments: arguments, configHome: configHome,
             additionalPaths: additionalPaths)
+    }
+
+    private func runBundledAims(_ arguments: [String], additionalSuccessStatuses: Set<Int32>) async throws -> Data {
+        if let commandRunner { return try await commandRunner(arguments) }
+        guard let bundledExecutable else { throw UsageError.missingCLI }
+        return try await UsageCommand(reportsErrors: true, additionalSuccessStatuses: additionalSuccessStatuses).run(
+            executable: bundledExecutable, arguments: arguments, configHome: configHome, additionalPaths: additionalPaths)
     }
 
     private func runCommand(

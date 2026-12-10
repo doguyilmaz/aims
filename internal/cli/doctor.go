@@ -49,11 +49,11 @@ func newDoctorCmd(version string) *cobra.Command {
 			"installed CLIs for local versions/login status and may read the keychain.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if check && fix || logins && (fix || asJSON || check) {
-				return fmt.Errorf("use --fix, --check/--json, or --logins separately")
+			if check && fix || logins && (fix || check) {
+				return fmt.Errorf("use --fix, --check, or --logins separately")
 			}
-			if !logins {
-				return runDoctorCheck(cmd, version, fix, asJSON)
+			if !logins || asJSON {
+				return runDoctorCheck(cmd, version, fix, asJSON, logins)
 			}
 			s := ui.Out
 			problems := 0
@@ -230,7 +230,7 @@ func newDoctorCmd(version string) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&fix, "fix", false, "repair missing links and explicit sharing-policy changes; keep independent content")
 	cmd.Flags().BoolVar(&check, "check", false, "read-only checks without provider commands or credential access (default)")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print a versioned check/repair report without credentials")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print a versioned check/repair report")
 	cmd.Flags().BoolVar(&logins, "logins", false, "also inspect local login status and CLI versions (may invoke providers and the keychain)")
 	return cmd
 }

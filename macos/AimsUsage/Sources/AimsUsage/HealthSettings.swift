@@ -1,0 +1,109 @@
+import SwiftUI
+
+struct HealthSettings: View {
+    let model: UsageModel
+    @State private var showsDetails = false
+
+    private var health: HealthModel { model.health }
+    private var isPreview: Bool { model.fixtureURL != nil }
+
+    var body: some View {
+        Form {
+            if isPreview {
+                Text("Health checks are unavailable in preview.").foregroundStyle(.secondary)
+            } else {
+                controls
+                if let error = health.error {
+                    Label("Health check couldn’t finish", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).help(error)
+                }
+                if let report = health.report {
+                    providersSection(report.providers)
+                    let diagnostics = report.diagnostics
+                    setupSection(report, showsVersion: diagnostics.isEmpty)
+                    if !diagnostics.isEmpty {
+                        Section {
+                            DisclosureGroup(
+                                report.needsAttention ? "Some checks need attention" : "Check details",
+                                isExpanded: $showsDetails
+                            ) {
+                                ForEach(Array(diagnostics.enumerated()), id: \.offset) { _, check in
+                                    HStack {
+                                        Label {
+                                            Text(check.diagnosticTitle)
+                                        } icon: {
+                                            HealthStatusIcon(status: check.status)
+                                        }
+                                        .help(check.message)
+                                        Spacer(minLength: 8)
+                                        HealthActionButton(check: check, health: health)
+                                    }
+                                }
+                            }
+                        } footer: {
+                            versionFooter(report)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .task {
+            if !isPreview { await health.refresh() }
+        }
+    }
+
+    private var controls: some View {
+        HStack {
+            Button("Recheck") { Task { await health.refresh() } }
+            Button("Check sign-ins") {
+                Task {
+                    await health.refresh(checkLogins: true)
+                    showsDetails = true
+                }
+            }
+            .help("Check whether accounts are signed in. This may access the keychain.")
+            if health.report?.profileCount == 0 && model.setupSkipped {
+                Button("Show setup again") { model.resetSetup() }
+            }
+            if health.isBusy { ProgressView().controlSize(.small).padding(.leading, 4) }
+        }
+        .disabled(health.isBusy)
+    }
+
+    private func providersSection(_ providers: [DoctorReport.Provider]) -> some View {
+        Section("Providers") {
+            if providers.isEmpty {
+                Text("No supported providers found.").foregroundStyle(.secondary)
+            }
+            ForEach(providers) { provider in
+                DoctorProviderRow(provider: provider, model: model)
+            }
+        }
+    }
+
+    private func setupSection(_ report: DoctorReport, showsVersion: Bool) -> some View {
+        Section {
+            ForEach(report.integrations) { integration in
+                HStack {
+                    HealthStatusIcon(status: integration.check.status)
+                    Text(integration.title)
+                    Spacer()
+                    Text(integration.summary).foregroundStyle(.secondary)
+                    HealthActionButton(check: integration.check, health: health)
+                }
+            }
+        } header: {
+            Text("Setup")
+        } footer: {
+            if showsVersion { versionFooter(report) }
+        }
+    }
+
+    @ViewBuilder private func versionFooter(_ report: DoctorReport) -> some View {
+        if let version = report.displayVersion, let fullVersion = report.aimsVersion {
+            Text("aims \(version)").font(.caption).foregroundStyle(.secondary)
+                .help("aims \(fullVersion)")
+        }
+    }
+}

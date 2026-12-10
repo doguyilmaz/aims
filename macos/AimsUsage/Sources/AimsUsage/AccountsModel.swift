@@ -20,16 +20,19 @@ final class AccountsModel {
     /// The preview build: nothing can be changed.
     let readOnly: Bool
     private let terminalCommand: (([String]) throws -> AccountTerminalCommand)?
+    private let terminalDidFinish: (@MainActor () async -> Void)?
     private let run: @MainActor ([String]) async throws -> Data
 
     static let global = "every account"
 
     init(
         readOnly: Bool = false, terminalCommand: (([String]) throws -> AccountTerminalCommand)? = nil,
+        terminalDidFinish: (@MainActor () async -> Void)? = nil,
         run: @escaping @MainActor ([String]) async throws -> Data
     ) {
         self.readOnly = readOnly
         self.terminalCommand = terminalCommand
+        self.terminalDidFinish = terminalDidFinish
         self.run = run
     }
 
@@ -140,7 +143,13 @@ final class AccountsModel {
         changeErrors[key] = nil
         defer { changing.remove(key) }
         do {
-            try await terminalCommand(arguments).open()
+            let script = try await terminalCommand(arguments).open()
+            if let terminalDidFinish {
+                Task {
+                    do { try await AccountTerminalCommand.waitForExit(script) } catch { return }
+                    await terminalDidFinish()
+                }
+            }
             verifiedAccounts[key] = nil
             return true
         } catch {

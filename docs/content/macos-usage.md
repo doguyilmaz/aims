@@ -20,7 +20,7 @@ aims app
 
 On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
 
-Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in their own CLIs. For a custom `AIMS_HOME`, choose that folder in **Settings → General → Advanced**; files are not moved.
+With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on the login keepalive. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → General → Advanced**.
 
 ## Make it yours
 
@@ -37,6 +37,7 @@ Use `aims init` to set up Claude/Codex accounts. Authenticate other providers in
 | Keep an account out of automatic switching | Settings → Accounts → account menu → Pause rotation |
 | Change account choice or order | Settings → Accounts → Advanced |
 | Set when aims switches accounts | Settings → Accounts → Advanced → Every account, or account menu → Limits |
+| Check shared folders and integrations | Settings → Health |
 
 **Settings → Accounts** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
 
@@ -45,6 +46,12 @@ A paused account stays available for an explicit `@profile` start. In **Advanced
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
 
 If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
+
+## Health
+
+**Settings → Health** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on the login keepalive directly. Actions that need input open in Terminal.
+
+Choose **Check logins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
 
 ## Sessions
 
@@ -99,3 +106,7 @@ For a direct app install, **More → Terminal command…** or **Settings → Gen
 Sparkle checks every hour and installs a new release without asking, which reopens the app; it updates the app, Dock and bundled CLI together. Development builds have no update feed. While automatic checks are on, the app also looks every hour at the `aims` on your PATH: an older release installed by Homebrew, npm or the install script is upgraded in the background with its own installer, logged to `cli-update.log` in the aims cache folder. For Homebrew that is `brew update` and an upgrade of the aims cask alone, without cleanup or autoremove, so no other package changes. Provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
 
 [Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
+
+## Try the setup and health demo
+
+From a source checkout, run `scripts/demo-app.sh` for a fresh setup or `scripts/demo-app.sh --with-accounts` for example profiles with a repairable Health check. Add `--build-only` to build without launching. The script prints the app and a matching CLI command. The demo uses a separate preferences domain, scratch data and simulated providers and keepalive. Updates are disabled.
