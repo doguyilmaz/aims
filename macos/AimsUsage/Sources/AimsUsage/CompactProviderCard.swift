@@ -73,11 +73,6 @@ struct CompactProviderCard: View {
                                             .help(
                                                 [amount.usedLabel(locale: locale), ProviderStyle.planLabel(row.plan)]
                                                     .compactMap { $0 }.joined(separator: " · "))
-                                    } else if provider.id == "claude", state.isCurrent, let observedAt = row.observedAt
-                                    {
-                                        let updated =
-                                            "Updated \(ReadingState.timeAgo(since: observedAt, now: context.date))"
-                                        Text(updated).help(wait ?? ProviderStyle.planLabel(row.plan) ?? updated)
                                     } else if let plan = ProviderStyle.planLabel(row.plan) {
                                         Text(plan)
                                     }
