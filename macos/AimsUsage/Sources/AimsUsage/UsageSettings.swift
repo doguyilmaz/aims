@@ -105,7 +105,12 @@ struct UsageSettings: View {
     }
 
     private var generalSettings: some View {
-        Form {
+        let groups = (model.snapshot?.providers ?? []).reduce(into: [Int: [UsageProvider]]()) { groups, provider in
+            if provider.installed, let interval = provider.refreshInterval, interval > 0 {
+                groups[interval, default: []].append(provider)
+            }
+        }
+        return Form {
             Section("Appearance") {
                 Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent)
                 Toggle("Use slim scrollbars", isOn: $model.slimScrollbars)
@@ -114,17 +119,25 @@ struct UsageSettings: View {
             }
             Section {
                 Toggle("Refresh providers automatically", isOn: $model.automaticRefresh)
-                Picker("Check provider quotas", selection: $model.refreshCadence) {
-                    ForEach(RefreshPolicy.Cadence.allCases, id: \.self) { cadence in
-                        Text(cadence.title).tag(cadence)
-                    }
-                }.disabled(!model.automaticRefresh)
+                ForEach(groups.keys.sorted(), id: \.self) { interval in
+                    let providers = groups[interval] ?? []
+                    let names = providers.map(ProviderStyle.title).joined(separator: " · ")
+                    let duration = interval.isMultiple(of: 60) ? "\(interval / 60) min" : "\(interval) sec"
+                    let reasons = Set(providers.map { provider in
+                        switch provider.id {
+                        case "claude": "Claude limits how often usage can be read."
+                        case "agy": "Antigravity asks for Google verification when read often."
+                        default: "Each check starts the tool briefly."
+                        }
+                    })
+                    LabeledContent(names, value: "Every \(duration)")
+                        .opacity(model.automaticRefresh ? 1 : 0.5)
+                        .help(reasons.sorted().joined(separator: " "))
+                }
             } header: {
                 Text("Refresh")
             } footer: {
-                Text(
-                    "Adaptive checks more often near a limit and less often when idle. Each Claude account is checked at most once every 5 minutes, including manual refreshes. The local cache is checked every minute."
-                )
+                Text(model.automaticRefresh ? "Live Claude sessions update as you work." : "Manual refresh only.")
             }
             Section("Updates") { AppUpdateSettings(updater: model.updater) }
             if !model.isDemo {

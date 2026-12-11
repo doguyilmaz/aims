@@ -90,6 +90,59 @@ esac
 	}
 }
 
+func TestBulkUsageRefreshesCodexWhenDue(t *testing.T) {
+	testutil.Sandbox(t)
+	testutil.Fakes(t)
+	if _, err := config.Update(func(c *config.Config) error {
+		c.Tools["codex"].Profiles["work"] = &config.Profile{}
+		c.Tools["codex"].Order = []string{"work"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clock := config.Now
+	t.Cleanup(func() { config.Now = clock })
+	start := time.Now().UTC()
+	now := start
+	config.Now = func() time.Time { return now }
+	for _, step := range []struct {
+		elapsed, attempted time.Duration
+		args               []string
+	}{
+		{0, 0, nil},
+		{104 * time.Second, 0, nil},
+		{105 * time.Second, 105 * time.Second, nil},
+		{106 * time.Second, 106 * time.Second, []string{"codex"}},
+		{107 * time.Second, 107 * time.Second, []string{"--force"}},
+	} {
+		now = start.Add(step.elapsed)
+		var out bytes.Buffer
+		root := newRoot("v1.0.0")
+		root.SetOut(&out)
+		root.SetArgs(append([]string{"usage", "--refresh", "--json"}, step.args...))
+		if err := root.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var snapshot usage.Snapshot
+		if err := json.Unmarshal(out.Bytes(), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]int{"claude": 300, "codex": 120, "kiro": 120, "grok": 120, "agy": 900, "opencode": 120}
+		for _, provider := range snapshot.Providers {
+			if provider.RefreshInterval != want[provider.ID] || provider.RefreshInterval == 0 {
+				t.Errorf("%s refreshInterval = %d, want %d", provider.ID, provider.RefreshInterval, want[provider.ID])
+			}
+		}
+		i := slices.IndexFunc(snapshot.Providers, func(p usage.Provider) bool { return p.ID == "codex" })
+		if i < 0 || len(snapshot.Providers[i].Rows) != 1 {
+			t.Fatalf("usage snapshot did not report the Codex account: %+v", snapshot.Providers)
+		}
+		if at := snapshot.Providers[i].Rows[0].AttemptedAt; !at.Equal(start.Add(step.attempted)) {
+			t.Errorf("at %v with %v, last attempt was %v, want %v", step.elapsed, step.args, at, start.Add(step.attempted))
+		}
+	}
+}
+
 func TestClaudeRefreshUsesThePassiveReaderAndKeepsTheLastMeasurement(t *testing.T) {
 	testutil.Sandbox(t)
 	bin, err := os.Executable()

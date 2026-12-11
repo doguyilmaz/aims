@@ -75,9 +75,9 @@ func TestLegacyKiroExpiryIsNotASignInOrAnHourlyWait(t *testing.T) {
 
 func TestOnlyAntigravityWaitsLongerBetweenBulkReads(t *testing.T) {
 	now := time.Now()
-	r := Reading{AttemptedAt: now.Add(-6 * time.Minute)}
+	r := Reading{AttemptedAt: now.Add(-2 * time.Minute)}
 	if !due("kiro", r, now) || !due("grok", r, now) || !due("opencode", r, now) {
-		t.Fatal("a 6 minute old reading is not due")
+		t.Fatal("a 2 minute old reading is not due")
 	}
 	if due("agy", r, now) || !due("agy", Reading{AttemptedAt: now.Add(-15 * time.Minute)}, now) {
 		t.Fatal("Antigravity is not asked every 15 minutes")

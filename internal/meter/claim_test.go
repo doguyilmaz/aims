@@ -48,7 +48,9 @@ func useMeters(t *testing.T, ms ...Meter) {
 func TestConcurrentBulkRefreshesAskAToolOnce(t *testing.T) {
 	var calls atomic.Int32
 	started, finish := make(chan struct{}), make(chan struct{})
-	useMeters(t, blockingMeter{id: "fixture", calls: &calls, started: started, finish: finish})
+	m := blockingMeter{id: "kiro", calls: &calls, started: started, finish: finish}
+	useMeters(t, m)
+	t.Setenv("AIMS_KIRO_BIN", m.Bin())
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if _, err := Refresh(t.Context()); err != nil {
@@ -69,7 +71,7 @@ func TestConcurrentBulkRefreshesAskAToolOnce(t *testing.T) {
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("provider asked %d times", n)
 	}
-	if got := loadReadings()["fixture"]; got.Plan != "fresh" {
+	if got := loadReadings()["kiro"]; got.Plan != "fresh" {
 		t.Fatalf("reading lost: %+v", got)
 	}
 	if c := loadClaims(); len(c) != 0 {
@@ -145,7 +147,9 @@ func TestNamedRefreshWaitsForAReadInProgress(t *testing.T) {
 
 func TestUnwritableClaimStillRefreshes(t *testing.T) {
 	var calls atomic.Int32
-	useMeters(t, blockingMeter{id: "fixture", calls: &calls})
+	m := blockingMeter{id: "kiro", calls: &calls}
+	useMeters(t, m)
+	t.Setenv("AIMS_KIRO_BIN", m.Bin())
 	if err := os.MkdirAll(claimsPath(), 0o700); err != nil {
 		t.Fatal(err)
 	}

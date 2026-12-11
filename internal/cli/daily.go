@@ -69,7 +69,7 @@ aims status --json --meters   # Grok and OpenCode profiles too`,
 				ids = []tool.ID{a.ID()}
 			}
 			if live {
-				if err := checkLive(cmd.Context(), ids, asJSON, false); err != nil {
+				if err := checkLive(cmd.Context(), ids, asJSON, nil); err != nil {
 					return err
 				}
 			}
@@ -86,7 +86,7 @@ aims status --json --meters   # Grok and OpenCode profiles too`,
 	return cmd
 }
 
-func checkLive(ctx context.Context, ids []tool.ID, quiet, usageOnly bool) error {
+func checkLive(ctx context.Context, ids []tool.ID, quiet bool, readUsage func(context.Context, *config.Config, tool.Adapter, string) (tool.Probe, error)) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -104,8 +104,8 @@ func checkLive(ctx context.Context, ids []tool.ID, quiet, usageOnly bool) error 
 			var p tool.Probe
 			var readErr error
 			run := func() {
-				if usageOnly {
-					p, readErr = profiles.ReadUsage(ctx, cfg, a, n)
+				if readUsage != nil {
+					p, readErr = readUsage(ctx, cfg, a, n)
 				} else {
 					p = profiles.Live(ctx, cfg, a, n)
 				}
@@ -224,16 +224,20 @@ aims usage agy`,
 			}
 			core := filter == "" || filter == "claude" || filter == "codex"
 			if live && core {
-				if err := checkLive(cmd.Context(), ids, asJSON, false); err != nil {
+				if err := checkLive(cmd.Context(), ids, asJSON, nil); err != nil {
 					return err
 				}
 			}
 			if refresh && core {
 				refreshIDs := ids
+				readUsage := profiles.ReadUsage
 				if filter == "" {
-					refreshIDs = []tool.ID{"claude", "codex"}
+					refreshIDs = tools.IDs()
+					if !force {
+						readUsage = profiles.ReadUsageIfDue
+					}
 				}
-				if err := checkLive(cmd.Context(), refreshIDs, asJSON, true); err != nil {
+				if err := checkLive(cmd.Context(), refreshIDs, asJSON, readUsage); err != nil {
 					return err
 				}
 			}
@@ -305,7 +309,7 @@ aims usage agy`,
 	}
 	cmd.Flags().BoolVar(&live, "live", false, "ask the providers first (Codex: free account API; Claude: a one-word prompt; other tools: their usage commands)")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh quotas without a model prompt; Claude reads its existing OAuth session without renewing credentials")
-	cmd.Flags().BoolVar(&force, "force", false, "with --refresh, ask all meters even when their next refresh is not due")
+	cmd.Flags().BoolVar(&force, "force", false, "with --refresh, ask Codex and all meters even when their next refresh is not due")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the versioned usage snapshot without credentials or account e-mail")
 	cmd.Flags().BoolVar(&history, "history", false, "with --json, add each window's usage over the last 14 days")
 	cmd.MarkFlagsMutuallyExclusive("live", "refresh")

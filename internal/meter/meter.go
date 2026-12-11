@@ -196,13 +196,16 @@ const readTimeout = 45 * time.Second
 // that home's background service, each OpenCode one a private server.
 const readsPerMeter = 2
 
-// A refresh of every tool (the app's timer, keepalive) asks each one at most
-// this often; naming a tool asks it now. Antigravity puts accounts that read
-// often behind a Google verification, so it is asked less often.
-const (
-	bulkInterval = 5 * time.Minute
-	agyInterval  = 15 * time.Minute
-)
+func RefreshInterval(id string) time.Duration {
+	switch id {
+	case "agy":
+		return 15 * time.Minute
+	case "kiro", "grok", "opencode":
+		return 2 * time.Minute
+	default:
+		return 0
+	}
+}
 
 var all = []Meter{kiro{}, grok{}, agy{}, opencode{}}
 
@@ -363,17 +366,13 @@ func RowID(r Row, i int) string {
 // RowKey is row i's key in the usage history of the reading keyed key.
 func RowKey(key string, r Row, i int) string { return key + "/" + RowID(r, i) }
 
-// Older caches overwrote At on failure. That observation time cannot be
-// recovered, so retain the numbers with unknown age instead of inventing one.
 // due reports whether a refresh of every tool should ask this one again.
 func due(id string, last Reading, now time.Time) bool {
-	wait := bulkInterval
-	if id == (agy{}).ID() {
-		wait = agyInterval
-	}
-	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= wait
+	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= RefreshInterval(id)-tool.IntervalSlack
 }
 
+// Older caches overwrote At on failure. That observation time cannot be
+// recovered, so retain the numbers with unknown age instead of inventing one.
 func observedReading(r Reading) Reading {
 	if r.Error == kiroLegacyExpired {
 		r.Error = KiroRenewPending
