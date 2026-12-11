@@ -4,22 +4,16 @@ import UsageCore
 
 @testable import AimsUsage
 
-@MainActor @Test func fixedRefreshUsesTheChosenIntervalAndRemembersIt() throws {
+@MainActor @Test func automaticRefreshPreferenceIsRemembered() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(false, forKey: "automaticRefresh")
     let model = UsageModel(configHomeOverride: "one", pathDefaults: defaults)
     #expect(!model.automaticRefresh)
-    #expect(model.refreshCadence == .adaptive)
-    model.refreshCadence = .fifteenMinutes
     model.automaticRefresh = true
-    #expect(model.providerRefreshDue)
-    #expect(model.providerRefreshInterval == .seconds(900))
     let reopened = UsageModel(configHomeOverride: "one", pathDefaults: defaults)
-    #expect(reopened.automaticRefresh && reopened.refreshCadence == .fifteenMinutes)
-    defaults.set(7, forKey: "providerRefreshMinutes")
-    #expect(UsageModel(pathDefaults: defaults).refreshCadence == .adaptive)
+    #expect(reopened.automaticRefresh)
 }
 
 @MainActor @Test func localChangesReloadWithoutAProviderRequestOrMaskingRefreshFailure() async {
@@ -206,16 +200,20 @@ import UsageCore
             return fixture.reading()
         })
     await model.reloadCached()
-    #expect(model.providerRefreshInterval == RefreshPolicy.standard)
-    await model.refresh()
-    #expect(model.providerRefreshInterval == .seconds(600))
+    #expect(model.providerRefreshDue)
+    fixture.failProvider = true
+    await model.refresh(force: false)
+    #expect(model.providerRefreshInterval == .seconds(120))
+    #expect(!model.providerRefreshDue)
     await model.reloadCached()
-    #expect(model.providerRefreshInterval == .seconds(600))
-    await model.refresh()
-    #expect(model.providerRefreshInterval == RefreshPolicy.idle)
+    #expect(!model.providerRefreshDue)
+    for seconds in [240, 480, 600, 600] {
+        await model.refresh()
+        #expect(model.providerRefreshInterval == .seconds(seconds))
+    }
     fixture.failProvider = false
     await model.refresh()
-    #expect(model.providerRefreshInterval == RefreshPolicy.standard)
+    #expect(model.providerRefreshDue)
 }
 
 @MainActor @Test func historyIsReadWithACachedReadAtMostEveryFifteenMinutesAndKept() async {

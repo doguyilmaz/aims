@@ -21,6 +21,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tool/claude"
+	"github.com/doguyilmaz/aims/internal/tool/codex"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
@@ -905,12 +906,20 @@ func Live(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) 
 // ReadUsage updates observation caches without changing manual routing/login
 // marks. A passive usage display must not clear a profile's existing busy mark.
 func ReadUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (tool.Probe, error) {
+	return readUsage(ctx, cfg, a, name, false)
+}
+
+func ReadUsageIfDue(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (tool.Probe, error) {
+	return readUsage(ctx, cfg, a, name, true)
+}
+
+func readUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name string, dueOnly bool) (tool.Probe, error) {
 	id := a.ID()
-	if id == "claude" {
-		if cfg.Tools[id] == nil || cfg.Tools[id].Profiles[name] == nil || cfg.Tools[id].Profiles[name].Purge != nil {
-			return tool.Probe{}, config.ErrProfileChanged
-		}
-		unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), "claude-usage-"+name), 0)
+	if id == claude.ID && (cfg.Tools[id] == nil || cfg.Tools[id].Profiles[name] == nil || cfg.Tools[id].Profiles[name].Purge != nil) {
+		return tool.Probe{}, config.ErrProfileChanged
+	}
+	if id == claude.ID || id == codex.ID {
+		unlock, ok, err := fsx.Lock(filepath.Join(config.Home(), string(id)+"-usage-"+name), 0)
 		if err != nil {
 			return tool.Probe{}, err
 		}
@@ -921,7 +930,8 @@ func ReadUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 	}
 	ps := config.LoadStateFor(cfg).Get(id, name)
 	now := config.Now()
-	if now.Before(ps.UsageRestUntil) || id == "claude" && now.Before(ps.UsageReadAt.Add(claude.UsageInterval)) {
+	if now.Before(ps.UsageRestUntil) || id == claude.ID && now.Before(ps.UsageReadAt.Add(claude.UsageInterval-tool.IntervalSlack)) ||
+		id == codex.ID && dueOnly && !ps.UsageReadAt.After(now) && now.Sub(ps.UsageReadAt) < codex.UsageInterval-tool.IntervalSlack {
 		return cachedUsage(ps), nil
 	}
 	if err := ctx.Err(); err != nil {

@@ -426,6 +426,10 @@ func WeeklyWindow(label string) bool {
 	return err == nil && d == 7*24*time.Hour
 }
 
+// IntervalSlack lets a refresh interval count as passed this much early: reads
+// record their time when they end, and the app asks again on a one-minute tick.
+const IntervalSlack = 15 * time.Second
+
 // ProbeStatus is the outcome of a Probe.
 type ProbeStatus string
 

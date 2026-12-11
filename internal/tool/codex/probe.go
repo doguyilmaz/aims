@@ -13,6 +13,8 @@ import (
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
+const UsageInterval = 2 * time.Minute
+
 // Probe asks `codex app-server` (JSON-RPC over stdio) for the account and its
 // rate limits. Neither call spends tokens.
 func (*Adapter) Probe(ctx context.Context, h tool.Home) tool.Probe { return probe(ctx, h, false) }

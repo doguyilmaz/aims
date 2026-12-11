@@ -207,10 +207,8 @@ final class UsageModel {
         })
     private var command: UsageCommand?
     private var shuttingDown = false
-    /// Nil until the first provider refresh, so one is due at once.
-    private var lastProviderRefresh: ContinuousClock.Instant?
+    private var retryProviderRefreshAt: ContinuousClock.Instant?
     private var providerFailures = 0
-    private var activity = UsageActivity()
     private var providerRefreshError: String?
     private let commandRunner: (@MainActor ([String]) async throws -> Data)?
 
@@ -224,8 +222,6 @@ final class UsageModel {
         skippedSetupSteps = Set(skippedSteps.compactMap(SetupStep.init(rawValue:)))
         setupInProgress = pathDefaults.bool(forKey: "setupInProgress")
         automaticRefresh = pathDefaults.object(forKey: "automaticRefresh") as? Bool ?? true
-        refreshCadence =
-            RefreshPolicy.Cadence(rawValue: pathDefaults.integer(forKey: "providerRefreshMinutes")) ?? .adaptive
         additionalPaths = pathDefaults.string(forKey: "additionalPaths") ?? ""
         executablePath = pathDefaults.string(forKey: "executablePath") ?? ""
         self.commandRunner = commandRunner
@@ -304,10 +300,8 @@ final class UsageModel {
             summaryDate = Date()
             providerRefreshError = nil
             error = nil
-            activity = UsageActivity()
-            activity.observe(candidate, at: summaryDate)
             providerFailures = 0
-            lastProviderRefresh = nil
+            retryProviderRefreshAt = nil
             health.reset()
             if fixtureURL == nil { await health.refresh() }
             return true
@@ -325,9 +319,6 @@ final class UsageModel {
     }
     var automaticRefresh: Bool {
         didSet { pathDefaults.set(automaticRefresh, forKey: "automaticRefresh") }
-    }
-    var refreshCadence: RefreshPolicy.Cadence {
-        didSet { pathDefaults.set(refreshCadence.rawValue, forKey: "providerRefreshMinutes") }
     }
     var showMenuPercent = UserDefaults.standard.object(forKey: "showMenuPercent") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showMenuPercent, forKey: "showMenuPercent") }
@@ -389,8 +380,10 @@ final class UsageModel {
     func run() async {
         await readSnapshot(live: false, preserveRefreshError: false)
         if automaticRefresh && fixtureURL == nil { await refresh(force: false) }
+        var tick = ContinuousClock.now
         while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            tick = max(tick.advanced(by: .seconds(60)), .now)
+            do { try await Task.sleep(until: tick, clock: .continuous) } catch { return }
             summaryDate = Date()
             if automaticRefresh && fixtureURL == nil && providerRefreshDue {
                 await refresh(force: false)
@@ -400,14 +393,12 @@ final class UsageModel {
         }
     }
 
-    /// Recomputed on every tick, so usage that starts rising in a cached reload shortens an idle wait.
     var providerRefreshInterval: Duration {
-        RefreshPolicy.interval(
-            snapshot: snapshot, activity: activity, now: Date(), failures: providerFailures, cadence: refreshCadence)
+        .seconds(min(60 * (1 << providerFailures), 600))
     }
 
     var providerRefreshDue: Bool {
-        lastProviderRefresh.map { ContinuousClock.now >= $0.advanced(by: providerRefreshInterval) } ?? true
+        retryProviderRefreshAt.map { ContinuousClock.now >= $0 } ?? true
     }
 
     // Other aims sessions/status hooks may update caches between API polls.
@@ -446,7 +437,6 @@ final class UsageModel {
         defer {
             isRefreshing = false
             command = nil
-            if live && provider == nil { lastProviderRefresh = .now }
         }
         // A quota refresh stays as it was; the history comes with a cached read.
         let readsHistory = historyDue && !(live && provider == nil)
@@ -458,14 +448,19 @@ final class UsageModel {
             snapshot = reading
             if readsHistory { keepHistory(of: reading) }
             summaryDate = Date()
-            activity.observe(reading, at: summaryDate)
-            if live && provider == nil { providerFailures = 0 }
+            if live && provider == nil {
+                providerFailures = 0
+                retryProviderRefreshAt = nil
+            }
             if !preserveRefreshError { providerRefreshError = nil }
             error = providerRefreshError
         } catch is CancellationError {
         } catch {
             if live { providerRefreshError = error.localizedDescription }
-            if live && provider == nil { providerFailures += 1 }
+            if live && provider == nil {
+                providerFailures = min(providerFailures + 1, 4)
+                retryProviderRefreshAt = ContinuousClock.now.advanced(by: providerRefreshInterval)
+            }
             self.error = error.localizedDescription
         }
     }

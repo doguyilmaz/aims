@@ -168,7 +168,7 @@ struct UsageDashboard: View {
             } else if model.isRefreshing {
                 Text("Refreshing…")
             } else {
-                Text(model.automaticRefresh ? model.refreshCadence.title : "Manual refresh")
+                Text(model.automaticRefresh ? "Automatic" : "Manual refresh")
             }
             Spacer()
             if let reminders = model.snapshot?.customResets, !reminders.isEmpty {

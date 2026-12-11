@@ -8,7 +8,7 @@ import Testing
         Data(
             #"""
             {"schemaVersion":1,"generatedAt":"2026-11-12T00:00:00.123456Z","providers":[
-              {"id":"codex","name":"Codex","installed":true,"rows":[
+              {"id":"codex","name":"Codex","installed":true,"refreshInterval":120,"rows":[
                 {"id":"personal","name":"personal","windows":[{"label":"5h","pct":91,"resetsAt":"2026-11-12T01:00:00Z"}],"bankedResets":{"available":2,"credits":null},"observedAt":"2026-11-11T23:00:00Z"},
                 {"id":"work","name":"work","windows":[],"bankedResets":null}]},
               {"id":"agy","name":"Antigravity","installed":true,"rows":[
@@ -16,6 +16,8 @@ import Testing
                 {"id":"carbon","name":"Gemini 4 Carbon","windows":[]}]}]}
             """#.utf8))
     #expect(snapshot.providers.count == 2)
+    #expect(snapshot.providers[0].refreshInterval == 120)
+    #expect(snapshot.providers[1].refreshInterval == nil)
     #expect(snapshot.providers[0].rows[0].bankedResets?.available == 2)
     #expect(snapshot.providers[0].rows[0].bankedResets?.credits == nil)
     #expect(snapshot.providers[0].rows[1].bankedResets == nil)

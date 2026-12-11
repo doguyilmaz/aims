@@ -13,6 +13,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tool/claude"
+	"github.com/doguyilmaz/aims/internal/tool/codex"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/usagehist"
 )
@@ -31,13 +32,14 @@ type Snapshot struct {
 }
 
 type Provider struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Installed   bool      `json:"installed"`
-	Rows        []Row     `json:"rows"`
-	Error       string    `json:"error,omitempty"`
-	ErrorKind   string    `json:"errorKind,omitempty"`
-	AttemptedAt time.Time `json:"attemptedAt,omitzero"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Installed       bool      `json:"installed"`
+	Rows            []Row     `json:"rows"`
+	Error           string    `json:"error,omitempty"`
+	ErrorKind       string    `json:"errorKind,omitempty"`
+	AttemptedAt     time.Time `json:"attemptedAt,omitzero"`
+	RefreshInterval int       `json:"refreshInterval,omitempty"`
 }
 
 type Row struct {
@@ -77,6 +79,12 @@ func Load(filter string) (Snapshot, error) {
 	for _, id := range tools.IDs() {
 		a := tools.Get(id)
 		p := Provider{ID: string(id), Name: a.Title(), Installed: profiles.Bin(a) != "", Rows: []Row{}}
+		switch id {
+		case claude.ID:
+			p.RefreshInterval = int(claude.UsageInterval / time.Second)
+		case codex.ID:
+			p.RefreshInterval = int(codex.UsageInterval / time.Second)
+		}
 		if observationErr != nil {
 			p.Error = "Usage observation cache could not be read; usage-observations.json was left unchanged. Run aims doctor --check."
 			p.ErrorKind = meter.KindFailed
@@ -151,7 +159,7 @@ func Load(filter string) (Snapshot, error) {
 // before; with profiles, one row per profile reading, each with its own error,
 // plus the tool's own login while no profile adopted it.
 func meterProvider(id, name string, ms []meter.Status) Provider {
-	p := Provider{ID: id, Name: name, Rows: []Row{}}
+	p := Provider{ID: id, Name: name, Rows: []Row{}, RefreshInterval: int(meter.RefreshInterval(id) / time.Second)}
 	for _, m := range ms {
 		p.Installed = p.Installed || m.Installed
 	}

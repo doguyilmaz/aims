@@ -54,10 +54,10 @@ func TestMeterSignInRequiresConsecutiveFailures(t *testing.T) {
 		id, message string
 		interval    time.Duration
 	}{
-		{"agy", AgySignedOut, agyInterval},
-		{"kiro", KiroSignedOut, bulkInterval},
-		{"grok", GrokSignedOut, bulkInterval},
-		{"opencode", OpenCodeSignedOut, bulkInterval},
+		{"agy", AgySignedOut, 15*time.Minute - tool.IntervalSlack},
+		{"kiro", KiroSignedOut, 2*time.Minute - tool.IntervalSlack},
+		{"grok", GrokSignedOut, 2*time.Minute - tool.IntervalSlack},
+		{"opencode", OpenCodeSignedOut, 2*time.Minute - tool.IntervalSlack},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			calls := 0
@@ -125,7 +125,7 @@ func TestMeterVerificationIsConfirmedImmediately(t *testing.T) {
 	if kind != KindSignIn || text != AgyVerify {
 		t.Errorf("verification error = %q (%s)", text, kind)
 	}
-	if r := got[0].Reading; due("agy", r, r.AttemptedAt.Add(agyInterval-time.Second)) || !due("agy", r, r.AttemptedAt.Add(agyInterval)) {
+	if r := got[0].Reading; due("agy", r, r.AttemptedAt.Add(15*time.Minute-tool.IntervalSlack-time.Second)) || !due("agy", r, r.AttemptedAt.Add(15*time.Minute-tool.IntervalSlack)) {
 		t.Errorf("verification was not rechecked at the normal interval: %+v", r)
 	}
 }
@@ -139,7 +139,7 @@ func TestLegacyMeterSignInRemainsConfirmed(t *testing.T) {
 	if text, kind := (Status{Reading: r}).UserError(); kind != KindSignIn || text != AgySignedOut {
 		t.Errorf("legacy sign-in error = %q (%s)", text, kind)
 	}
-	if due("agy", r, r.AttemptedAt.Add(agyInterval-time.Second)) || !due("agy", r, r.AttemptedAt.Add(agyInterval)) {
+	if due("agy", r, r.AttemptedAt.Add(15*time.Minute-tool.IntervalSlack-time.Second)) || !due("agy", r, r.AttemptedAt.Add(15*time.Minute-tool.IntervalSlack)) {
 		t.Errorf("legacy sign-in error was not rechecked at the normal interval: %+v", r)
 	}
 }
@@ -293,28 +293,30 @@ func TestRefreshOfEveryToolSparesRecentlyAskedOnes(t *testing.T) {
 	t.Cleanup(func() { all, config.Now = originalMeters, originalClock })
 	now := time.Now().UTC()
 	config.Now = func() time.Time { return now }
-	calls := map[string]*int{"recent": new(int), "stale": new(int), "verify": new(int)}
+	calls := map[string]*int{"grok": new(int), "kiro": new(int), "agy": new(int)}
 	all = nil
 	for id, n := range calls {
-		all = append(all, fixtureMeter{id: id, calls: n})
+		m := fixtureMeter{id: id, calls: n}
+		all = append(all, m)
+		t.Setenv("AIMS_"+strings.ToUpper(id)+"_BIN", m.Bin())
 	}
 	if err := fsx.WriteJSON(path(), map[string]Reading{
-		"recent": {AttemptedAt: now.Add(-2 * time.Minute)},
-		"stale":  {AttemptedAt: now.Add(-20 * time.Minute)},
-		"verify": {Error: AgyVerify, AttemptedAt: now.Add(-2 * time.Minute)},
+		"grok": {AttemptedAt: now.Add(-time.Minute)},
+		"kiro": {AttemptedAt: now.Add(-2 * time.Minute)},
+		"agy":  {Error: AgyVerify, AttemptedAt: now.Add(-2 * time.Minute)},
 	}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Refresh(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if *calls["recent"] != 0 || *calls["stale"] != 1 || *calls["verify"] != 0 {
-		t.Fatalf("every-tool refresh asked recent=%d stale=%d verify=%d", *calls["recent"], *calls["stale"], *calls["verify"])
+	if *calls["grok"] != 0 || *calls["kiro"] != 1 || *calls["agy"] != 0 {
+		t.Fatalf("every-tool refresh asked grok=%d kiro=%d agy=%d", *calls["grok"], *calls["kiro"], *calls["agy"])
 	}
-	if _, err := Refresh(t.Context(), "verify"); err != nil {
+	if _, err := Refresh(t.Context(), "agy"); err != nil {
 		t.Fatal(err)
 	}
-	if *calls["verify"] != 1 {
+	if *calls["agy"] != 1 {
 		t.Fatal("naming a tool did not ask it")
 	}
 }

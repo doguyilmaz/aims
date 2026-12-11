@@ -117,7 +117,7 @@ Without `@profile`, an interactive session is watched and moves to the next usab
 
 ### `aims grok [args]`
 
-Run `grok` as the active [Grok account](#grok-and-opencode-accounts), or the first usable one in order when it is limited, logged out or on hold; aims says which. With none usable it starts on the active one and warns. Limits come from the last reading, read again first (at most 5 seconds) when it is missing or older than 5 minutes. All arguments go to `grok`. `aims grok@work` pins the account. A running Grok session never changes account. Without Grok profiles it is plain `grok`.
+Run `grok` as the active [Grok account](#grok-and-opencode-accounts), or the first usable one in order when it is limited, logged out or on hold; aims says which. With none usable it starts on the active one and warns. Limits come from the last reading, read again first (at most 5 seconds) when it is missing or at least 2 minutes old. All arguments go to `grok`. `aims grok@work` pins the account. A running Grok session never changes account. Without Grok profiles it is plain `grok`.
 
 ### `aims run <tool>[@profile] [args]`
 

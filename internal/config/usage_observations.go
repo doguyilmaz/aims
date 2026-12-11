@@ -202,8 +202,8 @@ func overlayUsageObservations(cfg *Config, state, raw State) error {
 			ps := state.Get(id, name)
 			ps.Generation = p.Generation
 			state[id][name] = ps
+			ps.UsageReadAt = entry.AttemptedAt
 			if id == "claude" {
-				ps.UsageReadAt = entry.AttemptedAt
 				ps.UsageRestUntil = entry.RestUntil
 				ps.UsageRateLimits = entry.RateLimits
 				if !entry.RestUntil.IsZero() {

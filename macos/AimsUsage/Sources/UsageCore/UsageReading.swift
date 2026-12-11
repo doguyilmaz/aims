@@ -11,11 +11,6 @@ public enum ReadingState: Equatable, Sendable {
     case failed(lastGood: Date?)
     case rateLimited(lastGood: Date?)
 
-    /// A fixed 45 minutes rather than a multiple of the refresh interval: it is
-    /// more than twice the longest adaptive interval (10 min idle, also the
-    /// back-off cap) plus Antigravity's own 15 minute cap, so a reading turns
-    /// stale only once two scheduled refreshes missed it, and readings do not
-    /// flip between stale and current as the interval adapts.
     public static let staleAfter: TimeInterval = 45 * 60
 
     /// `refreshFailed` is a failed app-wide read, which leaves every row at its last good value.
