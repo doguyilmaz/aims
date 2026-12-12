@@ -7,7 +7,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     let status = UsageStatusItemController()
     let dock = EdgeDockController()
     let reminders = ResetReminderNotifier()
-    private var analyticsTask: Task<Void, Never>?
+    private let analyticsMonitor = AnalyticsMonitor()
     private var refreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -44,9 +44,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         }
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }
         refreshTask = Task { await model.run() }
-        analyticsTask = Task { await model.analytics.monitor(model) }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        analyticsMonitor.start(model)
         refreshHealth()
         UserDefaults.standard.set(true, forKey: "hasLaunched")
         if model.isDemo {
@@ -107,21 +105,52 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    @objc private func didWake(_ notification: Notification) {
-        Task { await model.analytics.refreshVisible(model) }
-    }
-
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         overview.prepareForTermination()
         status.stop()
         dock.shutdown()
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
-        analyticsTask?.cancel()
+        analyticsMonitor.stop()
         refreshTask?.cancel()
         Task {
             await model.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+}
+
+@MainActor
+final class AnalyticsMonitor: NSObject {
+    private let center: NotificationCenter
+    private weak var model: UsageModel?
+    private var periodic: Task<Void, Never>?
+    private var wake: Task<Void, Never>?
+
+    init(center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+        self.center = center
+    }
+
+    func start(_ model: UsageModel) {
+        guard periodic == nil else { return }
+        self.model = model
+        center.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        periodic = Task { await model.analytics.monitor(model) }
+    }
+
+    @objc private func didWake(_ notification: Notification) {
+        guard wake == nil, let model else { return }
+        wake = Task { [weak self] in
+            await model.analytics.refreshVisible(model)
+            self?.wake = nil
+        }
+    }
+
+    func stop() {
+        center.removeObserver(self)
+        periodic?.cancel()
+        periodic = nil
+        wake?.cancel()
+        wake = nil
+        model = nil
     }
 }

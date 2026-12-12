@@ -149,18 +149,27 @@ final class AnalyticsStore {
         await load(model)
     }
 
-    func monitor(_ model: UsageModel) async {
-        while !Task.isCancelled {
-            let base =
-                model.configHome.isEmpty
+    func periodicRefresh(_ model: UsageModel, now: Date = .now) async {
+        guard !busy, !Task.isCancelled else { return }
+        if model.isDemo || model.fixtureURL != nil {
+            await load(model)
+        } else if report?.Settings.Enabled == true {
+            // A wake notification and an expired sleep can arrive in either
+            // order. Share the same attempt and freshness checks.
+            await refreshVisible(model, now: now)
+        } else {
+            let base = model.configHome.isEmpty
                 ? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".aims")
                 : URL(filePath: model.configHome)
-            if !busy
-                && (model.isDemo || model.fixtureURL != nil || report?.Settings.Enabled == true
-                    || FileManager.default.fileExists(atPath: base.appending(path: "analytics/settings.json").path))
-            {
+            if FileManager.default.fileExists(atPath: base.appending(path: "analytics/settings.json").path) {
                 await load(model)
             }
+        }
+    }
+
+    func monitor(_ model: UsageModel) async {
+        while !Task.isCancelled {
+            await periodicRefresh(model)
             do { try await Task.sleep(for: .seconds(300)) } catch { return }
         }
     }
