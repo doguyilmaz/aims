@@ -62,7 +62,9 @@ struct UsageSettings: View {
                 }.padding(.horizontal, 24).frame(height: 76)
                 ZStack(alignment: .topLeading) {
                     selectedPage.contentMargins(.vertical, 8, for: .scrollContent)
-                        .controlSize(.large).toggleStyle(.switch)
+                        // Large controls sit below their labels in macOS grouped forms.
+                        .controlSize(selectedSection == .general || selectedSection == .dock ? .regular : .large)
+                        .toggleStyle(.switch)
                         .id(selectedSection).transition(.opacity)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: selectedSection)
