@@ -41,7 +41,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .general: "Appearance, refresh, updates and the aims CLI."
+        case .general: "Startup, appearance, refresh and updates."
         case .providers: "Order or hide providers and choose what Edge Dock shows for each."
         case .dock: "Where the Dock lives, how it behaves and what it shows."
         case .accounts: "Each login aims manages, and the account it really belongs to."

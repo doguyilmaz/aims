@@ -36,7 +36,7 @@ struct DoctorReport: Decodable {
     }
 
     var integrations: [Integration] {
-        [("shell", "Shell integration"), ("keepalive", "Login keepalive")].compactMap { id, title in
+        [("shell", "Shell integration"), ("keepalive", "Provider sign-in renewal")].compactMap { id, title in
             check(id).map { Integration(title: title, check: $0) }
         }
     }
@@ -215,7 +215,7 @@ struct DoctorReport: Decodable {
         var title: String {
             switch self {
             case .background(["setup", "--shell", "--no-skill", "--no-mcp"]): "Enable shell integration"
-            case .background(["keepalive", "on"]): "Enable login keepalive"
+            case .background(["keepalive", "on"]): "Enable renewal"
             case .background(["doctor", "--fix"]): "Fix"
             case .terminal(["app", "open"], nil): "Open Aims Usage"
             case .terminal(["bridge"], nil): "Check terminal routing"

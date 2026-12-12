@@ -20,7 +20,13 @@ aims app
 
 On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
 
-With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on the login keepalive. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → General → Advanced**.
+With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on provider sign-in renewal. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → General → Advanced**.
+
+## Open at login
+
+Turn on **Settings → General → Open Aims Usage at login** to start the menu app when you sign in to your Mac. If macOS asks for approval, choose **Open Login Items…** and allow Aims Usage in System Settings. The switch follows the macOS setting. Quitting the app stops it until you open it again or sign in next time.
+
+**Settings → Health → Provider sign-in renewal** runs `aims keepalive` at login and hourly to renew expiring provider sessions. Renewing a Claude Code sign-in can use a small amount of quota for a short Haiku request. The command exits after each check. You can enable either feature independently.
 
 ## Make it yours
 
@@ -49,7 +55,7 @@ If the selected display is disconnected, the Dock moves to the primary display a
 
 ## Health
 
-**Settings → Health** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on the login keepalive directly. Actions that need input open in Terminal.
+**Settings → Health** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on provider sign-in renewal directly. Actions that need input open in Terminal.
 
 Choose **Check logins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
 

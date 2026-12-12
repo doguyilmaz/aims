@@ -111,6 +111,11 @@ struct UsageSettings: View {
             }
         }
         return Form {
+            if !model.isDemo && model.fixtureURL == nil && Bundle.main.bundleURL.pathExtension == "app"
+                && Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool != true
+            {
+                LoginItemSettings()
+            }
             Section("Appearance") {
                 Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent)
                 Toggle("Use slim scrollbars", isOn: $model.slimScrollbars)
