@@ -12,7 +12,10 @@ struct NativeAccountRow: View {
     var keepLogin: (() -> Void)?
     @State private var showsReading = false
 
-    private var plan: String? { provider?.rows.lazy.compactMap { ProviderStyle.planLabel($0.plan) }.first }
+    private var plan: String? {
+        guard let provider else { return nil }
+        return OpenCodeLimits(provider)?.rawValue ?? provider.rows.lazy.compactMap { ProviderStyle.planLabel($0.plan) }.first
+    }
 
     var body: some View {
         HStack(spacing: 10) {

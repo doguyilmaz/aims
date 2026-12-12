@@ -41,6 +41,9 @@ struct UsageReadingDetails: View {
                     Text("\(ProviderStyle.title(provider)) · \(ProviderStyle.accountName(row))")
                         .font(.system(size: 13, weight: .semibold))
                     if let plan = row.plan { Text(plan).foregroundStyle(.secondary) }
+                    if provider.id == "opencode", let limits = OpenCodeLimits(row: row) {
+                        Text(limits.help).foregroundStyle(.secondary)
+                    }
                     if let detail = row.detail { Text(detail).textSelection(.enabled) }
                     Text(
                         row.observedAt.map { "Reported \($0.formatted(date: .abbreviated, time: .shortened))" }

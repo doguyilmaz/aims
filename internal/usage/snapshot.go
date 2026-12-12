@@ -47,6 +47,7 @@ type Row struct {
 	Name        string             `json:"name"`
 	Plan        string             `json:"plan,omitempty"`
 	Detail      string             `json:"detail,omitempty"`
+	LimitKind   string             `json:"limitKind,omitempty"`
 	Amount      *meter.Amount      `json:"amount,omitempty"`
 	Windows     []tool.Window      `json:"windows"`
 	Resets      *tool.ResetBalance `json:"bankedResets"`
@@ -169,7 +170,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 		if !profiled {
 			p.Error, p.ErrorKind, p.AttemptedAt = errMsg, kind, m.AttemptedAt
 			for i, r := range m.Rows {
-				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, Amount: r.Amount, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
+				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, LimitKind: r.LimitKind, Amount: r.Amount, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
 			}
 			continue
 		}
@@ -177,7 +178,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 			// The tool's own login, which no profile adopted: its rows as
 			// before, and nothing when it has none to show.
 			for i, r := range m.Rows {
-				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, Amount: r.Amount, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage", Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt})
+				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, LimitKind: r.LimitKind, Amount: r.Amount, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage", Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt})
 			}
 			continue
 		}
@@ -188,7 +189,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 		}
 		for i, r := range m.Rows {
 			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = m.ProfileRowID(r, i), r.Detail, r.Windows, m.At, "native-usage"
-			row.Amount = r.Amount
+			row.Amount, row.LimitKind = r.Amount, r.LimitKind
 			row.Name = m.Profile
 			if row.ID != m.RowPrefix() {
 				row.Name = m.Profile + " · " + r.Name

@@ -137,6 +137,8 @@ type Row struct {
 	ID      string        `json:"id,omitempty"`
 	Name    string        `json:"name"`
 	Windows []tool.Window `json:"windows"`
+	// LimitKind identifies the reported allowance, not the subscription tier.
+	LimitKind string `json:"limitKind,omitempty"`
 	// Detail is the amount behind the percentage, "$33.50 of $50".
 	Detail string  `json:"detail,omitempty"`
 	Amount *Amount `json:"amount,omitempty"`

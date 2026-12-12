@@ -36,10 +36,12 @@ struct ProviderPeekView: View {
                     Text(ProviderStyle.title(provider)).font(.system(size: isMini ? 13 : 15, weight: .semibold))
                         .lineLimit(1).layoutPriority(1)
                     Spacer()
-                    let unit = provider.id == "agy" ? "group" : provider.id == "opencode" ? "budget" : "account"
+                    let unit = provider.id == "agy" ? "group" : provider.id == "opencode" ? "limit" : "account"
                     let count = "\(provider.rows.count) \(unit)\(provider.rows.count == 1 ? "" : "s")"
                     Group {
-                        if let plan = ProviderStyle.sharedMeterPlan(provider) {
+                        if let limits = OpenCodeLimits(provider) {
+                            limits.label
+                        } else if let plan = ProviderStyle.sharedMeterPlan(provider) {
                             Text(plan).lineLimit(1).help("\(plan) · \(count)")
                         } else {
                             Text(count).fixedSize()

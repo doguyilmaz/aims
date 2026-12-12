@@ -34,6 +34,7 @@ struct CompactProviderCard: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let headerBalance = headingAmount(at: context.date)
+            let limits = OpenCodeLimits(provider)
             VStack(alignment: .leading, spacing: isMini ? 6 : 8) {
                 if showHeading {
                     HStack(spacing: 8) {
@@ -42,6 +43,8 @@ struct CompactProviderCard: View {
                         Spacer()
                         if let headerBalance {
                             balance(headerBalance).font(.system(size: 12))
+                        } else if provider.rows.count > 1, let limits {
+                            limits.label.font(.callout).foregroundStyle(.secondary)
                         } else if provider.rows.count > 1, let plan = ProviderStyle.sharedMeterPlan(provider) {
                             Text(plan).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         } else if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
@@ -92,6 +95,8 @@ struct CompactProviderCard: View {
                                         row.windows?.contains(where: { $0.needsRefresh(at: context.date) }) != true
                                     {
                                         balance(amount)
+                                    } else if showHeading, provider.rows.count == 1, limits == .console {
+                                        OpenCodeLimits.console.label
                                     } else if let plan = ProviderStyle.planLabel(row.plan) {
                                         Text(plan)
                                     }

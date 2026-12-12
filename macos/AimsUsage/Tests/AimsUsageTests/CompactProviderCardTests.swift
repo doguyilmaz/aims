@@ -41,3 +41,24 @@ import UsageCore
     let distinct = try provider(credit + "," + other)
     #expect(ProviderStyle.sharedMeterPlan(distinct) == nil)
 }
+
+@MainActor @Test func openCodeLabelsOnlyCombineLimitsFromTheSameProfile() throws {
+    func labels(_ rows: String, id: String = "opencode") throws -> OpenCodeLimits? {
+        let provider = try JSONDecoder().decode(UsageProvider.self, from: Data("""
+            {"id":"\(id)","name":"Meter","installed":true,"rows":[\(rows)]}
+            """.utf8))
+        return OpenCodeLimits(provider)
+    }
+    let go = #"{"id":"a/go","name":"Workspace · Go","profile":"a","limitKind":"go"}"#
+    let budget = #"{"id":"a/b","name":"Workspace","profile":"a","limitKind":"console"}"#
+    let other = #"{"id":"b/c","name":"Workspace","profile":"b","limitKind":"console"}"#
+    let unknown = #"{"id":"go","name":"Go","amount":{"used":12,"limit":50,"unit":"USD"}}"#
+    #expect(try labels(go) == .go)
+    #expect(try labels(budget) == .console)
+    #expect(try labels(go + "," + budget) == .both)
+    #expect(try labels(budget + "," + go) == .both)
+    #expect(try labels(go + "," + other) == nil)
+    #expect(try labels(unknown) == nil)
+    #expect(try labels("") == nil)
+    #expect(try labels(budget, id: "kiro") == nil)
+}

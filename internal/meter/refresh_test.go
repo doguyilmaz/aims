@@ -215,6 +215,11 @@ func TestOpenCodeKeepsZeroBudgetsGoAndPerModelLimits(t *testing.T) {
 	if r.Rows[2].Windows[0].Percent != 50 || !r.Rows[3].Windows[0].PercentUnknown {
 		t.Fatal("per-model spend was guessed from an aggregate")
 	}
+	for i, want := range []string{"go", "console", "console", "console"} {
+		if got := r.Rows[i].LimitKind; got != want {
+			t.Errorf("row %d limit kind = %q, want %q", i, got, want)
+		}
+	}
 	if r.Rows[0].Amount != nil || r.Rows[3].Amount != nil {
 		t.Fatal("Go quota or missing model spend was reported as a budget amount")
 	}

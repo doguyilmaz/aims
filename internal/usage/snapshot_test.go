@@ -25,8 +25,8 @@ func TestSnapshotExportsOptionalMeterAmounts(t *testing.T) {
 	}
 	testutil.Write(t, filepath.Join(config.Home(), "meters.json"), `{
 		"kiro":{"rows":[{"name":"credits","detail":"3774.83 of 5000 credits","amount":{"used":3774.83,"limit":5000,"unit":"credits"}}]},
-		"opencode":{"rows":[{"name":"personal","detail":"$0.00 of $0","amount":{"used":0,"limit":0,"unit":"USD"}}]},
-		"opencode/work":{"rows":[{"name":"work","detail":"$39.89 of $50","amount":{"used":39.89,"limit":50,"unit":"USD"}},
+		"opencode":{"rows":[{"name":"personal","limitKind":"console","detail":"$0.00 of $0","amount":{"used":0,"limit":0,"unit":"USD"}}]},
+		"opencode/work":{"rows":[{"name":"work","limitKind":"console","detail":"$39.89 of $50","amount":{"used":39.89,"limit":50,"unit":"USD"}},
 			{"name":"legacy","detail":"$5 budget"}]}
 	}`)
 	for _, tc := range []struct {
@@ -52,6 +52,13 @@ func TestSnapshotExportsOptionalMeterAmounts(t *testing.T) {
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(encoded, &fields); err != nil {
 				t.Fatal(err)
+			}
+			wantKind := ""
+			if tc.provider == "opencode" && i < 2 {
+				wantKind = `"console"`
+			}
+			if got := string(fields["limitKind"]); got != wantKind {
+				t.Errorf("%s row %d limit kind = %s, want %s", tc.provider, i, got, wantKind)
 			}
 			if got := string(fields["amount"]); got != tc.want[i] {
 				t.Errorf("%s row %d amount = %s, want %s", tc.provider, i, got, tc.want[i])
