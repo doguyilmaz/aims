@@ -130,6 +130,11 @@ if [[ -n "${AIMS_USAGE_CLI_BINARY:-}" ]]; then
 else
   (
     cd "$repo"
+    if [[ "$preview" == true ]]; then
+      # Resolve the module's toolchain before the local-only build, as the setup demo does.
+      go_root=$(go env GOROOT)
+      export PATH="$go_root/bin:$PATH"
+    fi
     if [[ "${AIMS_USAGE_UNIVERSAL:-0}" == 1 ]]; then
       for arch in arm64 amd64; do
         GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$cli_version" -o "$build/aims-$arch" ./cmd/aims

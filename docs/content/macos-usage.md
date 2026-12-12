@@ -122,6 +122,17 @@ Sparkle checks every hour and installs a new release without asking, which reope
 
 [Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
 
+## Preview usage with sample data
+
+From a source checkout on macOS, run the following to see six providers with example usage, credits, budgets and reset countdowns.
+
+```sh
+AIMS_USAGE_PREVIEW=1 scripts/build-macos-app.sh
+open 'dist/Aims Usage Preview.app'
+```
+
+The preview uses separate preferences and sample accounts. It shifts the bundled dates to the present so the example limits stay visible. Close the regular app first if its Dock overlaps the preview.
+
 ## Try the setup and health demo
 
-From a source checkout, run `scripts/demo-app.sh` for a fresh setup or `scripts/demo-app.sh --with-accounts` for example profiles with a repairable Health check. Add `--build-only` to build without launching. The script prints the app and a matching CLI command. The demo uses a separate preferences domain, scratch data and simulated providers and keepalive. Updates are disabled.
+From a source checkout, run `scripts/demo-app.sh` for a fresh setup or `scripts/demo-app.sh --with-accounts` for example profiles with a repairable Health check. These profiles have no usage readings. Add `--build-only` to build without launching. The script prints the app and a matching CLI command. The demo uses a separate preferences domain, scratch data and simulated providers and keepalive. Updates are disabled.

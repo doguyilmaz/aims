@@ -34,7 +34,7 @@ import Testing
     try #require(model.edgeDockPinned)
     try #require(model.edgeDockSize == .standard && model.edgeDockSide == .right)
     try #require(model.edgeDockValueMode == .used && model.providerOrder.isEmpty && model.hiddenProviders.isEmpty)
-    model.snapshot = try UsageSnapshot.decode(rebased(Data(contentsOf: fixturePath)))
+    model.snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixturePath), now: .now.addingTimeInterval(30))
     try #require(model.displayProviders.count == 6)
 
     let output = repository.appending(path: "docs/static/images")
@@ -79,19 +79,6 @@ import Testing
         let dark = try #require(NSBitmapImageRep(data: Data(contentsOf: output.appending(path: "\(name)-dark.png"))))
         #expect(light.pixelsWide == dark.pixelsWide && light.pixelsHigh == dark.pixelsHigh, "\(name)")
     }
-}
-
-/// Moves every fixture date so `generatedAt` is just ahead of now, keeping the countdowns it was written with.
-private func rebased(_ data: Data) throws -> Data {
-    var text = try #require(String(data: data, encoding: .utf8))
-    let pattern = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/
-    let generated = try #require(text.firstMatch(of: /"generatedAt":\s*"([^"]+)"/)?.output.1)
-    let offset = Date.now.addingTimeInterval(30).timeIntervalSince(try Date(String(generated), strategy: .iso8601))
-    text = text.replacing(pattern) { match in
-        guard let date = try? Date(String(match.output), strategy: .iso8601) else { return String(match.output) }
-        return date.addingTimeInterval(offset).formatted(.iso8601)
-    }
-    return Data(text.utf8)
 }
 
 /// Draws a view with its opaque Reduce Transparency surface, at 2× into an sRGB bitmap with alpha.

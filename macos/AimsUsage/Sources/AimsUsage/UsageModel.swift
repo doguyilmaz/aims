@@ -469,7 +469,13 @@ final class UsageModel {
         live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String,
         history: Bool = false, force: Bool = false
     ) async throws -> UsageSnapshot {
-        if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
+        if commandRunner == nil, let fixtureURL {
+            let data = try Data(contentsOf: fixtureURL)
+            if ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] == nil {
+                return try UsageSnapshot.decodePreview(data, now: Date())
+            }
+            return try UsageSnapshot.decode(data)
+        }
         // `aims usage <provider> --json` reports only that provider, so the full snapshot is read afterwards from cache.
         if let provider {
             _ = try await runCommand(

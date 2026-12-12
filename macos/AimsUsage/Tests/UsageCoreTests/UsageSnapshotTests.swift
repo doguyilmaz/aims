@@ -3,6 +3,33 @@ import Testing
 
 @testable import UsageCore
 
+@Test func bundledPreviewKeepsUsageAndHistoryVisibleAfterOriginalResets() throws {
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let data = try Data(contentsOf: url)
+    let original = try UsageSnapshot.decode(data)
+    let now = original.generatedAt.addingTimeInterval(365 * 86_400)
+    let preview = try UsageSnapshot.decodePreview(data, now: now)
+    #expect(preview.generatedAt == now)
+    #expect(preview.providers.count == 6)
+    for provider in preview.providers {
+        #expect((provider.refreshInterval ?? 0) > 0)
+        #expect(!provider.rows.isEmpty)
+        for row in provider.rows {
+            let age = now.timeIntervalSince(try #require(row.observedAt))
+            #expect((0...300).contains(age))
+            let windows = try #require(row.windows)
+            #expect(!windows.isEmpty)
+            #expect(windows.allSatisfy { $0.periodPercent(at: now) != nil })
+        }
+    }
+    let claude = try #require(preview.providers.first { $0.id == "claude" })
+    let window = try #require(claude.rows.first?.windows?.first)
+    let trend = try #require(preview.history?.trend(provider: "claude", row: "personal", window: window, now: now))
+    #expect(trend.isVisible)
+    #expect(try #require(preview.customResets?.first?.at) > now)
+    #expect(try UsageSnapshot.decode(data).generatedAt == original.generatedAt)
+}
+
 @Test func preservesAccountGroupsAndResetInventory() throws {
     let snapshot = try UsageSnapshot.decode(
         Data(

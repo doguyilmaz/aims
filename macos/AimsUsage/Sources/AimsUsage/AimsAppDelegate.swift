@@ -70,7 +70,8 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateReminders() {
-        guard let snapshot = model.snapshot else { return }
+        // Example resets are visible in the preview, but must never schedule system notifications.
+        guard model.fixtureURL == nil, let snapshot = model.snapshot else { return }
         let titles = Dictionary(
             snapshot.providers.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
         reminders.update(snapshot, providerTitles: titles)

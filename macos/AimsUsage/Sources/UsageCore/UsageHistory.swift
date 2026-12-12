@@ -13,7 +13,9 @@ public struct UsagePoint: Decodable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         var container = try decoder.unkeyedContainer()
-        date = Date(timeIntervalSince1970: try container.decode(Double.self))
+        // History timestamps are Unix seconds, outside the decoder's Date strategy.
+        let offset = decoder.userInfo[.previewDateOffset] as? TimeInterval ?? 0
+        date = Date(timeIntervalSince1970: try container.decode(Double.self) + offset)
         percent = try container.decode(Double.self)
     }
 }
