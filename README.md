@@ -5,6 +5,7 @@
 <h1 align="center">aims</h1>
 
 <p align="center">
+  AI Account &amp; Usage Manager<br>
   Several Claude Code and Codex accounts on one machine.<br>
   At a limit, your session keeps going on the next account and comes back, with one shared history.
 </p>
@@ -68,6 +69,10 @@ aims doctor --check        # inspect setup and recovery needs
 A menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires. `aims app` opens it or installs the signed app from your CLI's release; Sparkle keeps it updated. Display choices do not switch CLI logins.
 
 [Build and set up the app →](https://aims.doguyilmaz.com/macos-usage)
+
+## Local analytics
+
+Open **Settings → Analytics** or run `aims tokens enable` to opt in. Explore daily tokens, account capacity and budgets with `aims tokens --days 30 --group model`. [Local analytics](docs/content/analytics.md) explains ownership, coverage and removal.
 
 ## FAQ
 

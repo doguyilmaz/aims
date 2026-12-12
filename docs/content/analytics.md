@@ -1,0 +1,56 @@
+---
+title: Local analytics
+description: Token history, account capacity, reference pricing and budgets on this machine.
+weight: 29
+---
+
+Open **Settings → Analytics → Activity** and choose **Enable local analytics**, or run `aims tokens enable`. Collection starts off. Enabling imports available local logs. It never starts a chat or requests provider usage. Existing quota Refresh has its own [sources and schedule](../usage-data).
+
+## Explore activity
+
+The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day to see its total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. A standard pinned Dock detail includes a 14-day strip for a provider with local records.
+
+```sh
+aims tokens enable
+aims tokens today
+aims tokens week --group account
+aims tokens month --group model
+aims tokens --days 30 --provider codex --group session --json
+aims tokens --days 90 --group project --cached
+aims tokens --health
+```
+
+The service returns version 1 JSON. Days, Groups and Total follow the requested activity selection. Today, Month, Dock, alerts, plans, live sessions and capacity are global. Use Records to distinguish missing data. A null APIUSD or Hit means no usable estimate. Partial pricing covers only measured, priced records. Stats exposes changed files, skipped records and unavailable sources. `--cached` skips provider log scans.
+
+The input total includes cache reads and writes exactly once. Reasoning is a reported subset of output. Aims never turns token counts into subscription quota. Local usage can miss other machines, deleted logs, unsupported formats or records written without counters. Claude and Codex logs are the main sources. Grok needs completed turn counters. Kiro needs measured CLI session turns. OpenCode reads legacy JSON and checkpointed local databases when the system SQLite client is available. Antigravity currently reports quota only.
+
+## Capacity
+
+Quota rows show the tightest reported window, source and observation age. Stale readings cannot make a profile ready. The ready count describes eligible Claude and Codex profiles from the cache and can differ from a new login check. Usage speed and projected exhaustion appear only with enough recent data. These estimates have no effect on failover. Live output rate includes pauses between completed records. The context estimate uses the last measured request against a known window. Agent records count observed requests, not unique agents.
+
+Aims records the profile and transition time when a supervised session identifies its conversation. The timeline distinguishes starts, resumes, requested moves, policy moves and limit handling. Unassigned includes ambiguous intervals, older history and runs outside supervision. A shared folder is insufficient evidence. Static integration checks cover CLI discovery, cached access errors, sharing, T3 routing, MCP registration and plugin paths. They never repair settings.
+
+## Budgets
+
+Set the daily token budget, monthly API reference budget and long-turn duration under **Analytics → Budgets**. Zero disables that threshold. Enable notifications separately to receive budget alerts and quota recovery for a matching observed registration while the app runs. A spike compares an hour against the prior six hours. A cache drop needs a 25-point decrease. Both require at least three recent and twelve earlier records.
+
+```sh
+aims tokens settings --daily 300000 --monthly 75 --long 120
+aims tokens plan --account claude/work --fee 20 --extra 5 --renewal 2027-01-01
+aims tokens plan --account claude/work --remove
+```
+
+Fees, credit purchases and renewal dates are manual entries. The app does not purchase, renew, redeem or cancel anything. A plan with no matched activity in 30 days may have unassigned usage. API equivalent is an estimate at reference rates for supported models. It is independent of your bill and provider-reported credits.
+
+## Privacy and removal
+
+The private `analytics` directory inside the Aims data folder holds settings, the token index and a separate account timeline. No prompt or answer text is saved. Only counters, timestamps, model and profile labels, opaque identifiers and optional project labels are retained. Project names are hidden initially. Turning them on stores the folder basename with a short hash. The scanner reads changed source records and rebuilds the index when privacy settings change. The app checks approximately every five minutes, with more frequent local checks while viewing live activity. Interrupt a terminal scan with Control-C.
+
+```sh
+aims tokens settings --hide-projects=false
+aims tokens settings --hide-projects=true
+aims tokens disable
+aims tokens clear
+```
+
+Disable pauses collection. Clear stops it and removes indexed history and account intervals. It leaves original logs, plans, budgets and provider accounts untouched. Enabling again imports available logs, without reconstructing missing account evidence. Use **Providers → Request a provider** to review a prefilled GitHub issue. You decide whether to submit it.
