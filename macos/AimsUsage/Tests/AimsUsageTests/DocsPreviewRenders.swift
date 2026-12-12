@@ -252,3 +252,35 @@ import Testing
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"] != nil))
+@MainActor func renderSetup() async throws {
+    _ = NSApplication.shared
+    let dir = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"]))
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let configured = try Data(contentsOf: fixture)
+    let full = try JSONDecoder().decode(DoctorReport.self, from: configured)
+    let binaries = full.providers.map { provider in
+        #"{"id":"\#(provider.id)/binary","status":"ok","message":"Installed","tool":{"tool":"\#(provider.id)","title":"\#(provider.title)","installed":true,"kind":"tool"}}"#
+    }.joined(separator: ",")
+    for (name, data) in [
+        ("empty", Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[]}"#.utf8)),
+        ("connect", Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[\#(binaries)]}"#.utf8)),
+        ("configured", configured), ("failed", Data())
+    ] {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = UsageModel(configHomeOverride: "", pathDefaults: defaults) { args in
+            #expect(args == ["doctor", "--json"])
+            return data
+        }
+        await model.health.refresh()
+        for (theme, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            try await render(GettingStarted(model: model, open: { _ in Issue.record("Unexpected navigation") })
+                .background(Color(nsColor: .windowBackgroundColor)),
+                width: suffix == "light" ? 560 : 760, height: { suffix == "light" ? 540 : 660 },
+                appearance: theme, to: dir.appending(path: "setup-\(name)-\(suffix).png"))
+        }
+    }
+}

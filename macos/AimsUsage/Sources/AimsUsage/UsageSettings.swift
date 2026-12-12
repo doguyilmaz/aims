@@ -115,6 +115,7 @@ struct UsageSettings: View {
         .background(SettingsWindowStyle())
         .onChange(of: model.requestedSettingsSection) { showRequestedSection() }
         .onAppear {
+            model.settingsOpened = true
             NSApp.activate(ignoringOtherApps: true)
             showRequestedSection()
             executablePath = model.executablePath
@@ -201,6 +202,8 @@ struct UsageSettings: View {
 
     @ViewBuilder private var selectedPage: some View {
         switch page.section {
+        case .welcome:
+            GettingStarted(model: model) { open($0, searchResult: true) }
         case .general: generalSettings
         case .analytics: AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) })
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)

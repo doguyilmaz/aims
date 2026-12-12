@@ -10,6 +10,9 @@ private func search(_ query: String) -> [SettingsTopic] {
 }
 
 @MainActor @Test func settingsSearchFindsTasksWithoutKnowingTheSection() {
+    #expect(search("onboarding").first?.page == .welcome)
+    #expect(search("ilk kurulum").first?.page == .welcome)
+    #expect(search("get started").first?.page == .welcome)
     #expect(search("AIMS_HOME").first?.target == .dataFolder)
     #expect(search("  BasLANGic ").first?.target == .login)
     #expect(search("BAŞLANGIÇ").first?.target == .login)

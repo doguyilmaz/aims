@@ -48,7 +48,7 @@ struct ProviderSettings: View {
         } header: {
             Text("Not installed")
         } footer: {
-            Text("Add custom search folders under Terminal → CLI and data paths.")
+            if !model.isDemo { Text("Add custom search folders under Terminal → CLI and data paths.") }
         }
     }
 

@@ -20,7 +20,16 @@ aims app
 
 On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
 
-With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on provider sign-in renewal. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → Terminal → CLI and data paths**.
+## First launch
+
+Aims opens **Get started** on the first launch if it needs help finding a provider or account, or if the local check fails. Open the guide anytime in **Settings → Get started**, or press **⌘F** and search for `onboarding` or `ilk kurulum`. **Skip setup** hides the setup card in the overview. The guide stays in the sidebar.
+
+1. **Find a provider.** Choose **View providers** for installation commands and official instructions. If your tool is already installed, check **Terminal → CLI and data paths**. Use that page for a custom `AIMS_HOME` too. Return to the guide and choose **Recheck**.
+2. **Connect an account.** Select a provider. **Add account** opens a profile sheet. Review sharing before you continue in Terminal. By default, Claude and Codex share settings and conversations between profiles. Choose **Settings only** or **Keep separate** to keep conversations private. Provider logins stay separate. For a tool that manages its own login, use **Sign in** and refresh usage from the menu bar. If you already have a login, check **Manage profiles** for supported options.
+3. **Verify access.** A saved profile alone does not establish a valid login. **Recheck** reads local setup information. **Health → Check sign-ins** explicitly verifies accounts and may access the keychain.
+4. **Choose optional features.** **Local token history** opens Analytics, where you can enable local indexing. **General** controls opening at login. **Edge Dock** controls placement. Shell integration and sign-in renewal live under **Health → Checks**.
+
+The overview keeps available readings visible during setup. A cached native sign-in for Kiro or Antigravity can satisfy setup even with zero managed profiles.
 
 ## Find a setting
 

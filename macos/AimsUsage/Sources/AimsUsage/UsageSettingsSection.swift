@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum UsageSettingsSection: String, CaseIterable, Identifiable {
+    case welcome
     case general
     case analytics
     case providers
@@ -13,6 +14,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .welcome: "Get started"
         case .general: "General"
         case .analytics: "Analytics"
         case .providers: "Providers"
@@ -25,6 +27,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .welcome: "sparkles"
         case .general: "slider.horizontal.3"
         case .analytics: "chart.bar"
         case .providers: "list.bullet"
@@ -37,6 +40,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
+        case .welcome: .indigo
         case .general: .blue
         case .analytics: .teal
         case .providers: .orange
@@ -49,6 +53,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 
     var pages: [SettingsPage] {
         switch self {
+        case .welcome: [.welcome]
         case .general: [.general]
         case .analytics: [.activity, .capacity, .budgets]
         case .providers: [.providers]
@@ -61,6 +66,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable {
+    case welcome = "Get started"
     case general = "General"
     case activity = "Activity"
     case capacity = "Capacity"
@@ -76,6 +82,7 @@ enum SettingsPage: String, CaseIterable {
 
     var section: UsageSettingsSection {
         switch self {
+        case .welcome: .welcome
         case .general: .general
         case .activity, .capacity, .budgets: .analytics
         case .providers: .providers
@@ -88,7 +95,7 @@ enum SettingsPage: String, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .general, .providers, .terminal: section.symbol
+        case .welcome, .general, .providers, .terminal: section.symbol
         case .activity: "chart.bar.xaxis"
         case .capacity: "gauge.with.dots.needle.50percent"
         case .budgets: "creditcard"

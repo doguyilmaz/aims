@@ -79,19 +79,24 @@ private let statusJSON = #"""
 }
 
 @MainActor @Test func moveDoesNotTargetAReplacedOrStaleSession() async throws {
-    var data = Data(sessionsJSON.utf8)
+    let responses = [
+        Data(sessionsJSON.utf8),
+        Data(sessionsJSON.replacingOccurrences(of: "09:00:00", with: "10:00:00").utf8),
+        Data("invalid".utf8)
+    ]
+    var index = 0
     var moves = 0
     let model = SessionsModel { args in
         if args.first == "move" { moves += 1 }
-        return args.first == "status" ? Data(statusJSON.utf8) : data
+        if args.first == "status" { return Data(statusJSON.utf8) }
+        defer { index += 1 }
+        return responses[min(index, responses.count - 1)]
     }
     await model.load()
     let previous = try #require(model.sessions.first)
-    data = Data(sessionsJSON.replacingOccurrences(of: "09:00:00", with: "10:00:00").utf8)
     await model.load()
     await model.move(previous, to: "work")
     let current = try #require(model.sessions.first)
-    data = Data("invalid".utf8)
     await model.load()
     await model.move(current, to: "work")
     #expect(moves == 0)

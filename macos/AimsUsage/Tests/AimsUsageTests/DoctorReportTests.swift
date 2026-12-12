@@ -71,7 +71,7 @@ import UsageCore
 @MainActor @Test(arguments: [true, false])
 func showsConfirmedNativeSignInState(signedIn: Bool) throws {
     let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
-        {"schemaVersion":"1.0.0","checks":[
+        {"schemaVersion":"1.0.0","profileCount":0,"checks":[
           {"id":"agy/binary","status":"ok","message":"Antigravity executable",
            "tool":{"tool":"agy","title":"Antigravity","installed":true,"kind":"meter"}},
           {"id":"agy/account","status":"\(signedIn ? "ok" : "info")","message":"Sign-in state","signedIn":\(signedIn),
@@ -80,6 +80,9 @@ func showsConfirmedNativeSignInState(signedIn: Bool) throws {
         """.utf8))
 
     let provider = try #require(report.providers.first)
+    #expect(report.hasNativeAccount == signedIn)
+    #expect(report.showsSetup(skipped: false, isPreview: false, inProgress: false) == !signedIn)
+    #expect(GettingStartedStage(report) == (signedIn ? .configured : .connect))
     #expect(provider.summary == (signedIn ? "Installed · Signed in" : "Installed · Not signed in"))
     #expect(provider.status == (signedIn ? .ok : .info))
     #expect(provider.nativeAccount?.action == (signedIn ? nil : .terminal([], executable: "/demo/bin/agy")))
@@ -253,4 +256,40 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     #expect(reads == 2)
     #expect(health.updateErrors["claude"] == "Couldn’t write to the installation folder.")
     #expect(health.updatingProviders.isEmpty)
+}
+
+@MainActor @Test func guideDistinguishesInstallationFromAccountAndHealthFailures() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var calls: [[String]] = []
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults) { args in
+        calls.append(args)
+        return Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[]}"#.utf8)
+    }
+    #expect(GettingStartedStage(model.health.report) == .checking)
+    #expect(!model.shouldPresentGuide(firstLaunch: true, pinned: false))
+    await model.health.refresh()
+    #expect(GettingStartedStage(model.health.report) == .install)
+    #expect(GettingStartedStage(model.health.report, failed: true) == .unavailable)
+    #expect(GettingStartedStage(nil, failed: true) == .unavailable)
+    #expect(model.shouldPresentGuide(firstLaunch: true, pinned: false))
+    #expect(!model.shouldPresentGuide(firstLaunch: false, pinned: false))
+    #expect(!model.shouldPresentGuide(firstLaunch: true, pinned: true))
+    model.skipSetup()
+    #expect(!model.shouldPresentGuide(firstLaunch: true, pinned: false))
+    #expect(!model.setupInProgress)
+    await model.health.refreshForGuide()
+    #expect(calls == [["doctor", "--json"]])
+    await model.health.refresh()
+    #expect(calls.count == 2)
+    model.health.reset()
+    await model.health.refreshForGuide()
+    #expect(calls.count == 3)
+    let unknown = try JSONDecoder().decode(DoctorReport.self, from: Data(#"{"schemaVersion":"1.0.0","checks":[]}"#.utf8))
+    #expect(GettingStartedStage(unknown) == .unavailable)
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let existing = try JSONDecoder().decode(DoctorReport.self, from: Data(contentsOf: url))
+    #expect(GettingStartedStage(existing) == .configured)
+    #expect(!GettingStartedStage(existing).shouldIntroduce)
 }

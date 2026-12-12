@@ -11,6 +11,7 @@ final class HealthModel {
     private(set) var updatingProviders: Set<String> = []
     private(set) var updateErrors: [String: String] = [:]
     private var pendingBridgeRepairs: Set<String> = []
+    private var lastReportAt: ContinuousClock.Instant?
     private var generation = 0
     private var recheckPending = false
     private let run: @MainActor ([String], Set<Int32>) async throws -> Data
@@ -32,11 +33,19 @@ final class HealthModel {
     func reset() {
         generation += 1
         report = nil
+        lastReportAt = nil
         error = nil
         isBusy = false
         recheckPending = false
         pendingBridgeRepairs.removeAll()
         updateErrors.removeAll()
+    }
+
+    // Launch and opening the guide often happen together. Reuse the just-read
+    // local report without throttling explicit rechecks or account changes.
+    func refreshForGuide() async {
+        if let lastReportAt, ContinuousClock.now < lastReportAt.advanced(by: .seconds(2)) { return }
+        await refresh()
     }
 
     func refresh(checkLogins: Bool = false) async {
@@ -134,6 +143,7 @@ final class HealthModel {
             guard generation == self.generation else { return }
             self.pendingBridgeRepairs.subtract(pendingBridgeRepairs)
             self.report = report
+            lastReportAt = .now
             error = repairError
         } catch is CancellationError {
         } catch {

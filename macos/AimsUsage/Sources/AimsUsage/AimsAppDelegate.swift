@@ -45,21 +45,30 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }
         refreshTask = Task { await model.run() }
         analyticsMonitor.start(model)
-        refreshHealth()
+        let firstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunched")
         UserDefaults.standard.set(true, forKey: "hasLaunched")
-        if model.isDemo {
-            // SwiftUI installs its Settings command as the app finishes launching.
-            DispatchQueue.main.async { [weak self] in
-                self?.openDemoWindows()
+        let pinned = UserDefaults.standard.bool(forKey: "edgePanelVisible")
+        if model.fixtureURL == nil {
+            Task {
+                await model.health.refresh()
+                guard !model.overviewPresentation.isVisible, !model.settingsOpened else { return }
+                if model.shouldPresentGuide(firstLaunch: firstLaunch, pinned: pinned) {
+                    model.requestedSettingsSection = .welcome
+                    if !openSettingsWindow() { overview.show(from: .menuBar) }
+                } else if model.isDemo && !pinned && firstLaunch {
+                    _ = openSettingsWindow()
+                    showOverview(from: .demo)
+                }
             }
-        } else if UserDefaults.standard.bool(forKey: "edgePanelVisible") {
+        }
+        if pinned {
             overview.restorePinned()
         } else if model.fixtureURL != nil {
             showOverview(from: .dock)
         }
     }
 
-    private func openDemoWindows() {
+    private func openSettingsWindow() -> Bool {
         NSApp.activate()
         if let appMenu = NSApp.mainMenu?.items.first?.submenu,
             let settings = appMenu.items.firstIndex(where: {
@@ -67,8 +76,9 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
             })
         {
             appMenu.performActionForItem(at: settings)
+            return true
         }
-        showOverview(from: .demo)
+        return false
     }
 
     private func updateReminders() {

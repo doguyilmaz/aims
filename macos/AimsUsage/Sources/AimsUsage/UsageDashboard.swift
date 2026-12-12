@@ -75,14 +75,19 @@ struct UsageDashboard: View {
             }
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
-            if let report = model.health.report,
-                report.showsSetup(
-                    skipped: model.setupSkipped, isPreview: model.fixtureURL != nil, inProgress: model.setupInProgress)
-            {
-                SetupCard(model: model, report: report)
-            } else if model.snapshot != nil && providers.isEmpty {
-                NoVisibleProvidersView(model: model)
-            } else if model.snapshot != nil {
+            let setup = model.health.report.flatMap { report in
+                report.showsSetup(skipped: model.setupSkipped, isPreview: model.fixtureURL != nil,
+                    inProgress: model.setupInProgress) ? report : nil
+            }
+            if let report = setup {
+                SetupCard(model: model, report: report) {
+                    model.requestedSettingsSection = .welcome
+                    showSettings()
+                }
+            }
+            if model.snapshot != nil && providers.isEmpty {
+                if setup == nil { NoVisibleProvidersView(model: model) }
+            } else if model.snapshot != nil && (setup == nil || providers.contains(where: { !$0.rows.isEmpty })) {
                 VStack(spacing: maximumBodyHeight < 850 ? 7 : 10) {
                     ForEach(providers) { provider in
                         CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
@@ -91,13 +96,13 @@ struct UsageDashboard: View {
                         }
                     }
                 }
-            } else if model.error != nil {
+            } else if setup == nil && model.error != nil {
                 ContentUnavailableView(
                     "Usage unavailable", systemImage: "exclamationmark.triangle",
                     description: Text("Check the data folder and aims executable in Settings.")
                 )
                 .frame(maxWidth: .infinity).padding(.vertical, 30)
-            } else {
+            } else if setup == nil {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Reading usage…").foregroundStyle(.secondary)

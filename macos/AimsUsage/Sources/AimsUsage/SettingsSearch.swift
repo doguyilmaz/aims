@@ -30,6 +30,7 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Open Aims Usage at login", "startup launch boot restart açılış başlangıç oturum otomatik başlat açılsın bilgisayar açılınca", .login))
         }
         topics += [
+            Self(.welcome, "Get started", "onboarding welcome setup guide first steps new user kurulum ilk adımlar rehber hoş geldin"),
             Self(.general, "Show usage in the menu bar", "percent icon percentage menubar highest current visible menü çubuğu kullanım yüzde", .menuBar),
             Self(.general, "Refresh providers automatically", "quota checks quotas rate frequency intervals minimum time between cache manual sync minutes dakika kota otomatik yenileme sıklığı süre kontrol yenileniyor often", .refresh),
         ]

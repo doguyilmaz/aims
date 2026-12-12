@@ -28,6 +28,7 @@ final class UsageModel {
     }
     /// True when usage loaded with providers but the user hid all of them.
     var allProvidersHidden: Bool { displayProviders.isEmpty && !orderedProviders.isEmpty }
+    @ObservationIgnored var settingsOpened = false
     /// Settings section to show the next time the Settings window appears.
     var requestedSettingsSection: UsageSettingsSection?
 
@@ -163,6 +164,11 @@ final class UsageModel {
 
     enum SetupStep: String {
         case tools, accounts, shell, keepalive
+    }
+
+    func skipSetup() {
+        setupInProgress = false
+        setupSkipped = true
     }
 
     func resetSetup() {

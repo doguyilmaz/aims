@@ -10,6 +10,10 @@ struct DoctorReport: Decodable {
 
     var needsAttention: Bool { checks.contains { $0.status.needsAttention } }
     var accountsAdded: Bool { (profileCount ?? 0) > 0 }
+    // Native sign-ins are separate from managed profiles. This is cached evidence,
+    // not a live sign-in check.
+    var hasNativeAccount: Bool { providers.contains { $0.nativeAccount?.signedIn == true } }
+
     var displayVersion: String? { aimsVersion?.components(separatedBy: "+").first }
 
     var providers: [Provider] {
@@ -88,7 +92,7 @@ struct DoctorReport: Decodable {
     func check(_ id: String) -> Check? { checks.first { $0.id == id } }
 
     func showsSetup(skipped: Bool, isPreview: Bool, inProgress: Bool) -> Bool {
-        !skipped && !isPreview && (profileCount == 0 || (accountsAdded && inProgress))
+        !skipped && !isPreview && !hasNativeAccount && (profileCount == 0 || (accountsAdded && inProgress))
     }
 
     struct Check: Decodable {
