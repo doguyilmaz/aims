@@ -11,6 +11,8 @@ import UsageCore
         #expect(pages.flatMap { Array($0.range) } == Array(0..<n))
         #expect(pages.allSatisfy { $0.range.count <= 4 })
         #expect(last.index == last.last)
+        #expect(pages.allSatisfy { $0.heightInRows - $0.range.count <= 1 })
+        if n == 9 { #expect(pages.map { $0.range.count } == [3, 3, 3]) }
     }
     #expect(SessionPage(count: 3, requested: 5).index == 0)
 }

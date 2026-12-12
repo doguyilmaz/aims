@@ -37,8 +37,8 @@ struct SessionsSection: View {
                             reading: report?.reading(for: session, preview: sessions.readOnly),
                             requestMove: { pendingMove = PendingMove(session: session, to: $0) })
                     }
-                    if visible.last > 0 && visible.range.count < SessionPage.size {
-                        Color.clear.frame(height: CGFloat(SessionPage.size - visible.range.count) * 42 - 8)
+                    if visible.last > 0 && visible.range.count < visible.heightInRows {
+                        Color.clear.frame(height: CGFloat(visible.heightInRows - visible.range.count) * 42 - 8)
                             .accessibilityHidden(true)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)

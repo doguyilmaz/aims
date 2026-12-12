@@ -58,13 +58,18 @@ extension TokenReport {
 /// The CLI lists the oldest first. Keep that order and clamp after sessions close.
 struct SessionPage {
     static let size = 4
-    let index, last: Int
+    let index, last, heightInRows: Int
     let range: Range<Int>
 
     init(count: Int, requested: Int) {
         last = max(0, count - 1) / Self.size
         index = min(max(0, requested), last)
-        let start = index * Self.size
-        range = start..<min(count, start + Self.size)
+        // Spread the remainder over the first pages so the last page is
+        // at most one row shorter, even with five or nine sessions.
+        let base = count / (last + 1)
+        let extra = count % (last + 1)
+        heightInRows = base + (extra > 0 ? 1 : 0)
+        let start = index * base + min(index, extra)
+        range = start..<(start + base + (index < extra ? 1 : 0))
     }
 }

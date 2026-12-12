@@ -217,6 +217,33 @@ import Testing
     report.Live[1].Account = sessions.sessions[1].profile
     report.Live[1].Tokens = 123456789
     report.Live[1].Partial = true
+    let suite = "aims.sessions.preview." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { args in
+        switch args.first {
+        case "sessions": return sample
+        case "status": return Data("[]".utf8)
+        default:
+            Issue.record("Unexpected command during isolated overview render")
+            throw CancellationError()
+        }
+    })
+    let usage = try UsageSnapshot.decodePreview(
+        Data(contentsOf: url.deletingLastPathComponent().appending(path: "usage.json")), now: .now)
+    model.snapshot = usage
+    model.keepHistory(of: usage)
+    model.analytics.report = .sample(days: 14, group: "provider", provider: "",
+                                     preferences: .init(Enabled: true), snapshot: usage)
+    await model.sessionsModel().load()
+    #expect(model.sessionsModel().sessions.count == 101)
+    var height: CGFloat = 0
+    try await render(UsageDashboard(model: model, togglePin: {}, close: {}, width: 400,
+                                    maximumBodyHeight: 480, heightDidChange: { height = $0 })
+        .usagePanelSurface(in: RoundedRectangle(cornerRadius: 16)),
+        width: 400, height: { height }, appearance: .darkAqua,
+        to: output.appending(path: "overview-short.png"))
+    #expect(height == 480 + UsageOverviewLayout.chromeHeight)
     for (appearance, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
         for width: CGFloat in [320, 400] {
             try await render(SessionsSection(sessions: sessions, report: report)
