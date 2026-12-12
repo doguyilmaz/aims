@@ -152,6 +152,7 @@ func roots(cfg *config.Config) ([]root, error) {
 		}
 	}
 	add("kiro", filepath.Join(fsx.Home(), ".kiro"))
+	result = append(result, root{"agy-db", filepath.Join(fsx.Home(), ".gemini", "antigravity-cli", "conversations")})
 	store, err := meter.LoadStore()
 	for _, id := range []string{"grok", "opencode"} {
 		if m, ok := meter.ProfiledMeter(id); ok {
@@ -172,7 +173,7 @@ func roots(cfg *config.Config) ([]root, error) {
 
 type index map[string]*stream
 type Stats struct {
-	UnmeasuredKiro                                   int
+	UnmeasuredKiro, UnverifiedAgy                    int
 	Reused                                           bool
 	LastRecord                                       int64
 	Files, Changed, Skipped, Unavailable, Duplicates int
@@ -194,7 +195,9 @@ func guard(f *os.File, n int64) string {
 }
 func parserRevision(provider string) int {
 	switch provider {
-	case "kiro", "opencode", "codex":
+	case "kiro":
+		return 2
+	case "opencode", "codex", "agy-db":
 		return 1
 	}
 	return 0
@@ -260,6 +263,7 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 type source struct {
 	provider, name, id string
 	info               fs.FileInfo
+	pending            bool
 }
 
 // Enumerate once. Only opaque source identifiers and file stamps are used
@@ -274,7 +278,7 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 			return
 		}
 		id := hash(strings.TrimSuffix(provider, "-db") + "|" + name)
-		src = append(src, source{provider, name, id, fi})
+		src = append(src, source{provider: provider, name: name, id: id, info: fi, pending: strings.HasSuffix(provider, "-db") && pendingJournal(name)})
 	}
 	for _, dir := range dirs {
 		if err := ctx.Err(); err != nil {
@@ -291,7 +295,7 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 			continue
 		}
 		seen[base] = true
-		if dir.provider == "opencode-db" {
+		if dir.provider == "opencode-db" || dir.provider == "agy-db" {
 			entries, e := os.ReadDir(base)
 			if e != nil {
 				stats.Unavailable++
@@ -299,14 +303,19 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 			}
 			for _, d := range entries {
 				name := d.Name()
-				if name == "opencode.db" || strings.HasPrefix(name, "opencode-") && strings.HasSuffix(name, ".db") {
-					path := filepath.Join(base, name)
-					if pendingJournal(path) {
-						stats.Unavailable++
-						continue
-					}
-					add(dir.provider, path, d)
+				if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
+					continue
 				}
+				if !strings.HasSuffix(name, ".db") {
+					continue
+				}
+				if dir.provider == "agy-db" && name == "conversation_summaries.db" {
+					continue
+				}
+				if dir.provider == "opencode-db" && name != "opencode.db" && !strings.HasPrefix(name, "opencode-") {
+					continue
+				}
+				add(dir.provider, filepath.Join(base, name), d)
 			}
 			continue
 		}
@@ -382,8 +391,22 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if src.pending {
+			st.Unavailable++
+			continue
+		}
 		prev := idx[src.id]
 		if prev != nil && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
+			continue
+		}
+		if src.provider == "agy-db" {
+			next, ok := readAgy(ctx, src, st)
+			if !ok || prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 {
+				st.Unavailable++
+				continue
+			}
+			idx[src.id] = next
+			st.Changed++
 			continue
 		}
 		if src.provider == "opencode-db" {

@@ -37,7 +37,7 @@ func TestDocumentCounters(t *testing.T) {
 					idx["s"] = &stream{Identity: identity(fi), Size: fi.Size(), Modified: fi.ModTime().UnixNano(), Skipped: 15}
 				}
 				var st Stats
-				if err := refresh(context.Background(), []source{{provider, name, "s", fi}}, idx, true, &st); err != nil {
+				if err := refresh(context.Background(), []source{{provider: provider, name: name, id: "s", info: fi}}, idx, true, &st); err != nil {
 					t.Fatal(err)
 				}
 				return st

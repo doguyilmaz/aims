@@ -135,14 +135,14 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
 	// Bump when parser or pricing semantics change, even for unchanged source files.
-	const reportRevision = 2
+	const reportRevision = 3
 	for _, x := range []any{reportRevision, q, v, own, open, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
 		}
 	}
 	for _, s := range src {
-		fmt.Fprintf(sum, "%s %s %d %d\n", s.id, identity(s.info), s.info.Size(), s.info.ModTime().UnixNano())
+		fmt.Fprintf(sum, "%s %s %t %d %d\n", s.id, identity(s.info), s.pending, s.info.Size(), s.info.ModTime().UnixNano())
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
@@ -260,7 +260,15 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		}
 		// A retained source that has disappeared is stable until inventory
 		// changes. Only transient failures need to force another full pass.
-		if out.Stats.Unavailable != 0 {
+		// A pending SQLite journal is in the fingerprint. Reuse the
+		// incomplete summary only while the journal is still present.
+		pending := 0
+		for _, source := range sources {
+			if source.pending {
+				pending++
+			}
+		}
+		if out.Stats.Unavailable != pending {
 			match = ""
 		}
 		if len(idx) > len(sources) {

@@ -19,6 +19,7 @@ type Query struct {
 	Cached, Health  bool
 }
 type Metric struct {
+	KiroCredits float64 `json:",omitempty"`
 	Counts
 	Name                                            string
 	Tokens, Records, Unpriced, Agents, MissingCache int64
@@ -85,6 +86,10 @@ func referenceRates(r record) (prices, bool) {
 }
 
 func (m *Metric) add(r record) {
+	m.KiroCredits += r.KiroCredits
+	if r.Total() == 0 {
+		return
+	}
 	m.Counts = m.Counts.add(r.Counts)
 	m.Tokens += r.Total()
 	m.Records++
@@ -137,6 +142,7 @@ func unique(idx index, stats *Stats) []record {
 		}
 		stats.Skipped += s.Skipped
 		stats.UnmeasuredKiro += s.UnmeasuredKiro
+		stats.UnverifiedAgy += s.UnverifiedAgy
 		for i := range s.Rows {
 			r := &s.Rows[i]
 			if r.Kind == "request" {
@@ -238,7 +244,7 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 			}
 			out.Dock[r.Provider][day] += r.Total()
 		}
-		if q.Provider == "" || q.Provider == r.Provider {
+		if r.Total() > 0 && (q.Provider == "" || q.Provider == r.Provider) {
 			out.Stats.LastRecord = max(out.Stats.LastRecord, r.At)
 		}
 		account := own.account(r)
@@ -257,6 +263,11 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 			prior.add(r)
 		}
 		if r.At < from.UnixMilli() || q.Provider != "" && q.Provider != r.Provider {
+			continue
+		}
+		if r.Total() == 0 {
+			out.Total.KiroCredits += r.KiroCredits
+			days[time.UnixMilli(r.At).In(now.Location()).Format(time.DateOnly)].KiroCredits += r.KiroCredits
 			continue
 		}
 		name := group(r, account, q.Group)
@@ -387,6 +398,9 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	if out.Stats.Skipped+out.Stats.Unavailable > 0 {
 		out.Notes = append(out.Notes, "Partial coverage. Some records or sources were unavailable.")
 	}
+	if out.Stats.UnverifiedAgy > 0 && (q.Provider == "" || q.Provider == "agy") {
+		out.Notes = append(out.Notes, "Antigravity coverage is partial. Only individually timed responses with stable IDs are counted. Untimed metadata can overlap these responses.")
+	}
 	if out.Stats.UnmeasuredKiro > 0 && (q.Provider == "" || q.Provider == "kiro") {
 		out.Notes = append(out.Notes, "Kiro omitted usage for some local turns. Empty counters are excluded.")
 	}
@@ -396,6 +410,6 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	if out.Total.Unpriced > 0 {
 		out.Notes = append(out.Notes, "Unpriced requests excluded from API equivalent.")
 	}
-	out.Notes = append(out.Notes, "Local evidence only. Kiro requires measured turns, OpenCode checkpointed SQLite or legacy JSON, Antigravity quota only.")
+	out.Notes = append(out.Notes, "Local evidence only. Kiro requires measured turns, OpenCode checkpointed SQLite or legacy JSON, Antigravity checkpointed CLI databases.")
 	return out, ctx.Err()
 }

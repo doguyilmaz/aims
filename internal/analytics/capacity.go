@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 
 type Capacity struct {
 	Account, Source, State, Window string
-	Balance, Identity              string
+	Balance, Identity, WindowSet   string
 	Observed, Reset, Limit         int64
 	Remaining, Pace                *float64
 }
@@ -83,11 +84,13 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 			}
 			fresh := !r.ObservedAt.IsZero() && !r.ObservedAt.After(now) && now.Sub(r.ObservedAt) <= time.Duration(max(600, p.RefreshInterval*2))*time.Second && r.Error == "" && p.Error == "" && p.ErrorKind == "" && r.ErrorKind == ""
 			var narrow tool.Window
+			var windowKeys []string
 			limited, unknown := false, false
 			for _, w := range r.Windows {
 				if routable && w.ModelScoped() {
 					continue
 				}
+				windowKeys = append(windowKeys, fmt.Sprintf("%q:%q", w.ID, w.Label))
 				if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
 					fresh = false
 				}
@@ -111,6 +114,10 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 				if left == 0 || routable && threshold > 0 && w.Percent >= threshold {
 					limited = true
 				}
+			}
+			if routable && !unknown && len(windowKeys) > 0 {
+				slices.Sort(windowKeys)
+				c.WindowSet = hash(strings.Join(windowKeys, "|"))
 			}
 			if !fresh {
 				if c.Observed > 0 {

@@ -56,6 +56,7 @@ func (c Counts) valid() bool {
 }
 
 type record struct {
+	KiroCredits float64 `json:",omitempty"`
 	Counts
 	Request                                                   string `json:",omitempty"`
 	At                                                        int64
@@ -77,6 +78,7 @@ type stream struct {
 	Guard, Identity        string
 	Rows                   []record
 	Skipped                int
+	UnverifiedAgy          int `json:",omitempty"`
 	UnmeasuredKiro         int `json:",omitempty"`
 	Parser                 int `json:",omitempty"`
 }
@@ -116,7 +118,7 @@ func inclusive(v gjson.Result) (Counts, bool) {
 	return c, ok && c.valid() && (!t.Exists() || t.Type == gjson.Number && t.Float() == float64(c.Total()))
 }
 func (s *stream) emit(r record, id string, ok bool) {
-	if !ok || id == "" || r.Session == "" || r.At <= 0 || !r.Counts.valid() || r.Total() == 0 {
+	if !ok || id == "" || r.Session == "" || r.At <= 0 || !r.Counts.valid() || (r.Total() == 0 && r.KiroCredits <= 0) {
 		s.Skipped++
 		return
 	}
@@ -323,14 +325,37 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		r.Kind = "turn"
 		v.Get("session_state.conversation_metadata.user_turn_metadatas").ForEach(func(_, t gjson.Result) bool {
 			c, ok := numbers(t, "input_token_count", "output_token_count", "cache_read_input_token_count", "cache_write_input_token_count")
+			r.KiroCredits = 0
+			t.Get("metering_usage").ForEach(func(_, entry gjson.Result) bool {
+				if entry.Get("unit").Str == "credit" {
+					value := entry.Get("value")
+					if value.Type != gjson.Number || value.Float() < 0 || value.Float() > 1e9 {
+						r.KiroCredits = 0
+						s.Skipped++
+						return false
+					}
+					r.KiroCredits += value.Float()
+				}
+				return true
+			})
 			if ok && c.Total() == 0 {
 				s.UnmeasuredKiro++
-				return true
+				if r.KiroCredits == 0 {
+					return true
+				}
 			}
 			r.MissingCache = !t.Get("cache_read_input_token_count").Exists() || !t.Get("cache_write_input_token_count").Exists()
 			r.At = timestamp(t.Get("end_timestamp"))
 			r.Counts = c
-			s.emit(r, fmt.Sprint(r.Session, "/", r.At), ok)
+			id := fmt.Sprint(r.Session, "/", r.At)
+			// Resumed turns may repeat the first message. Use the complete ordered
+			// ID list and the end time, never the current account or path.
+			if ids := t.Get("message_ids"); ids.IsArray() && ids.Get("0").Str != "" {
+				var parts strings.Builder
+				ids.ForEach(func(_, v gjson.Result) bool { parts.WriteString(hash(v.Str)); return true })
+				id = fmt.Sprint("messages/", hash(parts.String()), "/", r.At)
+			}
+			s.emit(r, id, ok)
 			return true
 		})
 	case "opencode":

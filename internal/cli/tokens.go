@@ -124,8 +124,11 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 	}
 	fmt.Fprintf(w, "%s – %s · local evidence · %d ready accounts\n", report.From, report.Through, report.Ready)
 	display := func(label string, v analytics.Metric) {
+		if v.KiroCredits > 0 {
+			fmt.Fprintf(w, "%s · %.6g Kiro credits used (local)\n", label, v.KiroCredits)
+		}
 		if v.Records == 0 {
-			fmt.Fprintf(w, "%s · no measurements\n", label)
+			fmt.Fprintf(w, "%s · no token measurements\n", label)
 			return
 		}
 		cost, hit := "unpriced", "—"
@@ -146,7 +149,7 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 		display(m.Name, m)
 	}
 	for _, m := range report.Days {
-		if m.Records > 0 {
+		if m.Records > 0 || m.KiroCredits > 0 {
 			display(m.Name, m)
 		}
 	}

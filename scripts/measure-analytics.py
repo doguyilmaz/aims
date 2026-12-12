@@ -2,6 +2,7 @@
 import datetime
 import json
 import statistics
+import sqlite3
 import subprocess
 import argparse
 import tempfile
@@ -33,18 +34,18 @@ def benchmark(home, cli, cycles):
     folder.mkdir(parents=True)
     generate(folder, 0, 100000)
 
-    def measure(n, *args):
+    def measure(n, *args, unavailable=False):
         start = time.monotonic()
         result = subprocess.run([wrapper, cli, "tokens", *args, "--json"], env=env,
-                                check=True, capture_output=True, text=True)
+                                check=True, capture_output=True, text=True, timeout=45)
         elapsed = (time.monotonic() - start) * 1000
         cpu, rss, writes, energy = map(float, result.stderr.splitlines()[-1].split())
         report = json.loads(result.stdout)
         total, stats = report["Total"], report["Stats"]
         assert total["Tokens"] == n * 200 and total["Hit"] == 37.5
         assert abs(total["APIUSD"] - 0.000918 * n) < 1e-6
-        assert not stats["Unavailable"] and not stats["Skipped"]
-        if not stats["Changed"]:
+        assert bool(stats["Unavailable"]) == unavailable and not stats["Skipped"]
+        if not stats["Changed"] and not unavailable:
             assert stats["Reused"] and not stats["Bytes"]
         disk = sum(p.stat().st_size for p in (home / ".aims/analytics").glob("*.json"))
         return elapsed, cpu, rss / 2**20, writes, energy / 1e9, stats["Bytes"], disk
@@ -61,6 +62,25 @@ def benchmark(home, cli, cycles):
     print("new", *measure(100001))
     generate(folder, 100001, 100002)
     print("append", *measure(100002))
+    # A busy SQLite writer or an unsupported database must preserve the last
+    # counters. No credentials, native CLIs or user profile paths are involved.
+    db = home / ".gemini/antigravity-cli/conversations/example.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE steps (metadata BLOB)")
+    conn.close()
+    print("new_empty_db", *measure(100002))
+    wal = Path(str(db) + "-wal")
+    wal.write_bytes(b"pending")
+    print("pending_journal", *measure(100002, unavailable=True))
+    busy = [measure(100002, unavailable=True) for _ in range(7)]
+    print("pending_unchanged_median", *map(statistics.median, zip(*busy)))
+    wal.unlink()
+    original = db.read_bytes()
+    db.write_bytes(b"corrupt")
+    print("corrupt_db", *measure(100002, unavailable=True))
+    db.write_bytes(original)
+    print("restored", *measure(100002))
     print("A reported energy of 0 means the macOS estimate was unavailable.")
 
 
