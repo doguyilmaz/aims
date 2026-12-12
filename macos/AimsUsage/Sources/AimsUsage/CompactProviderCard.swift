@@ -73,7 +73,8 @@ struct CompactProviderCard: View {
                                     Text(ProviderStyle.accountName(row)).font(
                                         .system(size: isMini ? 12 : 13, weight: .medium)
                                     )
-                                    .lineLimit(row.amount == nil ? 1 : 2).truncationMode(.middle).help(row.name)
+                                    .lineLimit(row.limitKind == "go" ? 3 : (row.amount == nil ? 1 : 2))
+                                    .truncationMode(.middle).help(row.name)
                                     UsageReadingDetails(provider: provider, row: row, now: context.date)
                                 }
                                 HStack(spacing: 4) {
