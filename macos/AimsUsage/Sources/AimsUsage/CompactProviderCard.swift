@@ -12,15 +12,37 @@ struct CompactProviderCard: View {
     @Environment(\.usageHistory) private var history
     private var isMini: Bool { controlSize == .mini }
 
+    // A single balance belongs in the header. Multiple budgets must stay
+    // attached to their own rows, as must balances in a headerless peek.
+    func headingAmount(at now: Date) -> UsageAmount? {
+        guard showHeading, provider.rows.count == 1, let row = provider.rows.first,
+              let amount = row.amount,
+              ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: now).isCurrent,
+              row.windows?.contains(where: { $0.needsRefresh(at: now) }) != true else { return nil }
+        return amount
+    }
+
+    private func balance(_ amount: UsageAmount) -> some View {
+        Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
+            .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
+            .monospacedDigit().lineLimit(1).allowsTightening(true).minimumScaleFactor(0.8)
+            .help(amount.usedLabel(locale: locale))
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
+            let headerBalance = headingAmount(at: context.date)
             VStack(alignment: .leading, spacing: isMini ? 6 : 8) {
                 if showHeading {
                     HStack(spacing: 8) {
                         ProviderMark(id: provider.id, size: 20)
                         Text(ProviderStyle.title(provider)).font(.system(size: 14, weight: .semibold))
                         Spacer()
-                        if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
+                        if let headerBalance {
+                            balance(headerBalance).font(.system(size: 12))
+                        } else if provider.rows.count > 1, let plan = ProviderStyle.sharedMeterPlan(provider) {
+                            Text(plan).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        } else if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
                             let detail = row.detail, !detail.isEmpty
                         {
                             Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(detail)
@@ -64,15 +86,10 @@ struct CompactProviderCard: View {
                                             ]
                                             .compactMap { $0 }
                                             .joined(separator: " · "))
-                                    } else if let amount = row.amount,
+                                    } else if headerBalance == nil, let amount = row.amount, state.isCurrent,
                                         row.windows?.contains(where: { $0.needsRefresh(at: context.date) }) != true
                                     {
-                                        Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
-                                            .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
-                                            .allowsTightening(true).minimumScaleFactor(0.8)
-                                            .help(
-                                                [amount.usedLabel(locale: locale), ProviderStyle.planLabel(row.plan)]
-                                                    .compactMap { $0 }.joined(separator: " · "))
+                                        balance(amount)
                                     } else if let plan = ProviderStyle.planLabel(row.plan) {
                                         Text(plan)
                                     }

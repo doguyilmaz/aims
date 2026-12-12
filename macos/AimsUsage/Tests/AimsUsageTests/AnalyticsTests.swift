@@ -187,6 +187,7 @@ import UsageCore
     #expect(strip.caption(2) == nil)
     let providers = ["claude", "codex", "kiro", "grok", "opencode", "agy", ""]
     #expect(Set(providers.map { AnalyticsPalette.tint($0) }).count == providers.count)
+    #expect(AnalyticsPalette.tint("opencode") == ProviderStyle.tint("opencode"))
     #expect(AnalyticsPalette.rowTint("claude/work", group: "account", provider: "") == ProviderStyle.tint("claude"))
     #expect(AnalyticsPalette.rowTint("Unassigned", group: "account", provider: "") == AnalyticsPalette.tint(""))
     #expect(AnalyticsPalette.rowTint("demo", group: "project", provider: "codex") == ProviderStyle.tint("codex"))

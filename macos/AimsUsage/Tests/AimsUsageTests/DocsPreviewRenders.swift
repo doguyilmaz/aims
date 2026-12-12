@@ -130,7 +130,8 @@ import Testing
     let snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixture), now: .now)
     model.snapshot = snapshot
     model.keepHistory(of: snapshot)
-    model.analytics.report = .sample(days: 30, group: "provider", provider: "", preferences: .init(Enabled: true))
+    model.analytics.report = .sample(days: 30, group: "provider", provider: "",
+                                     preferences: .init(Enabled: true), snapshot: snapshot)
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
         var heights: [CGFloat] = []
         for variant in ["pinned", "hover", "off"] {
@@ -147,14 +148,21 @@ import Testing
         #expect(heights[0] == heights[1])
         #expect(heights[1] > heights[2])
         model.showDockTokens = true
-        for (id, size) in [("kiro", EdgeDockSize.standard), ("agy", .standard), ("claude", .mini)] {
+        var overviewHeight: CGFloat = 0
+        try await render(
+            UsageDashboard(model: model, togglePin: {}, close: {}, heightDidChange: { overviewHeight = $0 })
+                .usagePanelSurface(in: RoundedRectangle(cornerRadius: 16)),
+            width: 400, height: { overviewHeight }, appearance: appearance,
+            to: output.appending(path: "overview-\(appearance.rawValue).png"))
+        for (id, size) in [("kiro", EdgeDockSize.standard), ("opencode", .standard), ("agy", .standard),
+                           ("claude", .mini), ("kiro", .mini), ("opencode", .mini)] {
             model.edgeDockSize = size
             var height: CGFloat = 0
             try await render(
                 ProviderPeekView(model: model, providerID: id, width: size.peekWidth, maximumBodyHeight: 720,
                                  close: {}, togglePin: {}, heightDidChange: { height = $0 }),
                 width: size.peekWidth, height: { height }, appearance: appearance,
-                to: output.appending(path: "\(id)-\(appearance.rawValue).png"))
+                to: output.appending(path: "\(id)-\(size.rawValue)-\(appearance.rawValue).png"))
         }
         model.edgeDockSize = .standard
     }

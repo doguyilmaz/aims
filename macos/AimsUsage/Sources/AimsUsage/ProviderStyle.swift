@@ -43,6 +43,13 @@ enum ProviderStyle {
         }
     }
 
+    /// When a balance occupies the subtitle, keep a common plan visible once.
+    static func sharedMeterPlan(_ provider: UsageProvider) -> String? {
+        guard let first = provider.rows.first, let plan = planLabel(first.plan),
+              provider.rows.allSatisfy({ $0.amount != nil && planLabel($0.plan) == plan }) else { return nil }
+        return plan
+    }
+
     static func planLabel(_ plan: String?) -> String? {
         guard let plan, !plan.isEmpty else { return nil }
         switch plan.lowercased() {

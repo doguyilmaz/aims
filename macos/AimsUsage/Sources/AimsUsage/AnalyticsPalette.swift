@@ -4,9 +4,8 @@ import SwiftUI
 enum AnalyticsPalette {
     static func tint(_ provider: String) -> Color {
         switch provider {
-        case "claude", "codex", "kiro", "agy": ProviderStyle.tint(provider)
+        case "claude", "codex", "kiro", "agy", "opencode": ProviderStyle.tint(provider)
         case "grok": .secondary
-        case "opencode": .orange
         default: .green
         }
     }

@@ -37,8 +37,14 @@ struct ProviderPeekView: View {
                         .lineLimit(1).layoutPriority(1)
                     Spacer()
                     let unit = provider.id == "agy" ? "group" : provider.id == "opencode" ? "budget" : "account"
-                    Text("\(provider.rows.count) \(unit)\(provider.rows.count == 1 ? "" : "s")")
-                        .font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).fixedSize()
+                    let count = "\(provider.rows.count) \(unit)\(provider.rows.count == 1 ? "" : "s")"
+                    Group {
+                        if let plan = ProviderStyle.sharedMeterPlan(provider) {
+                            Text(plan).lineLimit(1).help("\(plan) · \(count)")
+                        } else {
+                            Text(count).fixedSize()
+                        }
+                    }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
                 }
                 UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
                     Task { await model.refresh(provider: providerID) }
