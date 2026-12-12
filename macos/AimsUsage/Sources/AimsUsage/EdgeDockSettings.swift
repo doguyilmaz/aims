@@ -37,10 +37,15 @@ struct EdgeDockSettings: View {
                             ForEach(DockValueMode.allCases) { Text($0.title).tag($0) }
                         }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 220)
                     }.settingsTarget(.percentages)
+                    Toggle(isOn: $model.showDockTokens) {
+                        SettingsRowLabel("Show tokens in Dock details", "chart.bar.xaxis")
+                    }.settingsTarget(.dockTokens)
+                        .help("Show today’s provider total on hover and a 14-day chart when pinned in Standard size.")
                 } header: {
                     Text("Usage")
                 } footer: {
-                    Text("Choose the account and usage window in Providers.").font(.callout)
+                    Text("Choose the account and usage window in Providers. Token totals cover all accounts and require local analytics.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 Section("Reset alerts") {
                     DockResetControls(model: model)

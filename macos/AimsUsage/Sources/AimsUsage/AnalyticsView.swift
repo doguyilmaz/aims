@@ -1,26 +1,5 @@
 import SwiftUI
 
-struct TokenStrip: View {
-    let values: [Int]
-    var dates: [String] = []
-    var tint: Color = .teal
-    var body: some View {
-        let peak = max(1, values.max() ?? 1)
-        HStack(spacing: values.count > 50 ? 2 : 3) {
-            ForEach(values.indices, id: \.self) { i in
-                let n = values[i]
-                let date =
-                    dates.indices.contains(i)
-                    ? dates[i] : (i == values.count - 1 ? "Today" : "\(values.count - 1 - i)d ago")
-                let caption = date + (n > 0 ? " · \(n.formatted()) tokens" : " · no measurements")
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(n == 0 ? Color.secondary.opacity(0.12) : tint.opacity(0.2 + 0.8 * Double(n) / Double(peak)))
-                    .help(caption).accessibilityLabel(caption)
-            }
-        }
-    }
-}
-
 struct AnalyticsView: View {
     let model: UsageModel
     let page: SettingsPage
@@ -170,17 +149,7 @@ struct AnalyticsView: View {
                         )
                     }
                     if r.Days.count > 1 {
-                        VStack(spacing: 6) {
-                            TokenStrip(values: r.Days.map(\.Tokens), dates: r.Days.map(\.Name)).frame(height: 24)
-                            HStack {
-                                Text(r.From)
-                                Spacer()
-                                Text("Daily tokens").help(
-                                    "Stronger color means more tokens. Hover for the daily total.")
-                                Spacer()
-                                Text(r.Through)
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }
+                        TokenTimeline(report: r)
                     }
                 } else {
                     Label("No measured tokens for this selection", systemImage: "chart.bar.xaxis")
@@ -233,8 +202,7 @@ struct AnalyticsView: View {
                         )
                         .lineLimit(1).truncationMode(.middle).help(item.Name)
                         Spacer()
-                        ProgressView(value: Double(item.Tokens) / Double(max(1, r.Total.Tokens)))
-                            .tint(.teal).frame(width: 68).accessibilityLabel("Share of tokens")
+                        TokenShare(item: item, report: r)
                         Text(item.amount).monospacedDigit().frame(minWidth: 52, alignment: .trailing)
                         Text(item.price).monospacedDigit().foregroundStyle(.secondary).frame(
                             minWidth: 65, alignment: .trailing)

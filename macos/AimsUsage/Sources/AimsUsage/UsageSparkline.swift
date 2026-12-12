@@ -6,6 +6,8 @@ extension EnvironmentValues {
     /// Only the overview and pinned standard Dock details supply history.
     @Entry var usageHistory = UsageHistory.empty
     @Entry var inspectableTrends = false
+    /// The overview has room for wrapped history. Pinning the Dock must preserve row heights.
+    @Entry var allowWrappedInspection = false
 }
 
 struct TrendInspection: Equatable {

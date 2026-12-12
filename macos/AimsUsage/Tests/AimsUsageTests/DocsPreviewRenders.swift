@@ -112,3 +112,38 @@ import Testing
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
     try png.write(to: url)
 }
+
+/// Optional, isolated rendering for the two themes and three Dock states.
+/// Run only this test with AIMS_RENDER_TOKEN_DOCK set to a temporary directory.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AIMS_RENDER_TOKEN_DOCK"] != nil))
+@MainActor func renderTokenDock() async throws {
+    _ = NSApplication.shared
+    let output = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_TOKEN_DOCK"]))
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let suite = "aims.dock.preview." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in
+        Issue.record("The Dock preview should never run a command")
+        throw CancellationError()
+    })
+    let snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixture), now: .now)
+    model.snapshot = snapshot
+    model.keepHistory(of: snapshot)
+    model.analytics.report = .sample(days: 30, group: "provider", provider: "", preferences: .init(Enabled: true))
+    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+        var heights: [CGFloat] = []
+        for variant in ["pinned", "hover", "off"] {
+            model.showDockTokens = variant != "off"
+            model.dockPeekPinned = variant == "pinned"
+            var height: CGFloat = 0
+            try await render(
+                ProviderPeekView(model: model, providerID: "claude", width: 400, maximumBodyHeight: 720,
+                                 close: {}, togglePin: {}, heightDidChange: { height = $0 }),
+                width: 400, height: { height }, appearance: appearance,
+                to: output.appending(path: "\(variant)-\(appearance.rawValue).png"))
+            heights.append(height)
+        }
+        #expect(heights[1] > heights[2])
+    }
+}

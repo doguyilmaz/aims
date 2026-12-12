@@ -10,6 +10,7 @@ struct UsageDashboard: View {
     var maximumBodyHeight: CGFloat = 1_100
     var heightDidChange: @MainActor (CGFloat) -> Void = { _ in }
     @Environment(\.openSettings) private var openSettings
+    @State private var inspection: TrendInspection?
     @State private var editingReminder = false
     @State private var showingReminders = false
     @State private var contentHeight: CGFloat = 320
@@ -44,13 +45,17 @@ struct UsageDashboard: View {
         .frame(width: width)
         .sheet(isPresented: $editingReminder) { CustomResetEditor(model: model) }
         .environment(\.usageHistory, model.history)
+        .environment(\.inspectableTrends, true)
+        .environment(\.allowWrappedInspection, true)
+        .onPreferenceChange(TrendInspectionKey.self) { inspection = $0 }
     }
 
     @ViewBuilder private var content: some View {
         let providers = model.displayProviders
         VStack(alignment: .leading, spacing: 14) {
-            if let report = model.analytics.report, report.Settings.Enabled, report.Today.Records > 0 {
+            if let report = model.analytics.report, report.Settings.Enabled, report.Today.Records > 0, report.coversToday() {
                 Button {
+                    Task { await model.analytics.focus("", in: model) }
                     model.requestedSettingsSection = .analytics
                     showSettings()
                 } label: {
@@ -180,14 +185,21 @@ struct UsageDashboard: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            Text("% used").fontWeight(.medium)
-            Text("·")
-            if model.fixtureURL != nil {
-                Text("Preview data")
-            } else if model.isRefreshing {
-                Text("Refreshing…")
+            if let inspection {
+                Text(inspection.label).lineLimit(1)
+                Text(inspection.point.date, format: .dateTime.day().month().hour().minute())
+                Text(String(format: "%.0f%%", inspection.point.percent))
+                    .monospacedDigit().fontWeight(.semibold).foregroundStyle(.primary)
             } else {
-                Text(model.automaticRefresh ? "Automatic" : "Manual refresh")
+                Text("% used").fontWeight(.medium)
+                Text("·")
+                if model.fixtureURL != nil {
+                    Text("Preview data")
+                } else if model.isRefreshing {
+                    Text("Refreshing…")
+                } else {
+                    Text(model.automaticRefresh ? "Automatic" : "Manual refresh")
+                }
             }
             Spacer()
             if let reminders = model.snapshot?.customResets, !reminders.isEmpty {

@@ -7,6 +7,7 @@ struct UsageMetricView: View {
     let now: Date
     let trend: UsageTrend
     @Environment(\.inspectableTrends) private var inspectable
+    @Environment(\.allowWrappedInspection) private var allowWrappedInspection
     @Environment(\.controlSize) private var controlSize
     private var isMini: Bool { controlSize == .mini }
 
@@ -32,7 +33,7 @@ struct UsageMetricView: View {
                     heading(inlineTrend: true).fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 2) {
                         heading(inlineTrend: false)
-                        if !inspectable {
+                        if !inspectable || allowWrappedInspection {
                             UsageSparkline(trend: trend, tint: tint, label: label)
                         }
                     }

@@ -8,7 +8,7 @@ Open **Settings → Analytics → Activity** and choose **Enable local analytics
 
 ## Explore activity
 
-The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day to see its total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. A standard pinned Dock detail includes a 14-day strip for a provider with local records. Click its total to open Activity for that provider across all accounts.
+The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day for its exact local count. The green strip combines all providers. A provider filter uses that provider’s chart color. Hover a share bar for the percentage of the selected total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. **Edge Dock → Behavior → Show tokens in Dock details** is on by default. It only displays data after you enable local analytics. Turning it off hides the entire row in both hover and pinned details without changing collection. For tools with token support the row opens Activity for that provider across all accounts. Without a measurement today, the shortcut stays available. Standard pinned details include a 14-day strip when records are available. Point at a day for the exact count in the footer. Mini shows only the compact row. The quota charts in the overview and standard pinned details also show sample time and percentage on hover.
 
 ```sh
 aims tokens enable

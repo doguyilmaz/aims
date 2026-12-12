@@ -53,6 +53,9 @@ final class UsageModel {
     var dockBehaviorDidChange: (@MainActor () -> Void)?
     var dockProvider: String?
     var dockPeekPinned = false
+    var showDockTokens: Bool {
+        didSet { pathDefaults.set(showDockTokens, forKey: "showDockTokens") }
+    }
     var dockDisplays: [DockDisplay] = []
     var edgeDockDisplay = DockDisplaySelection(savedValue: UserDefaults.standard.string(forKey: "edgeDockDisplay")) {
         didSet {
@@ -215,6 +218,7 @@ final class UsageModel {
         commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true
         setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
         let skippedSteps = pathDefaults.stringArray(forKey: "skippedSetupSteps") ?? []
         skippedSetupSteps = Set(skippedSteps.compactMap(SetupStep.init(rawValue:)))

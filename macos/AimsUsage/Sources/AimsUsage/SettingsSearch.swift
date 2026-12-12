@@ -37,7 +37,7 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
-            Self(.activity, "Token activity", "analytics tokens usage models projects sessions cache API equivalent heatmap maliyet harcama geçmiş gizlilik kaldır privacy"),
+            Self(.activity, "Tokens and activity", "analytics usage models projects sessions cache API equivalent heatmap maliyet harcama geçmiş gizlilik kaldır privacy"),
             Self(.capacity, "Account capacity", "analytics quota forecast pace live agents timeline switches hesap geçiş kota hız"),
             Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
             Self(.providers, "Request a provider", "support github issue destek"),
@@ -51,6 +51,7 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.behavior, "Automatically hide Edge Dock", "hidden marker hover gizle işaretçi", .hide),
             Self(.behavior, "Pin Edge Dock", "always visible sabitle görünür", .pin),
             Self(.behavior, "Show used or remaining percentages", "values usage quota kalan yüzde kullanım", .percentages),
+            Self(.behavior, "Show tokens in Dock details", "hover pinned popover analytics heatmap hide token göster gizle sabit kullanım", .dockTokens),
             Self(.behavior, "Reset alerts", "yellow red days thresholds reminder uyarı sıfırlama sarı kırmızı gün", .alerts),
             Self(.profiles, "Filter profiles by name or email", "search needs attention find issues provider mail ara bul hesap sorun", .profileFilter),
             Self(.profiles, "Add account or sign in", "login log in profile hesap ekle giriş oturum"),
@@ -148,7 +149,7 @@ struct SettingsTopic: Identifiable, Equatable {
 
 enum SettingsTarget: Hashable {
     case login, menuBar, refresh, updates, profileFilter, thresholds
-    case dock, display, edge, size, position, hide, pin, percentages, alerts
+    case dock, display, edge, size, position, hide, pin, percentages, dockTokens, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)
     case profile(String, String)

@@ -12,6 +12,7 @@ struct ProviderPeekView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var contentHeight: CGFloat = 160
     @State private var inspection: TrendInspection?
+    @State private var tokenInspection: String?
     private var size: EdgeDockSize { model.edgeDockSize }
     private var isMini: Bool { size == .mini }
     private var showsHistory: Bool { model.dockPeekPinned && !isMini }
@@ -57,7 +58,9 @@ struct ProviderPeekView: View {
                             resetThresholds: model.edgeDockResetThresholds)
                             .environment(\.usageHistory, showsHistory ? model.history : .empty)
                             .environment(\.inspectableTrends, showsHistory)
-                        if let days = model.analytics.report?.Dock?[providerID], !isMini {
+                        if let tokens = DockTokenSummary(
+                            report: model.analytics.report, provider: providerID, visible: model.showDockTokens)
+                        {
                             Button {
                                 Task { await model.analytics.focus(providerID, in: model) }
                                 model.requestedSettingsSection = .analytics
@@ -65,14 +68,20 @@ struct ProviderPeekView: View {
                                 NSApp.activate(ignoringOtherApps: true)
                             } label: {
                                 HStack {
-                                    Text("Tokens").foregroundStyle(.secondary)
-                                    if showsHistory {
-                                        TokenStrip(values: days, tint: ProviderStyle.tint(providerID)).frame(height: 12)
+                                    Text(tokens.today == nil ? "Open Analytics" : (account == .all ? "Tokens today" : "Tokens today · All accounts"))
+                                        .foregroundStyle(.secondary).fixedSize()
+                                    if showsHistory && !tokens.values.isEmpty {
+                                        TokenStrip(values: tokens.values, dates: tokens.dates, tint: AnalyticsPalette.tint(providerID))
+                                            .frame(height: 14)
                                     } else { Spacer() }
-                                    Text(days.last.flatMap { $0 == 0 ? nil : $0.formatted(.number.notation(.compactName)) } ?? "—")
+                                    if let today = tokens.today {
+                                        Text(today.formatted(.number.notation(.compactName))).monospacedDigit().fixedSize()
+                                    }
                                     Image(systemName: "arrow.up.right").font(.caption)
                                 }.font(.callout).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("Today’s provider total across accounts · Open Analytics")
+                            }.buttonStyle(.plain)
+                                .help(tokens.today.map { "\($0.formatted()) tokens today across all accounts · Open Analytics" }
+                                      ?? "No measurements today · Open Analytics")
                         }
                     }
                     .padding(.horizontal, size.peekInset).padding(.vertical, isMini ? 8 : 12)
@@ -86,12 +95,17 @@ struct ProviderPeekView: View {
             .frame(height: min(contentHeight, maximumBodyHeight))
             .scrollDisabled(contentHeight <= maximumBodyHeight + 1)
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
+            .onPreferenceChange(TokenInspectionKey.self) { tokenInspection = $0 }
             .onPreferenceChange(TrendInspectionKey.self) { inspection = $0 }
             .onChange(of: showsHistory, initial: true) {
                 if showsHistory { model.readHistoryIfDue() }
             }
             HStack(spacing: 4) {
-                if showsHistory, let inspection {
+                if showsHistory, let tokenInspection {
+                    Image(systemName: "chart.bar.xaxis").accessibilityHidden(true)
+                    Text(tokenInspection).monospacedDigit().foregroundStyle(.primary).lineLimit(1)
+                    Spacer(minLength: 0)
+                } else if showsHistory, let inspection {
                     Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true)
                     Text("\(inspection.label) history").lineLimit(1)
                     Spacer(minLength: 4)
