@@ -10,7 +10,6 @@ final class SettingsWindowView: NSView {
         // Apply the native window style during layout, without replacing the system glass or its corner geometry.
         let mask: NSWindow.StyleMask = [.fullSizeContentView, .resizable]
         if !window.styleMask.contains(mask) { window.styleMask.formUnion(mask) }
-        if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
         if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
         if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
         let content = SettingsWindowMetrics.minimumContentSize

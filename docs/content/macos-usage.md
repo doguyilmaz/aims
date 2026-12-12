@@ -20,38 +20,55 @@ aims app
 
 On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
 
-With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on the login keepalive. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → General → Advanced**.
+With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on provider sign-in renewal. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → Terminal → CLI and data paths**.
+
+## Find a setting
+
+Open Settings from the gear in the overview. The sidebar lists every page, including the options under **Edge Dock**, **Accounts** and **Health**. Select a page directly or press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Use **↑** and **↓** to select a result, then press **Return** to open it. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
+
+## Open at login
+
+Turn on **Settings → General → Open Aims Usage at login** to start the menu app when you sign in to your Mac. If macOS asks for approval, choose **Open Login Items…** and allow Aims Usage in System Settings. The switch follows the macOS setting. Quitting the app stops it until you open it again or sign in next time.
+
+**Settings → Health → Checks → Provider sign-in renewal** runs `aims keepalive` at login and hourly to renew expiring provider sessions. Renewing a Claude Code sign-in can use a small amount of quota for a short Haiku request. The command exits after each check. You can enable either feature independently.
 
 ## Make it yours
 
 | You want to… | Where |
 | --- | --- |
-| Provider order | Settings → Providers |
+| Provider order | Settings → Providers → Reorder |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
-| Screen, edge, size and position | Settings → Edge Dock |
-| Hide the Dock until needed | Edge Dock → Automatically hide |
-| Used or Remaining | Edge Dock → Values, or Dock options |
-| Add a Claude or Codex account | Settings → Accounts → Add account |
-| Check which login an account uses | Settings → Accounts → account menu → Verify |
-| Choose the account for new sessions | Settings → Accounts → account menu → Make default |
-| Keep an account out of automatic switching | Settings → Accounts → account menu → Pause rotation |
-| Change account choice or order | Settings → Accounts → Advanced |
-| Set when aims switches accounts | Settings → Accounts → Advanced → Every account, or account menu → Limits |
-| Check shared folders and integrations | Settings → Health |
+| Screen, edge, size and position | Settings → Edge Dock → Placement |
+| Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
+| Used or Remaining | Edge Dock → Behavior, or Dock options |
+| Yellow and red reset warnings | Edge Dock → Behavior → Reset alerts |
+| Add a Claude or Codex account | Settings → Accounts → Profiles → Add account |
+| Check which login an account uses | Settings → Accounts → Profiles → account menu → Verify |
+| Choose the account for new sessions | Settings → Accounts → Profiles → account menu → Make default |
+| Keep an account out of automatic switching | Settings → Accounts → Profiles → account menu → Pause rotation |
+| Change account choice or order | Settings → Accounts → Switching |
+| Set when aims switches accounts | Settings → Accounts → Switching → Every account, or account menu → Limits |
+| Update a provider CLI | Settings → Health → CLI updates |
+| Check shared folders and integrations | Settings → Health → Checks |
+| Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
-**Settings → Accounts** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
+In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. **Reorder** reveals the arrows. Moving a provider takes effect immediately.
 
-A paused account stays available for an explicit `@profile` start. In **Advanced**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
+In **Settings → Accounts → Profiles**, filter the list by provider, name or email. For example, type `codex work` to find the work profile under Codex. **Needs attention** narrows the results to sign-in, identity, verification and update issues. Filtering only affects which rows you see.
+
+**Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. **CLI accounts** groups providers that use their own CLI login.
+
+A paused account stays available for an explicit `@profile` start. In **Switching**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
 
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
 
-If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
+Choose **Follow primary** or select a specific display in **Edge Dock → Placement**. If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
 
 ## Health
 
-**Settings → Health** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on the login keepalive directly. Actions that need input open in Terminal.
+**Settings → Health → Checks** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on provider sign-in renewal directly. Actions that need input open in Terminal.
 
-Choose **Check logins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
+Choose **Check sign-ins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
 
 ## Sessions
 
@@ -61,14 +78,14 @@ Each row's menu can **Reveal Folder**, **Copy Resume Command** (`aims claude --r
 
 ## Understand the readings
 
-<figure class="usage-detail-preview"><img class="hx:block hx:dark:hidden" src="/images/aims-usage-hover.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"><img class="hx:hidden hx:dark:block" src="/images/aims-usage-hover-dark.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
+<figure class="usage-detail-preview"><img class="hx:block hx:dark:hidden" src="/images/aims-usage-hover.png" width="400" height="240" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"><img class="hx:hidden hx:dark:block" src="/images/aims-usage-hover-dark.png" width="400" height="240" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
 
 - **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
 - **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset or reminder that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock flags them on the indicator once they are close.
-- **Trend lines** under each window in the overview show its usage over the last 14 days, from the [local usage history](../usage-data#usage-history) aims keeps; they appear once a window has two readings.
+- **Trend lines** show the last 14 days once a window has two readings in the [local usage history](../usage-data#usage-history). In the overview, they wrap below the percentage in narrow columns. Pin a provider in the Standard Dock to see trends where they fit beside the percentage. Move the pointer along a line to see a recorded date, time and percentage in the footer. Move away to see the data age again. Mini and unpinned panels keep the simpler layout.
 
 With automatic refresh on, the app reloads the local cache every minute and asks aims to check providers that are due. Aims checks Codex, Kiro, Grok and OpenCode at most every 2 minutes, each Claude account every 5 minutes, and Antigravity every 15 minutes. Live Claude sessions also update the cache as you work. Failed bulk refreshes back off up to 10 minutes. Settings shows the intervals for installed providers and lets you switch to manual refresh only.
 
@@ -103,12 +120,23 @@ The reset icon follows the soonest banked reset or reminder for the provider, or
 
 On macOS, `aims app` and the dashboard’s **m** key offer install/open controls. `init --app` and `setup --app` include the companion setup. These options do not appear on other operating systems. An absent app is informational in Doctor.
 
-For a direct app install, **More → Terminal command…** or **Settings → General** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
+For a direct app install, **More → Terminal command…** or **Settings → Terminal** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
 
 Sparkle checks every hour and installs a new release without asking, which reopens the app; it updates the app, Dock and bundled CLI together. Development builds have no update feed. While automatic checks are on, the app also looks every hour at the `aims` on your PATH: an older release installed by Homebrew, npm or the install script is upgraded in the background with its own installer, logged to `cli-update.log` in the aims cache folder. For Homebrew that is `brew update` and an upgrade of the aims cask alone, without cleanup or autoremove, so no other package changes. Provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
 
 [Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
 
+## Preview usage with sample data
+
+From a source checkout on macOS, run the following to see six providers with example usage, credits, budgets and reset countdowns.
+
+```sh
+AIMS_USAGE_PREVIEW=1 scripts/build-macos-app.sh
+open 'dist/Aims Usage Preview.app'
+```
+
+The preview uses separate preferences and sample accounts. Its Health pages show sample reports with live checks and changes disabled. It shifts the bundled dates to the present so the example limits stay visible. Close the regular app first if its Dock overlaps the preview.
+
 ## Try the setup and health demo
 
-From a source checkout, run `scripts/demo-app.sh` for a fresh setup or `scripts/demo-app.sh --with-accounts` for example profiles with a repairable Health check. Add `--build-only` to build without launching. The script prints the app and a matching CLI command. The demo uses a separate preferences domain, scratch data and simulated providers and keepalive. Updates are disabled.
+From a source checkout, run `scripts/demo-app.sh` for a fresh setup or `scripts/demo-app.sh --with-accounts` for example profiles with a repairable Health check. These profiles have no usage readings. Add `--build-only` to build without launching. The script prints the app and a matching CLI command. The demo uses a separate preferences domain, scratch data and simulated providers and keepalive. Updates are disabled.

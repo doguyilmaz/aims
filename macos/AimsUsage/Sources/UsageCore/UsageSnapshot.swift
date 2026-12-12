@@ -25,20 +25,38 @@ public struct UsageSnapshot: Decodable, Sendable {
     }
 
     public static func decode(_ data: Data) throws -> Self {
-        let snapshot = try aimsDecoder().decode(Self.self, from: data)
+        try decode(data, using: aimsDecoder())
+    }
+
+    /// Keep the bundled example's observation ages, countdowns and trend lines in sync.
+    public static func decodePreview(_ data: Data, now: Date) throws -> Self {
+        struct Header: Decodable { let generatedAt: Date }
+        let header = try aimsDecoder().decode(Header.self, from: data)
+        let offset = now.timeIntervalSince(header.generatedAt)
+        let decoder = aimsDecoder(dateOffset: offset)
+        decoder.userInfo[.previewDateOffset] = offset
+        return try decode(data, using: decoder)
+    }
+
+    private static func decode(_ data: Data, using decoder: JSONDecoder) throws -> Self {
+        let snapshot = try decoder.decode(Self.self, from: data)
         guard snapshot.schemaVersion == 1 else { throw UsageError.unsupportedSchema }
         return snapshot
     }
 }
 
+extension CodingUserInfoKey {
+    static let previewDateOffset = CodingUserInfoKey(rawValue: "previewDateOffset")!
+}
+
 /// Decodes aims JSON, whose timestamps are RFC 3339 with or without fractional seconds.
-func aimsDecoder() -> JSONDecoder {
+func aimsDecoder(dateOffset: TimeInterval = 0) -> JSONDecoder {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom { decoder in
         let value = try decoder.singleValueContainer().decode(String.self)
         for fractional in [true, false] {
             let style = Date.ISO8601FormatStyle(includingFractionalSeconds: fractional)
-            if let date = try? style.parse(value) { return date }
+            if let date = try? style.parse(value) { return date.addingTimeInterval(dateOffset) }
         }
         throw DecodingError.dataCorrupted(
             .init(codingPath: decoder.codingPath, debugDescription: "Invalid usage timestamp"))

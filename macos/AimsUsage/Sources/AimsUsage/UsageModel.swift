@@ -138,16 +138,13 @@ final class UsageModel {
             if overviewPresentation.isVisible && !oldValue.isVisible { readHistoryIfDue() }
         }
     }
-    /// The last 14 days of every window. It is read with `--history` when the overview opens and on a
-    /// cached read, at most every `historyInterval`, and kept between the lighter one-minute reads.
+    /// The overview and pinned Dock details share the last 14 days of each window.
+    /// Cached reads include history at most every `historyInterval`.
     private(set) var history = UsageHistory.empty
     static let historyInterval: Duration = .seconds(15 * 60)
     private var lastHistoryRead: ContinuousClock.Instant?
     private var historyDue: Bool {
         lastHistoryRead.map { ContinuousClock.now >= $0.advanced(by: Self.historyInterval) } ?? true
-    }
-    var slimScrollbars = UserDefaults.standard.object(forKey: "slimScrollbars") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(slimScrollbars, forKey: "slimScrollbars") }
     }
     private(set) var configHome: String
     private(set) var additionalPaths: String
@@ -418,13 +415,13 @@ final class UsageModel {
         await readSnapshot(live: true, provider: provider, preserveRefreshError: false)
     }
 
-    /// Opening the overview reads the history when the kept one is older than `historyInterval`.
+    /// Opening a panel with trends requests a cached read only if its history is due.
     func readHistoryIfDue() {
         guard historyDue, !isRefreshing, !shuttingDown else { return }
         Task { await reloadCached() }
     }
 
-    private func keepHistory(of reading: UsageSnapshot) {
+    func keepHistory(of reading: UsageSnapshot) {
         var history = reading.history ?? .empty
         history.asOf = reading.generatedAt
         self.history = history
@@ -469,7 +466,13 @@ final class UsageModel {
         live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String,
         history: Bool = false, force: Bool = false
     ) async throws -> UsageSnapshot {
-        if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
+        if commandRunner == nil, let fixtureURL {
+            let data = try Data(contentsOf: fixtureURL)
+            if ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] == nil {
+                return try UsageSnapshot.decodePreview(data, now: Date())
+            }
+            return try UsageSnapshot.decode(data)
+        }
         // `aims usage <provider> --json` reports only that provider, so the full snapshot is read afterwards from cache.
         if let provider {
             _ = try await runCommand(

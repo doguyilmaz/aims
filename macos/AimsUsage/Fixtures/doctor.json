@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0.0",
+  "profileCount": 7,
+  "checks": [
+    {"id":"claude/binary","status":"ok","message":"Claude Code","tool":{"tool":"claude","title":"Claude Code","installed":true,"kind":"tool"}},
+    {"id":"claude/profiles","status":"ok","message":"Claude profiles","profileNames":["personal","work","studio","testing","archive"]},
+    {"id":"codex/binary","status":"ok","message":"Codex","tool":{"tool":"codex","title":"Codex","installed":true,"kind":"tool"},"update":{"current":"1.0.0","latest":"1.1.0","executable":"codex","arguments":["update"]}},
+    {"id":"codex/profiles","status":"ok","message":"Codex profiles","profileNames":["personal","work"]},
+    {"id":"kiro/binary","status":"ok","message":"Kiro","tool":{"tool":"kiro","title":"Kiro","installed":true,"kind":"meter"}},
+    {"id":"grok/binary","status":"ok","message":"Grok","tool":{"tool":"grok","title":"Grok","installed":true,"kind":"meter"}},
+    {"id":"agy/binary","status":"ok","message":"Antigravity","tool":{"tool":"agy","title":"Antigravity","installed":true,"kind":"meter"}},
+    {"id":"opencode/binary","status":"ok","message":"OpenCode","tool":{"tool":"opencode","title":"OpenCode","installed":true,"kind":"meter"}},
+    {"id":"shell","status":"ok","message":"Shell integration enabled"},
+    {"id":"keepalive","status":"info","message":"Renewal off","command":"aims keepalive on"},
+    {"id":"claude/personal/login","status":"ok","message":"Sign-in confirmed"},
+    {"id":"claude/work/login","status":"fail","message":"Sign-in required","command":"aims login claude work"},
+    {"id":"codex/personal/login","status":"ok","message":"Sign-in confirmed"}
+  ]
+}

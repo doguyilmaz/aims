@@ -4,6 +4,8 @@ import UsageCore
 struct ProviderSettings: View {
     @Bindable var model: UsageModel
 
+    @Binding var reordering: Bool
+
     var body: some View {
         let providers = model.orderedProviders
         let discovered = Set(providers.map(\.id))
@@ -29,14 +31,14 @@ struct ProviderSettings: View {
                         Link("Website", destination: website)
                             .accessibilityLabel("\(installation.name) website")
                     }
-                }
+                }.settingsTarget(.provider(installation.id))
             }
             Button("Search again") { Task { await model.refresh() } }
                 .disabled(model.isRefreshing)
         } header: {
             Text("Not installed")
         } footer: {
-            Text("Add custom search folders under General → Advanced → CLI and data paths.")
+            Text("Add custom search folders under Terminal → CLI and data paths.")
         }
     }
 
@@ -44,40 +46,86 @@ struct ProviderSettings: View {
         Section {
             ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
                 HStack(spacing: 10) {
-                    VStack(spacing: 0) {
+                    let hidden = model.isProviderHidden(provider.id)
+                    preview(provider, hidden: hidden)
+                    Spacer(minLength: 4)
+                    if reordering {
                         moveButton("chevron.up", provider: provider, to: index - 1, disabled: index == 0)
                         moveButton(
                             "chevron.down", provider: provider, to: index + 2,
                             disabled: index == providers.count - 1)
+                    } else {
+                        controls(provider, hidden: hidden)
                     }
-                    Toggle(
-                        "Show \(ProviderStyle.title(provider))",
-                        isOn: Binding(
-                            get: { !model.isProviderHidden(provider.id) },
-                            set: { model.setProvider(provider.id, hidden: !$0) })
-                    )
-                    .labelsHidden().controlSize(.mini)
-                    .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
-                    let hidden = model.isProviderHidden(provider.id)
-                    ProviderMark(id: provider.id, size: 20).opacity(hidden ? 0.4 : 1)
-                    Text(ProviderStyle.title(provider)).frame(minWidth: 96, alignment: .leading)
-                        .foregroundStyle(hidden ? .secondary : .primary)
-                    Spacer()
-                    if model.dockAccount(for: provider).canChoose(in: provider) {
-                        accountPicker(provider).settingsPickerSizing(width: 140)
-                    }
-                    DockFocusPicker(model: model, provider: provider, title: "Limit")
-                        .labelsHidden().settingsPickerSizing(width: 160)
-                        .help("Limit window shown in Edge Dock")
-                }
+                }.settingsTarget(.provider(provider.id))
             }
         } header: {
-            Text("Order, visibility & Edge Dock reading")
+            HStack {
+                Text("Menu bar & Edge Dock")
+                Spacer()
+                if providers.count > 1 || reordering {
+                    Button { reordering.toggle() } label: {
+                        if reordering {
+                            Text("Done").fontWeight(.semibold).foregroundStyle(.tint)
+                        } else {
+                            Label("Reorder", systemImage: "arrow.up.arrow.down")
+                        }
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(.tint)
+                    .help("Change the order in the overview and Edge Dock")
+                }
+            }
         } footer: {
-            Text(
-                "The menu, overview and Edge Dock follow this order and hide providers you switch off; aims still reads them. Automatic shows the most constrained current window; an account shows only that account's usage."
-            )
+            Text(reordering
+                ? "Use the arrows to move a provider. Changes apply immediately."
+                : "Choose the account and limit shown in Edge Dock. Auto limit follows the window closest to its limit. Hidden providers still refresh.")
+                .font(.callout)
         }
+    }
+
+    private func preview(_ provider: UsageProvider, hidden: Bool) -> some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let account = model.dockAccount(for: provider)
+            let summary = DockSummary(
+                provider: provider, now: context.date, globalError: model.error,
+                focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,
+                account: account, deadlines: model.snapshot?.resetDeadlines ?? [],
+                resetThresholds: model.edgeDockResetThresholds)
+            HStack(spacing: 12) {
+                EdgeDockRing(provider: provider, summary: summary, account: account, size: .mini)
+                    .dial.accessibilityHidden(true).opacity(hidden ? 0.45 : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ProviderStyle.title(provider)).fontWeight(.medium)
+                        .foregroundStyle(hidden ? .secondary : .primary)
+                    Text(hidden ? "Hidden" : summary.previewLabel)
+                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .help(summary.explanation)
+        }
+    }
+
+    @ViewBuilder private func controls(_ provider: UsageProvider, hidden: Bool) -> some View {
+        HStack(spacing: 12) {
+            if model.dockAccount(for: provider).canChoose(in: provider) {
+                accountPicker(provider)
+            }
+            DockFocusPicker(model: model, provider: provider, title: "\(ProviderStyle.title(provider)) Dock limit")
+                .labelsHidden()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .controlSize(.small)
+        .opacity(hidden ? 0.8 : 1)
+        Divider().frame(height: 20)
+        Toggle(
+            "Show \(ProviderStyle.title(provider))",
+            isOn: Binding(
+                get: { !model.isProviderHidden(provider.id) },
+                set: { model.setProvider(provider.id, hidden: !$0) })
+        )
+        .labelsHidden().controlSize(.regular)
+        .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
     }
 
     private func moveButton(_ symbol: String, provider: UsageProvider, to destination: Int, disabled: Bool)
@@ -87,23 +135,25 @@ struct ProviderSettings: View {
             guard let source = model.orderedProviders.firstIndex(where: { $0.id == provider.id }) else { return }
             model.moveProviders(from: IndexSet(integer: source), to: destination)
         } label: {
-            Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 11)
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.borderless).disabled(disabled)
+        .buttonStyle(.bordered).controlSize(.small).disabled(disabled)
+        .help("Move \(ProviderStyle.title(provider)) \(symbol == "chevron.up" ? "up" : "down")")
         .accessibilityLabel("Move \(ProviderStyle.title(provider)) \(symbol == "chevron.up" ? "up" : "down")")
     }
 
     private func accountPicker(_ provider: UsageProvider) -> some View {
         let selected = model.dockAccount(for: provider)
         return Picker(
-            "Account",
+            "\(ProviderStyle.title(provider)) Dock account",
             selection: Binding(
                 get: { model.dockAccount(for: provider) },
                 set: { model.setDockAccount($0, for: provider) })
         ) {
             ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
-                Text(account.title(in: provider)).tag(account)
+                Label(account == .all ? "All accounts" : account.title(in: provider), systemImage: "person").tag(account)
             }
-        }.labelsHidden().help("Account shown in Edge Dock")
+        }.labelsHidden().help("Account shown in Edge Dock").settingsControlSizing(width: 132)
     }
 }

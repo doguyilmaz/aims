@@ -3,6 +3,16 @@ import Testing
 import UsageCore
 @testable import AimsUsage
 
+@MainActor @Test func previewReportPopulatesBothHealthPages() throws {
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let report = try JSONDecoder().decode(DoctorReport.self, from: Data(contentsOf: url))
+    #expect(Set(report.providers.map(\.id)) == Set(ProviderInstallation.supported.map(\.id)))
+    #expect(report.providers.contains { $0.update?.isAvailable == true })
+    #expect(!report.diagnostics.isEmpty)
+    #expect(report.integrations.map(\.id) == ["shell", "keepalive"])
+    #expect(report.updatesPending != true)
+}
+
 @MainActor @Test func groupsDoctorChecksIntoProvidersSetupAndDiagnostics() throws {
     let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
         {"schemaVersion":"1.0.0","aimsVersion":"0.22.2+local.b062fcd88268","profileCount":3,"repairs":[],"checks":[
@@ -49,7 +59,7 @@ import UsageCore
     #expect(kiro.nativeAccount?.action == .terminal(["login"], executable: "/demo with spaces/bin/kiro-cli"))
     #expect(kiro.nativeAccount?.action?.title == "Sign in")
     #expect(report.check("claude/profiles")?.action == nil)
-    #expect(report.integrations.map(\.title) == ["Shell integration", "Login keepalive"])
+    #expect(report.integrations.map(\.title) == ["Shell integration", "Provider sign-in renewal"])
     #expect(report.integrations.map(\.summary) == ["Off", "On"])
     #expect(report.integrations.map(\.check.action) == [.background(["setup", "--shell", "--no-skill", "--no-mcp"]), nil])
     #expect(report.integrations.first?.check.action?.title == "Enable shell integration")
@@ -90,7 +100,7 @@ func showsConfirmedNativeSignInState(signedIn: Bool) throws {
     #expect(report.displayVersion == nil)
     #expect(report.providers.map(\.summary) == ["Installed · No accounts yet", "Installed"])
     #expect(report.integrations.first?.check.action == .background(["keepalive", "on"]))
-    #expect(report.integrations.first?.check.action?.title == "Enable login keepalive")
+    #expect(report.integrations.first?.check.action?.title == "Enable renewal")
 }
 
 @MainActor @Test(arguments: ["ok", "info", "warn", "fail", "problem"])

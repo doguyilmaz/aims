@@ -66,7 +66,7 @@ func Tips(cfg *config.Config, report []ToolStatus) []Tip {
 	}
 	out = append(out, sharingTips(cfg)...)
 	if fsx.Stat(keepAliveFailure()) != nil {
-		out = append(out, Tip{"the login keepalive is gone and could not be set up again", "aims keepalive on"})
+		out = append(out, Tip{"the last login keepalive update failed", "aims keepalive on"})
 	}
 	if !cfg.Failover.Auto {
 		out = append(out, Tip{"auto moves are off", `"auto": true under "failover" in ` + fsx.Tildify(filepath.Join(config.Home(), "config.json"))})

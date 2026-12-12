@@ -6,15 +6,17 @@ struct DockAccountSelector: View {
     let provider: UsageProvider
     var label = "Account"
     @Environment(\.controlSize) private var controlSize
+    @State private var hovered: DockAccountFocus?
     private var isMini: Bool { controlSize == .mini }
 
     var body: some View {
         let selected = model.dockAccount(for: provider)
+        let options = DockAccountFocus.options(for: provider, including: selected)
         HStack(spacing: isMini ? 6 : 8) {
             Text(label).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
-            ScrollView(.horizontal) {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
-                    ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
+                    ForEach(options) { account in
                         Button {
                             model.setDockAccount(account, for: provider)
                         } label: {
@@ -26,21 +28,35 @@ struct DockAccountSelector: View {
                             )
                             .background(
                                 selected == account
-                                    ? ProviderStyle.tint(provider.id).opacity(0.2) : Color.primary.opacity(0.05),
+                                    ? ProviderStyle.tint(provider.id).opacity(0.2) : Color.primary.opacity(hovered == account ? 0.12 : 0.05),
                                 in: Capsule()
                             )
                             .overlay(
                                 Capsule().stroke(Color.primary.opacity(selected == account ? 0.2 : 0.07), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
+                        .onHover { inside in
+                            if inside { hovered = account } else if hovered == account { hovered = nil }
+                        }
                         .accessibilityLabel(
                             "\(ProviderStyle.title(provider)) Dock account, \(account.title(in: provider))"
                         )
-                        .accessibilityValue(selected == account ? "Selected" : "")
+                        .accessibilityAddTraits(selected == account ? .isSelected : [])
                         .help(help(for: account))
                     }
+                }.fixedSize()
+                Picker(
+                    "\(ProviderStyle.title(provider)) Dock account",
+                    selection: Binding(
+                        get: { model.dockAccount(for: provider) },
+                        set: { model.setDockAccount($0, for: provider) })
+                ) {
+                    ForEach(options) { account in
+                        Text(account == .all ? "All accounts" : account.title(in: provider)).tag(account)
+                    }
                 }
-            }.scrollIndicators(.hidden).frame(height: isMini ? 22 : 26)
+                .labelsHidden().pickerStyle(.menu).help(help(for: selected))
+            }.frame(height: isMini ? 24 : 28)
         }
     }
 

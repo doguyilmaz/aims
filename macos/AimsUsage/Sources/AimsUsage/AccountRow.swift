@@ -15,9 +15,10 @@ struct AccountRow: View {
     private var status: AccountAvailability { AccountAvailability(account) }
     private var capabilities: AccountCapabilities { AccountCapabilities(tool) }
     var body: some View {
+        let verified = accounts.verification(tool.tool, account)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                identity
+                identity(confirmed: verified?.match == true && verified?.error == nil)
                 Spacer(minLength: 4)
                 AccountStatusLabel(status: status)
                 if status == .needsLogin, capabilities.allows(.login) {
@@ -31,13 +32,13 @@ struct AccountRow: View {
                 actions
             }
             .disabled(accounts.isBusy(tool.tool, account.name))
-            if let verified = accounts.verification(tool.tool, account) { verification(verified) }
+            if let verified, !verified.match || verified.error != nil { verificationWarning(verified) }
             if let error = accounts.changeErrors[key] {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12).padding(.vertical, 9)
         .confirmationDialog("Log \(account.name) out?", isPresented: $confirmsLogout) {
             Button("Log out", role: .destructive) { Task { await accounts.logout(tool.tool, account.name) } }
         } message: {
@@ -48,22 +49,27 @@ struct AccountRow: View {
         }
     }
 
-    private var identity: some View {
+    private func identity(confirmed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(account.name).fontWeight(.semibold).lineLimit(1).help(account.name)
                 if account.active {
-                    Text("Default").font(.caption2.weight(.medium))
+                    Text("Default").font(.caption.weight(.medium)).fixedSize()
                         .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(.green.opacity(0.15), in: Capsule()).foregroundStyle(.green)
+                        .background(.tint.opacity(0.12), in: Capsule()).foregroundStyle(.tint)
                 }
             }
             let plan = account.plan.flatMap { $0.isEmpty ? nil : ProviderStyle.planLabel(AccountStatus.shortPlan($0)) }
             let subtitle = ([account.email ?? "Email unknown"] + [plan].compactMap { $0 }).joined(separator: " · ")
-            Text(subtitle).font(.callout).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.middle).help(subtitle)
+            HStack(spacing: 4) {
+                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).help(subtitle)
+                if confirmed {
+                    Image(systemName: "checkmark.seal.fill").font(.callout).foregroundStyle(.green)
+                        .accessibilityLabel("Sign-in confirmed").help("Sign-in confirmed")
+                }
+            }
         }
-        .layoutPriority(1)
     }
 
     private var actions: some View {
@@ -113,22 +119,20 @@ struct AccountRow: View {
                     .help(AccountCommand.help(AccountCommand.remove(tool.tool, account.name, purge: false)))
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "ellipsis.circle")
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)
-        .accessibilityLabel("\(title) \(account.name) account actions")
+        .help("Account actions").accessibilityLabel("\(title) \(account.name) account actions")
     }
 
-    private func verification(_ verified: VerifiedAccount) -> some View {
+    private func verificationWarning(_ verified: VerifiedAccount) -> some View {
         let text = if verified.error != nil {
             "Couldn’t verify"
-        } else if verified.match {
-            "Confirmed"
         } else {
             "\(title) says \(verified.email ?? "another account")"
         }
-        return Label(text, systemImage: verified.match ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-            .foregroundStyle(verified.match ? Color.green : .red)
-            .font(.caption).lineLimit(1).help(verified.error ?? text).textSelection(.enabled)
+        return Label(text, systemImage: "exclamationmark.circle.fill")
+            .foregroundStyle(.red)
+            .font(.callout).lineLimit(2).fixedSize(horizontal: false, vertical: true).help(verified.error ?? text).textSelection(.enabled)
     }
 }

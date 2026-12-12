@@ -12,6 +12,7 @@ struct AimsUsageApp: App {
                     minWidth: SettingsWindowMetrics.minimumContentSize.width,
                     minHeight: SettingsWindowMetrics.minimumContentSize.height)
         }
+        .defaultSize(width: 800, height: 560)
         .commands {
             CommandGroup(after: .appSettings) {
                 Button("Show usage") { delegate.showOverview(from: .menuBar) }

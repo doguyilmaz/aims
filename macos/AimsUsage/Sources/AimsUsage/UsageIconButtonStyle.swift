@@ -6,6 +6,7 @@ struct UsageIconButtonStyle: ButtonStyle {
     var tint: Color?
     var width: CGFloat = 24
     var height: CGFloat = 24
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -22,5 +23,6 @@ struct UsageIconButtonStyle: ButtonStyle {
             .background(.tint.opacity(selected && enabled ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 6))
             .contentShape(RoundedRectangle(cornerRadius: 6))
             .opacity(enabled ? 1 : 0.4)
+            .animation(reduceMotion || configuration.isPressed ? nil : .easeOut(duration: 0.12), value: hovered)
     }
 }

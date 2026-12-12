@@ -44,9 +44,9 @@ struct GlobalThresholdsSection: View {
     var body: some View {
         if let global = accounts.globalThresholds {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Every account").font(.headline)
+                Text("Every account").font(.headline).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 12) {
-                    Text("Switch accounts at")
+                    SettingsRowLabel("Switch accounts at", "arrow.triangle.swap")
                     Spacer()
                     ThresholdStepper(window: .short, value: Int(global.short), inherited: false) { percent in
                         await accounts.setGlobalThreshold(.short, percent)
@@ -55,6 +55,9 @@ struct GlobalThresholdsSection: View {
                         await accounts.setGlobalThreshold(.weekly, percent)
                     }
                 }
+                .padding(12)
+                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                .settingsTarget(.thresholds)
                 .disabled(accounts.changing.contains(AccountsModel.global) || accounts.readOnly)
                 .help("aims failover threshold --5h N --7d N: the usage at which an account counts as near its limit.")
                 if let error = accounts.changeErrors[AccountsModel.global] {
