@@ -60,12 +60,17 @@ import Testing
         let areas = view.trackingAreas.filter { $0.options.contains(.cursorUpdate) }
         #expect(areas.count == 1)
         let area = try #require(areas.first)
-        #expect(area.options.contains([.activeAlways, .cursorUpdate, .inVisibleRect]))
+        #expect(area.options.contains([.activeAlways, .cursorUpdate, .inVisibleRect, .mouseEnteredAndExited]))
         let owner = try #require(area.owner as? NSResponder)
         let event = try #require(NSEvent.enterExitEvent(with: .cursorUpdate, location: .zero, modifierFlags: [],
             timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         let previous = NSCursor.current
         defer { previous.set() }
+        let entry = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        NSCursor.iBeam.set()
+        owner.mouseEntered(with: entry)
+        #expect(NSCursor.current === NSCursor.arrow)
         NSCursor.iBeam.set()
         owner.cursorUpdate(with: event)
         #expect(NSCursor.current === NSCursor.arrow)

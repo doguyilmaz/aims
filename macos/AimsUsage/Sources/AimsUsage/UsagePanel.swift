@@ -16,6 +16,8 @@ final class UsagePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     private final class DockCursor: NSResponder {
+        // An inactive panel can receive mouseEntered without a cursorUpdate.
+        override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
         override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
     }
     private let dockCursor = DockCursor()
@@ -25,7 +27,7 @@ final class UsagePanel: NSPanel {
     func setDockContent(_ view: NSView) {
         contentView = view
         view.addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.activeAlways, .inVisibleRect, .cursorUpdate],
+            rect: .zero, options: [.activeAlways, .inVisibleRect, .cursorUpdate, .mouseEnteredAndExited],
             owner: dockCursor, userInfo: nil))
     }
 
