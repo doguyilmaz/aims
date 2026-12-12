@@ -82,6 +82,24 @@ func (m *Metric) add(r record) {
 func unique(idx index, stats *Stats) []record {
 	byID := map[string]*record{}
 	ledger := map[string]bool{}
+	// A duplicate export may retain only the request ID. Resolve that
+	// alias to a message when it is unique, without storing either raw ID.
+	aliases := map[string]string{}
+	for _, s := range idx {
+		if s == nil {
+			continue
+		}
+		for i := range s.Rows {
+			r := &s.Rows[i]
+			if r.Request != "" {
+				if other, exists := aliases[r.Request]; exists && other != r.ID {
+					aliases[r.Request] = ""
+				} else {
+					aliases[r.Request] = r.ID
+				}
+			}
+		}
+	}
 	for _, s := range idx {
 		if s == nil {
 			stats.Unavailable++
@@ -93,7 +111,15 @@ func unique(idx index, stats *Stats) []record {
 			if r.Kind == "request" {
 				ledger[r.Session+r.Turn] = true
 			}
-			old, ok := byID[r.ID]
+			id := r.ID
+			if canonical, found := aliases[id]; found && r.Request == "" {
+				if canonical == "" {
+					stats.Skipped++
+					continue
+				}
+				id = canonical
+			}
+			old, ok := byID[id]
 			if ok {
 				stats.Duplicates++
 				// Repeated content blocks may have partial counters. Never add them.
@@ -108,7 +134,7 @@ func unique(idx index, stats *Stats) []record {
 					r = old
 				}
 			}
-			byID[r.ID] = r
+			byID[id] = r
 		}
 	}
 	rows := make([]record, 0, len(byID))
@@ -180,6 +206,9 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 				out.Dock[r.Provider] = make([]int64, 14)
 			}
 			out.Dock[r.Provider][day] += r.Total()
+		}
+		if q.Provider == "" || q.Provider == r.Provider {
+			out.Stats.LastRecord = max(out.Stats.LastRecord, r.At)
 		}
 		account := own.account(r)
 		if r.At >= today.AddDate(0, 0, -29).UnixMilli() {
@@ -309,36 +338,13 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	if err != nil {
 		return out, err
 	}
-	v, idx, st, err := loadIndex(ctx, cfg, q.Cached)
-	if err != nil {
-		return out, err
-	}
-	out.Settings = v
-	out.Stats = st
-	if !v.Enabled {
-		return out, nil
-	}
 	now := time.Now()
-	open := profiles.SessionSnapshot()
-	state, e := config.LoadStateView(cfg)
-	var intervals []interval
-	if _, err = read("events.json", &intervals); err != nil || e != nil {
-		out.Notes = append(out.Notes, "Account evidence unavailable")
-		intervals = nil
-	}
-	for _, i := range intervals {
-		out.Events = append(out.Events, i.Event)
-	}
-	slices.Reverse(out.Events)
-	own := owners(intervals, open, cfg, state, now.UnixMilli())
-	if err = ctx.Err(); err != nil {
+	if err = activity(ctx, cfg, q, now, &out); err != nil || !out.Settings.Enabled {
 		return out, err
 	}
-	rows := unique(idx, &out.Stats)
-	out.aggregate(rows, own, q, now)
-	out.live(open, rows, now)
+	state, stateErr := config.LoadStateView(cfg)
 	snap, e := usage.Load("")
-	if e != nil {
+	if e != nil || stateErr != nil {
 		out.Notes = append(out.Notes, "Quota cache unavailable")
 	} else {
 		snap.AddHistory("")

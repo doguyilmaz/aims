@@ -16,8 +16,22 @@ nonisolated struct TokenReport: Decodable, Sendable {
             return (v > 0 && v < 0.01 ? "<$0.01" : v.formatted(.currency(code: "USD"))) + (Unpriced > 0 ? "*" : "")
         }
     }
+    struct Quality: Decodable {
+        var LastRecord: Int64
+        var Skipped: Int, Unavailable: Int, Duplicates: Int
+        var partial: Bool { Skipped > 0 || Unavailable > 0 }
+    }
+    var Stats: Quality?
     struct Plan: Decodable {
         var Account = "", Monthly = 0.0, Extra = 0.0, Renewal = ""
+        var valid: Bool {
+            guard Account.wholeMatch(of: /(?:claude|codex|kiro|grok|agy|opencode)\/[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,38}[a-zA-Z0-9])?/) != nil,
+                  Monthly >= 0, Extra >= 0, (Monthly + Extra).isFinite else { return false }
+            if Renewal.isEmpty { return true }
+            let style = Date.ISO8601FormatStyle().year().month().day()
+            guard let parsed = try? style.parse(Renewal) else { return false }
+            return style.format(parsed) == Renewal
+        }
     }
     struct Preferences: Decodable {
         var Enabled = false, HideProjects = true, DailyTokens = 0, LongMinutes = 120, MonthlyUSD = 0.0
@@ -67,12 +81,20 @@ final class AnalyticsStore {
     private var recovery = QuotaRecovery()
     private var sent = Set<String>()
     private var revision = 0
+    private var pendingProvider: String?
+
+    func focus(_ id: String, in model: UsageModel) async {
+        guard !busy else { pendingProvider = id; return }
+        provider = id
+        await load(model, cached: true)
+    }
     private var preview = TokenReport.Preferences(
         Enabled: true, DailyTokens: 300000, MonthlyUSD: 75,
         Plans: [.init(Account: "claude/work", Monthly: 20, Extra: 5, Renewal: "2027-01-01")])
 
     func reset() {
         revision += 1
+        pendingProvider = nil
         busy = false
         report = nil
         measuredAt = nil
@@ -101,7 +123,15 @@ final class AnalyticsStore {
         guard !busy else { return }
         busy = true
         let tag = revision
-        defer { if revision == tag { busy = false } }
+        defer {
+            if revision == tag {
+                busy = false
+                if let id = pendingProvider {
+                    pendingProvider = nil
+                    Task { if revision == tag { await focus(id, in: model) } }
+                }
+            }
+        }
         let sample = model.fixtureURL != nil || model.isDemo
         do {
             let result: TokenReport

@@ -156,6 +156,7 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 		}
 		return time.UnixMilli(at).Format("Jan 02 15:04")
 	}
+	fmt.Fprintf(w, "Local transcripts · last record %s · %d duplicates removed · %d skipped · %d unavailable\n", date(report.Stats.LastRecord), report.Stats.Duplicates, report.Stats.Skipped, report.Stats.Unavailable)
 	for _, v := range report.Capacity {
 		fmt.Fprintf(w, "%s · %s · %s %s", v.Account, v.State, v.Source, date(v.Observed))
 		if v.Balance != "" {
@@ -163,6 +164,8 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 		}
 		if v.Remaining != nil {
 			fmt.Fprintf(w, " · %.1f%% left (%s) · reset %s", *v.Remaining, v.Window, date(v.Reset))
+		} else if v.Reset > 0 {
+			fmt.Fprintf(w, " · percentage unavailable · reset %s", date(v.Reset))
 		}
 		if v.Pace != nil {
 			fmt.Fprintf(w, " · ~%.2f points/h · projected limit %s", *v.Pace, date(v.Limit))

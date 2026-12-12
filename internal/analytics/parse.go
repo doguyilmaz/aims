@@ -57,6 +57,7 @@ func (c Counts) valid() bool {
 
 type record struct {
 	Counts
+	Request                                                   string `json:",omitempty"`
 	At                                                        int64
 	ID, Session, Provider, Project, Model, Kind, Turn, Parent string
 	Context, Window                                           int64
@@ -65,12 +66,15 @@ type record struct {
 type cursor struct {
 	Session, Project, Model, Turn, Parent string
 	Last                                  Counts
+	LastAt, ForkAt, Epoch                 int64
+	StartedTurn, LastTurn                 string
+	Rebase                                bool
 	Have, Agent, Fork, Ledger             bool
 }
 type stream struct {
 	cursor
 	Offset, Size, Modified int64
-	Guard                  string
+	Guard, Identity        string
 	Rows                   []record
 	Skipped                int
 }
@@ -107,7 +111,7 @@ func inclusive(v gjson.Result) (Counts, bool) {
 	c, ok := numbers(v, "input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens")
 	c.Input -= c.Read + c.Write
 	t := v.Get("total_tokens")
-	return c, ok && c.valid() && (!t.Exists() || t.Int() == c.Total())
+	return c, ok && c.valid() && (!t.Exists() || t.Type == gjson.Number && t.Float() == float64(c.Total()))
 }
 func (s *stream) emit(r record, id string, ok bool) {
 	if !ok || id == "" || r.Session == "" || r.At <= 0 || !r.Counts.valid() || r.Total() == 0 {
@@ -142,6 +146,9 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		r.Agent = v.Get("isSidechain").Bool() || v.Get("agentId").Str != ""
 		r.Kind = "message"
 		id := v.Get("message.id").Str
+		if req := v.Get("requestId").Str; req != "" && id != "" {
+			r.Request = hash("claude|" + req)
+		}
 		if id == "" {
 			id = v.Get("requestId").Str
 		}
@@ -150,6 +157,9 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		}
 	case "codex":
 		p := v.Get("payload")
+		if turn := p.Get("turn_id").Str; turn != "" {
+			r.Turn = key(turn)
+		}
 		switch kind {
 		case "session_meta":
 			if s.Session != "" {
@@ -163,9 +173,20 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			s.Agent = p.Get("source.subagent").Exists()
 			s.Parent = key(p.Get("source.subagent.thread_spawn.parent_thread_id").Str)
 			s.Fork = p.Get("forked_from_id").Str != "" || p.Get("source.subagent.thread_spawn.parent_thread_id").Str != ""
+			if s.Fork {
+				s.ForkAt = r.At
+			}
+		case "compacted":
+			s.Rebase = true
 		case "turn_context":
 			s.Model = model(p.Get("model").Str)
 			s.Turn = key(p.Get("turn_id").Str)
+			if s.Turn != "" && s.Turn == s.StartedTurn && r.At > s.ForkAt {
+				s.Fork = false
+			}
+			if s.Turn == "" && r.At > 0 {
+				s.Turn = hash(fmt.Sprint("context/", r.At))
+			}
 			s.Ledger = false
 		case "token_usage_record":
 			// A copied response in a fork has the same global response id.
@@ -186,9 +207,16 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				return
 			}
 			s.emit(r, id, ok)
-			s.Ledger = s.Ledger || ok && id != ""
+			s.Ledger = s.Ledger || ok && id != "" && r.At > 0 && c.Total() > 0
 		case "event_msg":
 			switch p.Get("type").Str {
+			case "task_started", "turn_started":
+				s.StartedTurn = ""
+				if r.At > s.ForkAt && s.ForkAt > 0 {
+					s.StartedTurn = key(p.Get("turn_id").Str)
+				}
+			case "context_compacted":
+				s.Rebase = true
 			case "token_count":
 				info := p.Get("info")
 				if !info.IsObject() {
@@ -196,17 +224,35 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				}
 				total, ok := inclusive(info.Get("total_token_usage"))
 				last, has := inclusive(info.Get("last_token_usage"))
-				if !ok {
+				if !ok || r.At <= 0 || r.At < s.LastAt || info.Get("last_token_usage").IsObject() && !has {
 					s.Skipped++
 					return
 				}
 				delta := total.sub(s.Last)
 				had := s.Have
+				// Accept a reset only with a later snapshot and an exact first
+				// request. Identical cumulative re-emissions remain duplicates.
+				if had && !delta.valid() && total.Total() > 0 && r.At == s.LastAt {
+					s.Skipped++
+					return
+				}
+				if had && has && total == last && total.Total() > 0 && r.At > s.LastAt && (!delta.valid() || r.Turn != "" && r.Turn != s.LastTurn && (s.Rebase || delta != (Counts{})) || s.Rebase && s.Last == (Counts{})) {
+					s.Epoch = r.At
+					delta = last
+				}
+				if total.Total() == 0 && had {
+					s.Rebase = true
+				}
+				if delta != (Counts{}) && total.Total() > 0 {
+					s.Rebase = false
+				}
 				s.Last = total
 				s.Have = true
+				s.LastAt = r.At
+				s.LastTurn = r.Turn
 				if s.Ledger {
 					for i := len(s.Rows) - 1; i >= 0; i-- {
-						if s.Rows[i].Kind == "request" {
+						if s.Rows[i].Kind == "request" && s.Rows[i].Turn == r.Turn && has {
 							s.Rows[i].Context = last.Total()
 							s.Rows[i].Window = info.Get("model_context_window").Int()
 							break
@@ -233,7 +279,11 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				if has {
 					r.Context = last.Total()
 				}
-				s.emit(r, fmt.Sprint(r.Session, "/", total), true)
+				id := fmt.Sprint(r.Session, "/", total)
+				if s.Epoch != 0 {
+					id += fmt.Sprint("/", s.Epoch)
+				}
+				s.emit(r, id, true)
 			}
 		}
 	case "grok":

@@ -30,7 +30,7 @@ func binding(p *config.Profile, revision string) string {
 	}
 	return hash(p.Generation + "|" + p.CreatedAt + "|" + revision)
 }
-func (w *Watch) Observe(id tool.ID, name, session, reason string, p *config.Profile, revision string, started time.Time) {
+func (w *Watch) Observe(id tool.ID, name, session, reason string, p *config.Profile, revision string, started, from time.Time) {
 	if !tool.ValidSessionID(session) {
 		w.Close()
 		return
@@ -42,7 +42,7 @@ func (w *Watch) Observe(id tool.ID, name, session, reason string, p *config.Prof
 	if fsx.Stat(path("settings.json")) == nil {
 		return
 	}
-	i := interval{Event: Event{Provider: string(id), Account: name, Session: key(session), From: time.Now().UnixMilli(), Reason: reason}, PID: os.Getpid(), Started: started.UnixMilli(), Binding: binding(p, revision)}
+	i := interval{Event: Event{Provider: string(id), Account: name, Session: key(session), From: from.UnixMilli(), Reason: reason}, PID: os.Getpid(), Started: started.UnixMilli(), Binding: binding(p, revision)}
 	if update(i, false) {
 		w.current = i
 	}
@@ -71,7 +71,7 @@ func update(i interval, closeRun bool) bool {
 	if closeRun {
 		for j := len(events) - 1; j >= 0; j-- {
 			if events[j] == i {
-				events[j].Until = time.Now().UnixMilli()
+				events[j].Until = max(time.Now().UnixMilli(), events[j].From+1)
 				return write("events.json", events) == nil
 			}
 		}
@@ -89,7 +89,11 @@ func owners(events []interval, open []profiles.OpenSession, cfg *config.Config, 
 		if i.Until == 0 {
 			for _, a := range open {
 				if a.PID == i.PID && a.Started.UnixMilli() == i.Started && a.Profile == i.Account && string(a.Tool) == i.Provider && key(a.Conversation) == i.Session {
-					i.Until = now + 1
+					// Future rows are filtered before assignment. Keep the
+					// evidence stable across reads while the same process is alive.
+					if i.From <= now {
+						i.Until = 1<<63 - 1
+					}
 				}
 			}
 		}

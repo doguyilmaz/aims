@@ -1,0 +1,37 @@
+[windows] skip 'simulated Unix hooks and signal handoff'
+# A turn finishing before the first poll must be attributed to the
+# child which produced it. The next account resumes the same conversation.
+env FAKE_LINGER=3s
+env FAKE_TOKEN_USAGE=1
+exec codex login
+exec claude auth login --email me@example.com
+exec aims init --yes --tools codex,claude --integrations none
+exec aims login codex work
+exec aims login claude work
+exec aims tokens enable
+cp limited $HOME/.codex/LIMITED
+exec aims codex run
+stdout 'codex stopped as default'
+stdout 'resume" "c-default'
+cp limited $HOME/.claude/LIMITED
+exec aims claude
+stdout 'claude stopped as default'
+stdout 'resume" "s-default'
+exec aims tokens --group account
+stdout 'Total  80 tokens'
+stdout 'codex/personal  25 tokens'
+stdout 'codex/work  25 tokens'
+stdout 'claude/personal  15 tokens'
+stdout 'claude/work  15 tokens'
+! stdout 'Unassigned'
+stdout 'codex/work · limit'
+stdout 'claude/work · limit'
+exec aims tokens --group session --cached
+stdout 'codex/[a-z0-9]+  50 tokens'
+stdout 'claude/[a-z0-9]+  30 tokens'
+exec aims tokens clear
+! exists $HOME/.aims/analytics/events.json
+! exists $HOME/.aims/analytics/index-v1.json
+exists $HOME/.claude/projects/test/s-default.jsonl
+-- limited --
+yes

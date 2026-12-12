@@ -59,6 +59,7 @@ struct ProviderPeekView: View {
                             .environment(\.inspectableTrends, showsHistory)
                         if let days = model.analytics.report?.Dock?[providerID], !isMini {
                             Button {
+                                Task { await model.analytics.focus(providerID, in: model) }
                                 model.requestedSettingsSection = .analytics
                                 openSettings()
                                 NSApp.activate(ignoringOtherApps: true)
@@ -71,7 +72,7 @@ struct ProviderPeekView: View {
                                     Text(days.last.flatMap { $0 == 0 ? nil : $0.formatted(.number.notation(.compactName)) } ?? "—")
                                     Image(systemName: "arrow.up.right").font(.caption)
                                 }.font(.callout).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("Today’s local tokens · Open Analytics")
+                            }.buttonStyle(.plain).help("Today’s provider total across accounts · Open Analytics")
                         }
                     }
                     .padding(.horizontal, size.peekInset).padding(.vertical, isMini ? 8 : 12)

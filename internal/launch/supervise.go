@@ -142,6 +142,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 		env = append(env, profiles.RunVar+"="+dir)
 		successState := config.LoadStateFor(cfg).Get(a.ID(), name)
+		childStarted := time.Now()
 		child, err = proc.StartAttached(bin, watched, env, o.Dir)
 		if err != nil {
 			return Result{Code: 127, Profile: name}, err
@@ -149,6 +150,25 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 
 		var session, transcript, mode string
 		ambiguous := false
+		// The first confirmed ID can arrive after an entire turn. Its earliest
+		// possible owner is this child, never the supervisor's previous child.
+		// A subsequent in-process /resume only starts at the observed change.
+		observe := func(ev tool.SessionEvent) {
+			if ev.Lost {
+				ambiguous = true
+				ownership.Close()
+				return
+			}
+			if ambiguous || ev.Session == "" || ev.Session == session || cfg.Tools[a.ID()] == nil {
+				return
+			}
+			from := childStarted
+			if session != "" {
+				from = time.Now()
+			}
+			ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], successState.AccountRevision, started, from)
+			transition = "resume"
+		}
 		var wake *profiles.Pick
 		var carry []tool.SessionEvent
 		running := false // a turn is under way: no move that is not forced
@@ -169,6 +189,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				// Claude can exit before the next poll, including after /resume.
 				// Read the final hooks before the run directory is removed.
 				for _, ev := range append(carry, poll()...) {
+					observe(ev)
 					if ev.Session != "" && ev.Session != session {
 						session, transcript = ev.Session, ""
 					}
@@ -203,11 +224,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				if ev.Opened && ev.Session != "" && ev.Session != session {
 					running, wake = false, nil
 				}
+				observe(ev)
 				if ev.Session != "" {
-					if !ambiguous && !ev.Lost && session != ev.Session && cfg.Tools[a.ID()] != nil {
-						ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], successState.AccountRevision, started)
-						transition = "resume"
-					}
 					session = ev.Session
 				}
 				if ev.Transcript != "" {
@@ -218,8 +236,6 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				}
 				switch {
 				case ev.Lost:
-					ambiguous = true
-					ownership.Close()
 					o.tell(Warn, "%s: another conversation in this folder could be this session's; it does not move at a limit", a.ID())
 				case ev.Opened:
 				case ev.Started && ev.HeldFor != "":

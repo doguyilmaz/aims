@@ -27,7 +27,7 @@ struct BudgetEditor: View {
                     dismiss()
                 }.keyboardShortcut(.defaultAction)
                     .disabled(
-                        prefs.DailyTokens < 0 || prefs.MonthlyUSD < 0 || !(0...525600).contains(prefs.LongMinutes))
+                        prefs.DailyTokens < 0 || !prefs.MonthlyUSD.isFinite || prefs.MonthlyUSD < 0 || !(0...525600).contains(prefs.LongMinutes))
             }
         }.padding(22).frame(width: 410)
     }
@@ -38,11 +38,7 @@ struct PlanEditor: View {
     @State var plan: TokenReport.Plan
     let save: ([String]) -> Void
     @State private var editing = false
-    private var valid: Bool {
-        plan.Account.wholeMatch(of: /[a-zA-Z0-9_-]+\/[a-zA-Z0-9._-]+/) != nil && plan.Monthly >= 0 && plan.Extra >= 0
-            && (plan.Renewal.isEmpty
-                || (try? Date.ISO8601FormatStyle().year().month().day().parse(plan.Renewal)) != nil)
-    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Subscription").font(.headline)
@@ -52,7 +48,7 @@ struct PlanEditor: View {
                 TextField("Extra credits (USD)", value: $plan.Extra, format: .number)
                 TextField("Renewal", text: $plan.Renewal, prompt: Text("YYYY-MM-DD (optional)"))
             }.textFieldStyle(.roundedBorder)
-            Text("Use the profile name shown in Capacity. Saving updates the plan for this account.")
+            Text("Use claude, codex, kiro, grok, agy or opencode followed by / and the profile name. Saving updates this plan.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
@@ -63,7 +59,7 @@ struct PlanEditor: View {
                         "--renewal", plan.Renewal,
                     ])
                     dismiss()
-                }.keyboardShortcut(.defaultAction).disabled(!valid)
+                }.keyboardShortcut(.defaultAction).disabled(!plan.valid)
             }
         }.padding(22).frame(width: 410).onAppear { editing = !plan.Account.isEmpty }
     }

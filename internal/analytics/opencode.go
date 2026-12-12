@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,18 +18,16 @@ import (
 func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	fi, e := os.Lstat(db)
 	if e != nil || !fi.Mode().IsRegular() {
+		st.Unavailable++
 		return
 	}
-	st.Files++
-	for _, suffix := range []string{"-wal", "-journal"} {
-		if side, err := os.Stat(db + suffix); err == nil && side.Size() > 0 || err != nil && !os.IsNotExist(err) {
-			st.Unavailable++
-			return
-		}
+	if pendingJournal(db) {
+		st.Unavailable++
+		return
 	}
 	k := hash("opencode|" + db)
 	prev := idx[k]
-	if prev != nil && prev.Modified == fi.ModTime().UnixNano() && prev.Size == fi.Size() {
+	if prev != nil && prev.Identity == identity(fi) && prev.Modified == fi.ModTime().UnixNano() && prev.Size == fi.Size() {
 		return
 	}
 	bin := "/usr/bin/sqlite3"
@@ -51,8 +48,8 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 		st.Unavailable++
 		return
 	}
-	s := &stream{Modified: fi.ModTime().UnixNano(), Size: fi.Size(), Guard: hash(string(tables))}
-	if prev != nil && prev.Guard == s.Guard && prev.Size <= s.Size {
+	s := &stream{Identity: identity(fi), Modified: fi.ModTime().UnixNano(), Size: fi.Size(), Guard: hash(string(tables))}
+	if prev != nil && prev.Identity == s.Identity && prev.Guard == s.Guard && prev.Size <= s.Size {
 		s.Rows = append(s.Rows, prev.Rows...)
 		s.Offset = prev.Offset
 	}
@@ -104,23 +101,19 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	}
 	err = cmd.Wait()
 	after, statErr := os.Stat(db)
-	if err != nil || reader.Err() != nil || statErr != nil || !os.SameFile(fi, after) || !after.ModTime().Equal(fi.ModTime()) {
+	if err != nil || reader.Err() != nil || statErr != nil || !os.SameFile(fi, after) || !after.ModTime().Equal(fi.ModTime()) || pendingJournal(db) {
 		st.Unavailable++
 		return
 	}
 	idx[k] = s
 	st.Changed++
 }
-func scanOpenCode(ctx context.Context, dir string, idx index, hide bool, st *Stats) {
-	entries, e := os.ReadDir(dir)
-	if e != nil {
-		st.Unavailable++
-		return
-	}
-	for _, f := range entries {
-		name := f.Name()
-		if name == "opencode.db" || strings.HasPrefix(name, "opencode-") && strings.HasSuffix(name, ".db") {
-			scanDB(ctx, filepath.Join(dir, name), idx, hide, st)
+
+func pendingJournal(db string) bool {
+	for _, suffix := range []string{"-wal", "-journal"} {
+		if side, err := os.Stat(db + suffix); err == nil && side.Size() > 0 || err != nil && !os.IsNotExist(err) {
+			return true
 		}
 	}
+	return false
 }

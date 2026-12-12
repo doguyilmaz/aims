@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"math"
@@ -109,7 +108,7 @@ func Configure(clear bool, change func(*Settings) error) error {
 		}
 	}
 	if hide != v.HideProjects || clear {
-		if err = os.Remove(path("index-v1.json")); err != nil && !os.IsNotExist(err) {
+		if err = dropIndex(); err != nil {
 			return err
 		}
 	}
@@ -173,6 +172,8 @@ func roots(cfg *config.Config) ([]root, error) {
 
 type index map[string]*stream
 type Stats struct {
+	Reused                                           bool
+	LastRecord                                       int64
 	Files, Changed, Skipped, Unavailable, Duplicates int
 	Bytes                                            int64
 }
@@ -193,7 +194,7 @@ func guard(f *os.File, n int64) string {
 func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide bool, prev *stream, stats *Stats) (*stream, error) {
 	size := fi.Size()
 	s := &stream{}
-	if prev != nil && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && provider != "kiro" && provider != "opencode" {
+	if prev != nil && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && provider != "kiro" && provider != "opencode" {
 		*s = *prev
 	}
 	if _, err := f.Seek(s.Offset, 0); err != nil {
@@ -237,31 +238,64 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			break
 		}
 	}
+	s.Identity = identity(fi)
 	s.Size = size
 	s.Modified = fi.ModTime().UnixNano()
 	s.Guard = guard(f, s.Offset)
 	return s, nil
 }
-func scan(ctx context.Context, dirs []root, idx index, hide bool) (Stats, error) {
-	var st Stats
+
+type source struct {
+	provider, name, id string
+	info               fs.FileInfo
+}
+
+// Enumerate once. Only opaque source identifiers and file stamps are used
+// in the on-disk report key. Never follow children that are symlinks.
+func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error) {
 	seen := map[string]bool{}
+	var src []source
+	add := func(provider, name string, d fs.DirEntry) {
+		fi, err := d.Info()
+		if err != nil || !fi.Mode().IsRegular() {
+			stats.Unavailable++
+			return
+		}
+		id := hash(strings.TrimSuffix(provider, "-db") + "|" + name)
+		src = append(src, source{provider, name, id, fi})
+	}
 	for _, dir := range dirs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		base, e := filepath.EvalSymlinks(dir.dir)
 		if e != nil {
 			if !os.IsNotExist(e) {
-				st.Unavailable++
+				stats.Unavailable++
 			}
 			continue
-		}
-		if ctx.Err() != nil {
-			return st, ctx.Err()
 		}
 		if seen[base] {
 			continue
 		}
 		seen[base] = true
 		if dir.provider == "opencode-db" {
-			scanOpenCode(ctx, base, idx, hide, &st)
+			entries, e := os.ReadDir(base)
+			if e != nil {
+				stats.Unavailable++
+				continue
+			}
+			for _, d := range entries {
+				name := d.Name()
+				if name == "opencode.db" || strings.HasPrefix(name, "opencode-") && strings.HasSuffix(name, ".db") {
+					path := filepath.Join(base, name)
+					if pendingJournal(path) {
+						stats.Unavailable++
+						continue
+					}
+					add(dir.provider, path, d)
+				}
+			}
 			continue
 		}
 		err := filepath.WalkDir(base, func(name string, d fs.DirEntry, e error) error {
@@ -269,101 +303,105 @@ func scan(ctx context.Context, dirs []root, idx index, hide bool) (Stats, error)
 				return ctx.Err()
 			}
 			if e != nil {
-				st.Unavailable++
+				stats.Unavailable++
 				return nil
 			}
 			if d.IsDir() || !d.Type().IsRegular() {
 				return nil
 			}
-			suffix := ".jsonl"
-			if dir.provider == "opencode" {
-				suffix = ".json"
-			}
-			if !strings.HasSuffix(name, suffix) && !(dir.provider == "kiro" && strings.HasSuffix(name, ".json")) {
-				return nil
-			}
-			if dir.provider == "grok" && d.Name() != "updates.jsonl" {
-				return nil
-			}
-			fi, e := d.Info()
-			if e != nil || !fi.Mode().IsRegular() {
-				st.Unavailable++
-				return nil
-			}
-			k := hash(dir.provider + "|" + name)
-			prev := idx[k]
-			st.Files++
-			if prev != nil && prev.Size == fi.Size() && prev.Modified == fi.ModTime().UnixNano() {
-				return nil
-			}
-			f, e := os.Open(name)
-			if e != nil {
-				st.Unavailable++
-				return nil
-			}
-			defer f.Close()
-			real, e := f.Stat()
-			if e != nil || !os.SameFile(real, fi) {
-				st.Unavailable++
-				return nil
-			}
-			next, e := feed(ctx, f, fi, dir.provider, hide, prev, &st)
-			if e != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
+			switch dir.provider {
+			case "opencode":
+				if !strings.HasSuffix(name, ".json") {
+					return nil
 				}
-				st.Unavailable++
-				return nil
+			case "kiro":
+				if !strings.HasSuffix(name, ".jsonl") && !strings.HasSuffix(name, ".json") {
+					return nil
+				}
+			case "grok":
+				if d.Name() != "updates.jsonl" {
+					return nil
+				}
+			default:
+				if !strings.HasSuffix(name, ".jsonl") {
+					return nil
+				}
 			}
-			// Do not replace a usable measurement with a failed or incomplete rewrite.
-			if prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 && (next.Skipped > 0 || next.Offset < next.Size || next.Size == 0) {
-				st.Unavailable++
-				return nil
-			}
-			idx[k] = next
-			st.Changed++
+			add(dir.provider, name, d)
 			return nil
 		})
 		if err != nil {
-			return st, err
+			return nil, err
 		}
 	}
-	return st, ctx.Err()
+	slices.SortFunc(src, func(a, b source) int {
+		if len(a.name) != len(b.name) {
+			return len(a.name) - len(b.name)
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	// Pick one deterministic path for hard-linked transcripts.
+	links := map[string]bool{}
+	src = slices.DeleteFunc(src, func(s source) bool {
+		ino := identity(s.info)
+		if ino == "" || s.provider == "opencode-db" {
+			return false
+		}
+		k := s.provider + ino
+		exists := links[k]
+		links[k] = true
+		return exists
+	})
+	stats.Files = len(src)
+	return src, nil
 }
-func loadIndex(ctx context.Context, cfg *config.Config, cache bool) (Settings, index, Stats, error) {
+
+func scan(ctx context.Context, dirs []root, idx index, hide bool) (Stats, error) {
 	var st Stats
-	v, err := settings()
-	idx := index{}
-	if err != nil || !v.Enabled {
-		return v, idx, st, err
+	sources, err := inventory(ctx, dirs, &st)
+	if err == nil {
+		err = refresh(ctx, sources, idx, hide, &st)
 	}
-	done, err := lock("index", time.Second)
-	if err != nil {
-		return v, nil, st, err
-	}
-	defer done()
-	v, err = settings()
-	if err != nil || !v.Enabled {
-		return v, idx, st, err
-	}
-	if _, err = read("index-v1.json", &idx); err != nil || idx == nil {
-		return v, nil, st, fmt.Errorf("unreadable analytics index, use aims tokens clear")
-	}
-	if !cache {
-		dirs, bad := roots(cfg)
-		st, err = scan(ctx, dirs, idx, v.HideProjects)
-		if bad != nil {
+	return st, err
+}
+
+func refresh(ctx context.Context, sources []source, idx index, hide bool, st *Stats) error {
+	for _, src := range sources {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		prev := idx[src.id]
+		if prev != nil && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
+			continue
+		}
+		if src.provider == "opencode-db" {
+			scanDB(ctx, src.name, idx, hide, st)
+			continue
+		}
+		f, e := os.Open(src.name)
+		if e != nil {
 			st.Unavailable++
+			continue
 		}
-		if err == nil && st.Changed > 0 {
-			cutoff := time.Now().AddDate(0, 0, -367).UnixMilli()
-			for _, s := range idx {
-				if s != nil {
-					s.Rows = slices.DeleteFunc(s.Rows, func(r record) bool { return r.At < cutoff })
-				}
-			}
-			err = write("index-v1.json", idx)
+		fi, e := f.Stat()
+		if e != nil || !os.SameFile(fi, src.info) {
+			f.Close()
+			st.Unavailable++
+			continue
 		}
+		next, e := feed(ctx, f, fi, src.provider, hide, prev, st)
+		after, statErr := f.Stat()
+		f.Close()
+		if e != nil || statErr != nil || after.Size() < fi.Size() || after.Size() == fi.Size() && !after.ModTime().Equal(fi.ModTime()) {
+			st.Unavailable++
+			continue
+		}
+		if prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 && (next.Skipped > 0 || next.Offset < next.Size || next.Size == 0) {
+			st.Unavailable++
+			continue
+		}
+		idx[src.id] = next
+		st.Changed++
 	}
-	return v, idx, st, err
+	return ctx.Err()
 }

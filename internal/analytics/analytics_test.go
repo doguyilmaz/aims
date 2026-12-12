@@ -209,7 +209,7 @@ func TestSwitchEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var watch Watch
-	watch.Observe("codex", "work", "secret-session", "start", p, "", time.Now())
+	watch.Observe("codex", "work", "secret-session", "start", p, "", time.Now(), time.Now())
 	watch.Close()
 	var list []interval
 	if ok, e := fsx.ReadJSON(path("events.json"), &list); !ok || e != nil || len(list) != 1 || list[0].Until == 0 || list[0].Session == "secret-session" {
@@ -262,9 +262,19 @@ func TestOfflineEndToEnd(t *testing.T) {
 	if e != nil || out.Total.Tokens != 46 || len(out.Days) != 7 || out.Groups[0].Name != "Unassigned" {
 		t.Fatal(out, e)
 	}
-	data, err := os.ReadFile(path("index-v1.json"))
-	if err != nil || strings.Contains(string(data), "PRIVATE") {
+	again, err := Read(t.Context(), q)
+	if err != nil || !again.Stats.Reused || again.Stats.Bytes != 0 || again.Total.Tokens != 46 {
+		t.Fatal(again, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path(summaryFile)))
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(path(entry.Name()))
+		if err != nil || strings.Contains(string(data), "PRIVATE") {
+			t.Fatal(entry.Name(), err)
+		}
 	}
 	if err = Configure(true, func(v *Settings) error { return nil }); err != nil {
 		t.Fatal(err)
@@ -322,5 +332,37 @@ func TestGuardAndSettingsSafety(t *testing.T) {
 	}
 	if err := Configure(false, func(v *Settings) error { v.Plans = []Plan{{Account: "claude/work", Renewal: "2026-02-30"}}; return nil }); err == nil {
 		t.Fatal("impossible renewal")
+	}
+}
+
+func TestSixProviderFallbacks(t *testing.T) {
+	now := time.Now()
+	for _, id := range []string{"codex", "claude", "agy", "grok", "opencode", "kiro"} {
+		t.Run(id, func(t *testing.T) {
+			w := tool.Window{Label: "5h", ResetsAt: now.Add(time.Hour), Percent: 67}
+			p := usage.Provider{ID: id, Installed: true, Rows: []usage.Row{{ID: "example", Source: "fixture", ObservedAt: now, Windows: []tool.Window{w}}}}
+			check := func() Capacity {
+				var report Report
+				report.capacity(usage.Snapshot{Providers: []usage.Provider{p}}, &config.Config{}, config.State{}, now)
+				if len(report.Capacity) != 1 || report.Ready != 0 {
+					t.Fatal(report)
+				}
+				return report.Capacity[0]
+			}
+			p.ErrorKind = "failed"
+			if c := check(); c.State != "stale" || c.Remaining == nil || *c.Remaining != 33 || c.Observed != ms(now) || c.Source != "fixture" || c.Limit != 0 {
+				t.Fatal(c)
+			}
+			p.ErrorKind = ""
+			p.Rows[0].Windows[0].PercentUnknown = true
+			if c := check(); c.Remaining != nil || c.State != "unknown" || c.Reset != ms(w.ResetsAt) {
+				t.Fatal(c)
+			}
+			p.Rows = nil
+			p.ErrorKind = "signIn"
+			if c := check(); c.State != "sign in" || c.Remaining != nil || c.Observed != 0 {
+				t.Fatal(c)
+			}
+		})
 	}
 }

@@ -71,8 +71,33 @@ import Testing
         let r = try TokenReport.decode(Data(contentsOf: URL(fileURLWithPath: path)))
         #expect(r.Settings.Enabled)
         #expect(r.Total.Tokens == 2_000_200)
+        #expect((r.Stats?.LastRecord ?? 0) > 0)
+        #expect(r.Stats?.partial == false)
         #expect(r.Total.Hit == 37.5)
         #expect(r.Dock?["claude"]?.last == 2_000_200)
     }
     #expect(throws: (any Error).self) { try TokenReport.decode(Data("{}".utf8)) }
+}
+
+@Test func planInputMatchesCLIValidation() {
+    #expect(TokenReport.Plan(Account: "claude/my.work", Renewal: "2028-02-29").valid)
+    #expect(!TokenReport.Plan(Account: "codex/work", Renewal: "2026-02-29").valid)
+    #expect(!TokenReport.Plan(Account: "unknown/work").valid)
+    #expect(!TokenReport.Plan(Account: "codex/..").valid)
+    #expect(!TokenReport.Plan(Account: "codex/work", Monthly: .infinity).valid)
+}
+
+@MainActor @Test func scopedDockLinkRequestsLocalIndexOnly() async {
+    var received: [String] = []
+    let model = UsageModel(commandRunner: { args in
+        received = args
+        throw CocoaError(.fileReadCorruptFile)
+    })
+    let store = model.analytics
+    store.report = .sample(days: 30, group: "provider", provider: "claude", preferences: .init(Enabled: true))
+    await store.focus("codex", in: model)
+    #expect(received == ["tokens", "--json", "--days", "30", "--group", "provider", "--provider", "codex", "--cached"])
+    #expect(store.error != nil)
+    #expect(store.provider == "claude")
+    #expect(store.report?.Provider == "claude")
 }

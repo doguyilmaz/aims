@@ -55,6 +55,13 @@ func forecast(w tool.Window, h []usagehist.Point, at time.Time) (*float64, int64
 func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.State, now time.Time) {
 	counted := map[string]bool{}
 	for _, p := range s.Providers {
+		if len(p.Rows) == 0 && (p.Error != "" || p.ErrorKind != "") {
+			state := "unavailable"
+			if p.ErrorKind == "signIn" {
+				state = "sign in"
+			}
+			out.Capacity = append(out.Capacity, Capacity{Account: p.ID, State: state})
+		}
 		for _, r := range p.Rows {
 			id := tool.ID(p.ID)
 			routable := p.ID == "claude" || p.ID == "codex"
@@ -74,7 +81,7 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 			if t := cfg.Tools[id]; t != nil && routable {
 				c.Identity = binding(t.Profiles[r.ID], state.Get(id, r.ID).AccountRevision)
 			}
-			fresh := !r.ObservedAt.IsZero() && !r.ObservedAt.After(now) && now.Sub(r.ObservedAt) <= time.Duration(max(600, p.RefreshInterval*2))*time.Second && r.Error == "" && p.Error == ""
+			fresh := !r.ObservedAt.IsZero() && !r.ObservedAt.After(now) && now.Sub(r.ObservedAt) <= time.Duration(max(600, p.RefreshInterval*2))*time.Second && r.Error == "" && p.Error == "" && p.ErrorKind == "" && r.ErrorKind == ""
 			var narrow tool.Window
 			limited, unknown := false, false
 			for _, w := range r.Windows {
@@ -85,6 +92,10 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 					fresh = false
 				}
 				limited = limited || w.Limited
+				if w.PercentUnknown && c.Remaining == nil && c.Reset == 0 {
+					c.Reset = ms(w.ResetsAt)
+					c.Window = w.Label
+				}
 				if w.PercentUnknown || w.Percent < 0 || w.Percent > 100 {
 					unknown = true
 					continue
@@ -104,6 +115,8 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 			if !fresh {
 				if c.Observed > 0 {
 					c.State = "stale"
+				} else if r.ErrorKind == "signIn" || p.ErrorKind == "signIn" {
+					c.State = "sign in"
 				}
 			} else if limited {
 				c.State = "limited"
@@ -155,8 +168,11 @@ func (out *Report) health(s usage.Snapshot, cfg *config.Config) {
 			cli = "found"
 		}
 		count := 0
+		if p.ErrorKind != "" || p.Error != "" {
+			count++
+		}
 		for _, r := range p.Rows {
-			if r.ErrorKind != "" {
+			if r.ErrorKind != "" || r.Error != "" {
 				count++
 			}
 		}

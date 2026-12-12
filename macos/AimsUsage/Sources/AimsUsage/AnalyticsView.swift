@@ -151,6 +151,11 @@ struct AnalyticsView: View {
                         Text("Month").tag(0)
                     }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 264).help("Month starts on the first day of this calendar month.")
                 }
+                if let stats = r.Stats, stats.partial {
+                    Label("Partial history · \(stats.Skipped) skipped · \(stats.Unavailable) unavailable", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.orange)
+                        .help("Totals can include previous readings from sources that could not be updated.")
+                }
                 if r.Total.Records > 0 {
                     HStack(spacing: 12) {
                         stat(
@@ -188,6 +193,10 @@ struct AnalyticsView: View {
                 }
             }
         } footer: {
+            if let stats = r.Stats, stats.LastRecord > 0 {
+                Text("Last local record \(age(stats.LastRecord))")
+                    .help("\(date(stats.LastRecord)) · \(stats.Duplicates.formatted()) duplicates removed across all local sources.")
+            }
             if sample {
                 Text("Preview · synthetic usage")
             } else {
@@ -291,7 +300,7 @@ struct AnalyticsView: View {
                             row.State == "ready" ? Color.green : Color.secondary)
                         if let n = row.Remaining { Text(String(format: "%.0f%% left", n)).monospacedDigit() }
                     }
-                    Text([row.Window, row.Source, age(row.Observed)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([row.Window, row.Source, age(row.Observed), row.Reset > 0 && row.Remaining == nil ? "Reset \(date(row.Reset))" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.callout).foregroundStyle(.secondary).help("Reset \(date(row.Reset))")
                     if let balance = row.Balance, !balance.isEmpty { Text(balance).font(.callout) }
                     if let pace = row.Pace {

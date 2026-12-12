@@ -96,6 +96,7 @@ extension TokenReport {
         report.Health = [
             "T3 · 3 linked", "Claude · CLI found · 0 cached access issues", "codex/work · aims MCP entry present",
         ]
+        report.Stats = .init(LastRecord: report.Total.Records > 0 ? ms(-4) : 0, Skipped: 0, Unavailable: 0, Duplicates: 15)
         report.Notes = ["Example data · changes stay in this preview."]
         return report
     }
