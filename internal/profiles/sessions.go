@@ -165,7 +165,12 @@ func (t *Tracker) Publish(s OpenSession) bool {
 // OpenSessions lists the sessions still running, oldest first. It forgets
 // those whose aims died without saying so, or whose pid now belongs to
 // another process, and leaves out records it cannot trust.
-func OpenSessions() []OpenSession {
+func OpenSessions() []OpenSession { return openSessions(true) }
+
+// SessionSnapshot lists current runs without cleaning up stale records.
+func SessionSnapshot() []OpenSession { return openSessions(false) }
+
+func openSessions(clean bool) []OpenSession {
 	entries, _ := os.ReadDir(sessionsDir())
 	var out []OpenSession
 	for _, e := range entries {
@@ -177,12 +182,16 @@ func OpenSessions() []OpenSession {
 		var r sessionRecord
 		b, err := os.ReadFile(path)
 		if err != nil || json.Unmarshal(b, &r) != nil || r.PID != pid || !proc.Alive(pid) {
-			_ = os.Remove(path)
+			if clean {
+				_ = os.Remove(path)
+			}
 			continue
 		}
 		if now, ok := proc.StartTime(pid); ok && r.ProcStart != 0 && now != r.ProcStart {
-			_ = os.Remove(path) // the pid was reused
-			continue
+			if clean {
+				_ = os.Remove(path)
+			}
+			continue // the pid was reused
 		}
 		s := r.OpenSession
 		s.RunDir = r.Run

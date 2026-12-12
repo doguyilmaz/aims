@@ -7,6 +7,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     let status = UsageStatusItemController()
     let dock = EdgeDockController()
     let reminders = ResetReminderNotifier()
+    private var analyticsTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -43,6 +44,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         }
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }
         refreshTask = Task { await model.run() }
+        analyticsTask = Task { await model.analytics.monitor(model) }
         refreshHealth()
         UserDefaults.standard.set(true, forKey: "hasLaunched")
         if model.isDemo {
@@ -107,6 +109,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         overview.prepareForTermination()
         status.stop()
         dock.shutdown()
+        analyticsTask?.cancel()
         refreshTask?.cancel()
         Task {
             await model.shutdown()

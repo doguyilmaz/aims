@@ -9,6 +9,7 @@ struct ProviderPeekView: View {
     let close: @MainActor () -> Void
     let togglePin: @MainActor () -> Void
     let heightDidChange: @MainActor (CGFloat) -> Void
+    @Environment(\.openSettings) private var openSettings
     @State private var contentHeight: CGFloat = 160
     @State private var inspection: TrendInspection?
     private var size: EdgeDockSize { model.edgeDockSize }
@@ -56,6 +57,22 @@ struct ProviderPeekView: View {
                             resetThresholds: model.edgeDockResetThresholds)
                             .environment(\.usageHistory, showsHistory ? model.history : .empty)
                             .environment(\.inspectableTrends, showsHistory)
+                        if let days = model.analytics.report?.Dock?[providerID], !isMini {
+                            Button {
+                                model.requestedSettingsSection = .analytics
+                                openSettings()
+                                NSApp.activate(ignoringOtherApps: true)
+                            } label: {
+                                HStack {
+                                    Text("Tokens").foregroundStyle(.secondary)
+                                    if showsHistory {
+                                        TokenStrip(values: days, tint: ProviderStyle.tint(providerID)).frame(height: 12)
+                                    } else { Spacer() }
+                                    Text(days.last.flatMap { $0 == 0 ? nil : $0.formatted(.number.notation(.compactName)) } ?? "—")
+                                    Image(systemName: "arrow.up.right").font(.caption)
+                                }.font(.callout).contentShape(Rectangle())
+                            }.buttonStyle(.plain).help("Today’s local tokens · Open Analytics")
+                        }
                     }
                     .padding(.horizontal, size.peekInset).padding(.vertical, isMini ? 8 : 12)
                     .background {

@@ -49,6 +49,19 @@ struct UsageDashboard: View {
     @ViewBuilder private var content: some View {
         let providers = model.displayProviders
         VStack(alignment: .leading, spacing: 14) {
+            if let report = model.analytics.report, report.Settings.Enabled, report.Today.Records > 0 {
+                Button {
+                    model.requestedSettingsSection = .analytics
+                    showSettings()
+                } label: {
+                    HStack {
+                        Label("Today", systemImage: "chart.bar.xaxis")
+                        Spacer()
+                        Text("\(report.Today.amount) tokens · \(report.Ready) ready")
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.foregroundStyle(.secondary).font(.callout).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Local token activity and accounts with fresh available quota")
+            }
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
             if let report = model.health.report,
@@ -117,6 +130,10 @@ struct UsageDashboard: View {
                 Button("Add custom reset reminder…") { editingReminder = true }
                     .disabled(
                         model.fixtureURL != nil || model.snapshot?.providers.allSatisfy { $0.rows.isEmpty } != false)
+                Button("Analytics…", systemImage: "chart.bar.xaxis") {
+                    model.requestedSettingsSection = .analytics
+                    showSettings()
+                }
                 Button("Settings…") { showSettings() }
                 Button("Health…", systemImage: model.health.needsAttention ? "circle.fill" : "heart.text.square") {
                     model.requestedSettingsSection = .health

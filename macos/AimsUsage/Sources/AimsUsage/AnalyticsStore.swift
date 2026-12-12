@@ -1,0 +1,205 @@
+import Foundation
+import Observation
+import UserNotifications
+
+// These names mirror the versioned aims tokens JSON response.
+nonisolated struct TokenReport: Decodable, Sendable {
+    struct Metric: Decodable {
+        var Name = ""
+        var Tokens = 0, Input = 0, Read = 0, Write = 0, Output = 0, Reasoning = 0
+        var Records = 0, Unpriced = 0, Agents = 0
+        var APIUSD: Double?, Hit: Double?
+        var MissingCache: Int?
+        var amount: String { Records == 0 ? "—" : Tokens.formatted(.number.notation(.compactName)) }
+        var price: String {
+            guard let v = APIUSD else { return "—" }
+            return (v > 0 && v < 0.01 ? "<$0.01" : v.formatted(.currency(code: "USD"))) + (Unpriced > 0 ? "*" : "")
+        }
+    }
+    struct Plan: Decodable {
+        var Account = "", Monthly = 0.0, Extra = 0.0, Renewal = ""
+    }
+    struct Preferences: Decodable {
+        var Enabled = false, HideProjects = true, DailyTokens = 0, LongMinutes = 120, MonthlyUSD = 0.0
+        var Plans: [Plan] = []
+    }
+    struct Window: Decodable {
+        var Account: String, Source: String, State: String, Window: String
+        var Observed: Int64, Reset: Int64, Limit: Int64
+        var Remaining: Double?, Pace: Double?
+        var Balance: String?, Identity: String?
+    }
+    struct Session: Decodable {
+        var Provider: String, Account: String, Session: String, State: String
+        var Started: Int64, Context: Int, Window: Int, Agents: Int
+        var Rate: Double?
+    }
+    struct Event: Decodable {
+        var Provider: String, Account: String, Session: String, Reason: String
+        var From: Int64, Until: Int64
+    }
+    var Version = 1, Ready = 0
+    var Settings = Preferences()
+    var Total = Metric(), Today = Metric(), Month = Metric()
+    var Groups: [Metric] = [], Days: [Metric] = []
+    var Capacity: [Window] = [], Events: [Event] = [], Live: [Session] = []
+    var Health: [String] = [], Alerts: [String] = [], Notes: [String] = [], Idle: [String] = []
+    var Dock: [String: [Int]]?
+    var From = "", Through = "", Group = "", Provider = ""
+
+    static func decode(_ data: Data) throws -> Self {
+        let v = try JSONDecoder().decode(Self.self, from: data)
+        guard v.Version == 1 else { throw CocoaError(.coderReadCorrupt) }
+        return v
+    }
+}
+
+@MainActor @Observable
+final class AnalyticsStore {
+    var report: TokenReport?
+    var error: String?
+    var measuredAt: Date?
+    var busy = false
+    var days = 30
+    var group = "provider"
+    var provider = ""
+    var notify = UserDefaults.standard.bool(forKey: "analyticsAlerts")
+    private var recovery = QuotaRecovery()
+    private var sent = Set<String>()
+    private var revision = 0
+    private var preview = TokenReport.Preferences(
+        Enabled: true, DailyTokens: 300000, MonthlyUSD: 75,
+        Plans: [.init(Account: "claude/work", Monthly: 20, Extra: 5, Renewal: "2027-01-01")])
+
+    func reset() {
+        revision += 1
+        busy = false
+        report = nil
+        measuredAt = nil
+        error = nil
+        sent.removeAll()
+        recovery = QuotaRecovery()
+    }
+
+    func monitor(_ model: UsageModel) async {
+        while !Task.isCancelled {
+            let base =
+                model.configHome.isEmpty
+                ? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".aims")
+                : URL(filePath: model.configHome)
+            if !busy
+                && (model.isDemo || model.fixtureURL != nil || report?.Settings.Enabled == true
+                    || FileManager.default.fileExists(atPath: base.appending(path: "analytics/settings.json").path))
+            {
+                await load(model)
+            }
+            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+        }
+    }
+
+    func load(_ model: UsageModel, _ args: [String] = [], cached: Bool = false, health: Bool = false) async {
+        guard !busy else { return }
+        busy = true
+        let tag = revision
+        defer { if revision == tag { busy = false } }
+        let sample = model.fixtureURL != nil || model.isDemo
+        do {
+            let result: TokenReport
+            if sample {
+                simulate(args)
+                result = TokenReport.sample(days: days, group: group, provider: provider, preferences: preview)
+            } else {
+                var command = ["tokens"] + args + ["--json", "--days", String(days), "--group", group]
+                if !provider.isEmpty { command += ["--provider", provider] }
+                if cached { command.append("--cached") }
+                if health { command.append("--health") }
+                let data = try await model.runAims(command)
+                result = try await Task.detached(priority: .utility) { try TokenReport.decode(data) }.value
+            }
+            guard !Task.isCancelled, revision == tag else { return }
+            report = result
+            if !cached { measuredAt = .now }
+            error = nil
+            if !sample && notify && result.Settings.Enabled && !cached { await alert(result) }
+            if !result.Settings.Enabled {
+                recovery = QuotaRecovery()
+                sent.removeAll()
+            }
+        } catch is CancellationError {
+        } catch {
+            if revision == tag {
+                self.error =
+                    "Couldn’t read the local report. Check the CLI and data folder under Terminal. Any previous reading is retained."
+            }
+        }
+    }
+
+    func notifications(_ enabled: Bool) async {
+        if enabled {
+            notify =
+                (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
+        } else {
+            notify = false
+        }
+        UserDefaults.standard.set(notify, forKey: "analyticsAlerts")
+        if enabled && !notify { error = "Allow notifications for Aims in System Settings." }
+    }
+
+    private func alert(_ report: TokenReport) async {
+        var messages = Set(report.Alerts)
+        messages.formUnion(recovery.update(report.Capacity))
+        for message in messages.subtracting(sent) {
+            let body = UNMutableNotificationContent()
+            body.title = "Aims · Usage"
+            body.body = message
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: UUID().uuidString, content: body, trigger: nil))
+        }
+        sent = messages
+    }
+
+    private func simulate(_ args: [String]) {
+        func value(_ flag: String) -> String {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return "" }
+            return args[i + 1]
+        }
+        switch args.first {
+        case "enable": preview.Enabled = true
+        case "disable", "clear": preview.Enabled = false
+        case "settings":
+            if let value = Int(value("--daily")) { preview.DailyTokens = value }
+            if let value = Double(value("--monthly")) { preview.MonthlyUSD = value }
+            if let value = Int(value("--long")) { preview.LongMinutes = value }
+            if args.contains("--hide-projects=false") { preview.HideProjects = false }
+            if args.contains("--hide-projects=true") { preview.HideProjects = true }
+        case "plan":
+            let name = value("--account")
+            preview.Plans.removeAll { $0.Account == name }
+            if !args.contains("--remove") {
+                preview.Plans.append(
+                    .init(
+                        Account: name, Monthly: Double(value("--fee")) ?? 0,
+                        Extra: Double(value("--extra")) ?? 0, Renewal: value("--renewal")))
+            }
+        default: break
+        }
+    }
+}
+
+nonisolated struct QuotaRecovery {
+    private var limited: [String: Int64] = [:]
+
+    mutating func update(_ rows: [TokenReport.Window]) -> Set<String> {
+        var messages = Set<String>()
+        for row in rows {
+            guard let id = row.Identity, !id.isEmpty, row.Observed > 0 else { continue }
+            let key = row.Account + "/" + id
+            if row.State == "limited" { limited[key] = max(limited[key] ?? 0, row.Observed) }
+            if row.State == "ready", let last = limited[key], row.Observed > last {
+                limited.removeValue(forKey: key)
+                messages.insert("\(row.Account) has quota again")
+            }
+        }
+        return messages
+    }
+}

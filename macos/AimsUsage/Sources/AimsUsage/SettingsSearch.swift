@@ -37,6 +37,10 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
+            Self(.activity, "Token activity", "analytics tokens usage models projects sessions cache API equivalent heatmap maliyet harcama geçmiş gizlilik kaldır privacy"),
+            Self(.capacity, "Account capacity", "analytics quota forecast pace live agents timeline switches hesap geçiş kota hız"),
+            Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
+            Self(.providers, "Request a provider", "support github issue destek"),
             Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
             Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),

@@ -51,8 +51,13 @@ func Execute(version string) int {
 	args := rewrite(os.Args[1:])
 	root := newRoot(version)
 	root.SetArgs(args)
-	notice := startUpdateCheck(ctx, version, args)
-	startAppUpdate(root, version, args, notice == nil)
+	var notice *updateNotice
+	cmd, _, _ := root.Find(args)
+	local := cmd != nil && cmd.Name() == "tokens"
+	if !local {
+		notice = startUpdateCheck(ctx, version, args)
+		startAppUpdate(root, version, args, notice == nil)
+	}
 	err := root.ExecuteContext(ctx)
 	code := 0
 	var ee exitError
@@ -69,7 +74,9 @@ func Execute(version string) int {
 		}
 	}
 	notice.finish(version)
-	offerNew(args)
+	if !local {
+		offerNew(args)
+	}
 	return code
 }
 
@@ -170,7 +177,7 @@ aims               # status and next steps`,
 		add("daily", newToolCmd(a))
 	}
 	add("daily", newGrokCmd())
-	add("daily", newStatusCmd(), newUsageCmd(), newSessionsCmd(), newHistoryCmd())
+	add("daily", newStatusCmd(), newUsageCmd(), newTokensCmd(), newSessionsCmd(), newHistoryCmd())
 	if desktop.Supported() {
 		add("daily", newAppCmd())
 		root.AddCommand(newAppUpdateCmd(), newCLIUpdateCmd())
@@ -183,7 +190,7 @@ aims               # status and next steps`,
 	needAccounts := []string{"use", "hold", "env", "failover", "clear", "order", "logout", "rm", "sync"}
 	// Embedded clients and usage displays must not install background services.
 	// Other entries run for a tool or set the keepalive up themselves.
-	noHeal := []string{"app", "usage", "sessions", "doctor", "bridge", "exec", "history", "statusline", "hook", "mcp", "keepalive", "clean", "wipe", "setup", "init", appUpdateCmd, cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
+	noHeal := []string{"tokens", "app", "usage", "sessions", "doctor", "bridge", "exec", "history", "statusline", "hook", "mcp", "keepalive", "clean", "wipe", "setup", "init", appUpdateCmd, cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		top := cmd
 		for top.HasParent() && top.Parent() != root {

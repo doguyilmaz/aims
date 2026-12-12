@@ -2,6 +2,7 @@ import SwiftUI
 
 enum UsageSettingsSection: String, CaseIterable, Identifiable {
     case general
+    case analytics
     case providers
     case terminal
     case dock
@@ -13,6 +14,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
+        case .analytics: "Analytics"
         case .providers: "Providers"
         case .dock: "Edge Dock"
         case .accounts: "Accounts"
@@ -24,6 +26,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
+        case .analytics: "chart.bar"
         case .providers: "list.bullet"
         case .dock: "sidebar.right"
         case .accounts: "person.2"
@@ -35,6 +38,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .general: .blue
+        case .analytics: .teal
         case .providers: .orange
         case .dock: .purple
         case .accounts: .green
@@ -46,6 +50,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
     var pages: [SettingsPage] {
         switch self {
         case .general: [.general]
+        case .analytics: [.activity, .capacity, .budgets]
         case .providers: [.providers]
         case .dock: [.placement, .behavior]
         case .accounts: [.profiles, .switching]
@@ -57,6 +62,9 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 
 enum SettingsPage: String, CaseIterable {
     case general = "General"
+    case activity = "Activity"
+    case capacity = "Capacity"
+    case budgets = "Budgets"
     case providers = "Providers"
     case terminal = "Terminal"
     case placement = "Placement"
@@ -69,6 +77,7 @@ enum SettingsPage: String, CaseIterable {
     var section: UsageSettingsSection {
         switch self {
         case .general: .general
+        case .activity, .capacity, .budgets: .analytics
         case .providers: .providers
         case .placement, .behavior: .dock
         case .profiles, .switching: .accounts
@@ -80,6 +89,9 @@ enum SettingsPage: String, CaseIterable {
     var symbol: String {
         switch self {
         case .general, .providers, .terminal: section.symbol
+        case .activity: "chart.bar.xaxis"
+        case .capacity: "gauge.with.dots.needle.50percent"
+        case .budgets: "creditcard"
         case .placement: "display"
         case .behavior: "switch.2"
         case .profiles: "person.2"

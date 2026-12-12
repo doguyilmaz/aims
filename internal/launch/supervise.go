@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/analytics"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/proc"
@@ -96,6 +97,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	// What the session does is published for aims sessions, only when it
 	// changes. The conversation is named by its id, never its content.
 	var tracker profiles.Tracker
+	var ownership analytics.Watch
+	defer ownership.Close()
+	transition := "start"
 	publish := func(name, dir, session string, state profiles.SessionState, waiting *profiles.WaitingFor, moving *profiles.MovingTo) {
 		if !tool.ValidSessionID(session) {
 			session = ""
@@ -144,6 +148,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 
 		var session, transcript, mode string
+		ambiguous := false
 		var wake *profiles.Pick
 		var carry []tool.SessionEvent
 		running := false // a turn is under way: no move that is not forced
@@ -199,6 +204,10 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					running, wake = false, nil
 				}
 				if ev.Session != "" {
+					if !ambiguous && !ev.Lost && session != ev.Session && cfg.Tools[a.ID()] != nil {
+						ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], successState.AccountRevision, started)
+						transition = "resume"
+					}
 					session = ev.Session
 				}
 				if ev.Transcript != "" {
@@ -209,6 +218,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				}
 				switch {
 				case ev.Lost:
+					ambiguous = true
+					ownership.Close()
 					o.tell(Warn, "%s: another conversation in this folder could be this session's; it does not move at a limit", a.ID())
 				case ev.Opened:
 				case ev.Started && ev.HeldFor != "":
@@ -358,6 +369,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		ticker.Stop()
 		publish(name, dir, session, profiles.Moving, nil, &profiles.MovingTo{To: next, Why: moveWhy})
 		child.Stop(stopGrace)
+		ownership.Close()
+		transition = string(moveWhy)
 		o.tell(Info, "%s: %s", a.ID(), why)
 		if t, ok := sv.(tool.FolderTruster); ok {
 			trust, err := t.TrustArgs(profiles.Home(cfg, a, next), workDir(o), resume)

@@ -39,42 +39,43 @@ struct UsageSettings: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: selection) {
-                ForEach(UsageSettingsSection.allCases.filter { !model.isDemo || $0 != .terminal }) { section in
-                    if section.pages.count > 1 {
-                        Text(section.title)
-                            .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                            .padding(.top, 8)
-                            .accessibilityAddTraits(.isHeader)
-                            .selectionDisabled()
-                    }
-                    ForEach(section.pages, id: \.self) { destination in
-                        NavigationLink(value: destination) {
-                            SettingsNavigationLabel(
-                                page: destination, needsAttention: destination == .checks && model.health.needsAttention)
+            VStack(alignment: .leading, spacing: 0) {
+                List(selection: selection) {
+                    ForEach(UsageSettingsSection.allCases.filter { !model.isDemo || $0 != .terminal }) { section in
+                        if section.pages.count > 1 {
+                            Text(section.title)
+                                .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.top, 8)
+                                .accessibilityAddTraits(.isHeader)
+                                .selectionDisabled()
+                        }
+                        ForEach(section.pages, id: \.self) { destination in
+                            NavigationLink(value: destination) {
+                                SettingsNavigationLabel(
+                                    page: destination, needsAttention: destination == .checks && model.health.needsAttention)
+                            }
                         }
                     }
-                }
-            }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                .safeAreaInset(edge: .bottom, alignment: .leading) {
-                    HStack(spacing: 8) {
-                        Image(nsImage: AimsBrandMark.menuImage).frame(width: 22, height: 22)
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Aims Usage").font(.callout.weight(.semibold))
-                            Text(version + " · " + sourceRevision).font(.callout).foregroundStyle(.secondary)
-                                .help(Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "")
-                            HStack(spacing: 10) {
-                                if let website = URL(string: "https://aims.doguyilmaz.com") {
-                                    Link("Website", destination: website)
-                                }
-                                if let source = URL(string: "https://github.com/doguyilmaz/aims") {
-                                    Link("Source", destination: source)
-                                }
-                            }.font(.caption)
-                        }
-                    }.padding(16)
-                }.navigationSplitViewColumnWidth(184)
+                }.listStyle(.sidebar).scrollContentBackground(.hidden)
+                Divider()
+                HStack(spacing: 8) {
+                    Image(nsImage: AimsBrandMark.menuImage).frame(width: 22, height: 22)
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Aims Usage").font(.callout.weight(.semibold))
+                        Text(version + " · " + sourceRevision).font(.callout).foregroundStyle(.secondary)
+                            .help(Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "")
+                        HStack(spacing: 10) {
+                            if let website = URL(string: "https://aims.doguyilmaz.com") {
+                                Link("Website", destination: website)
+                            }
+                            if let source = URL(string: "https://github.com/doguyilmaz/aims") {
+                                Link("Source", destination: source)
+                            }
+                        }.font(.caption)
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, 10)
+            }.navigationSplitViewColumnWidth(184)
         } detail: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
@@ -201,6 +202,7 @@ struct UsageSettings: View {
     @ViewBuilder private var selectedPage: some View {
         switch page.section {
         case .general: generalSettings
+        case .analytics: AnalyticsView(model: model, page: page)
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
         case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
         case .accounts:

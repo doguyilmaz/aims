@@ -5,6 +5,7 @@ import UsageCore
 @MainActor @Observable
 final class UsageModel {
     let updater = AppUpdater()
+    let analytics = AnalyticsStore()
     var snapshot: UsageSnapshot? { didSet { presentationDidChange?() } }
     var presentationDidChange: (@MainActor () -> Void)?
     var providerOrder = UserDefaults.standard.stringArray(forKey: "providerOrder") ?? [] {
@@ -286,6 +287,7 @@ final class UsageModel {
                 live: false, configHome: selectedHome, additionalPaths: additionalPaths, executablePath: executablePath,
                 history: true)
             try Task.checkCancellation()
+            analytics.reset()
             self.configHome = selectedHome
             self.additionalPaths = additionalPaths
             self.executablePath = executablePath
