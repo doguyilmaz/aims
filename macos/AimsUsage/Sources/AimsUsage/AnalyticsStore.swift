@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UserNotifications
+import UsageCore
 
 // These names mirror the versioned aims tokens JSON response.
 nonisolated struct TokenReport: Decodable, Sendable {
@@ -53,6 +54,8 @@ nonisolated struct TokenReport: Decodable, Sendable {
         var Observed: Int64, Reset: Int64, Limit: Int64
         var Remaining: Double?, Pace: Double?
         var Balance: String?, Identity: String?, WindowSet: String?
+        var Amount: UsageAmount?
+        var balanceLabel: String? { Amount.map { $0.usedLabel(locale: .current) + " used" } ?? Balance }
     }
     struct Session: Decodable {
         var Provider: String, Account: String, Session: String, State: String
@@ -71,6 +74,17 @@ nonisolated struct TokenReport: Decodable, Sendable {
     var Capacity: [Window] = [], Events: [Event] = [], Live: [Session] = []
     var Health: [String] = [], Alerts: [String] = [], Notes: [String] = [], Idle: [String] = []
     var Dock: [String: [Int]]?
+    var DockKiroCredits: [Double]?
+
+    var prefersCredits: Bool {
+        Total.creditText != nil && (Provider == "kiro" || (Provider.isEmpty && Total.Records == 0))
+    }
+    var measuredCreditDays: [Metric] { Days.filter { $0.creditText != nil } }
+    var averageCreditText: String? {
+        let count = measuredCreditDays.count
+        guard let total = Total.KiroCredits, count > 0 else { return nil }
+        return Metric(KiroCredits: total / Double(count)).creditText
+    }
     var From = "", Through = "", Group = "", Provider = ""
 
     var emptyReason: String {

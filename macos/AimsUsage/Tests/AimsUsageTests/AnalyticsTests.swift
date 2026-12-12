@@ -141,7 +141,7 @@ import UsageCore
     let agy = try #require(DockTokenSummary(report: report, provider: "agy", visible: true))
     #expect(agy.today != nil && agy.period == 14 && agy.title == "Tokens · 14d")
     let credits = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
-    #expect(credits.today == nil && credits.credits != nil && credits.showsCredits && credits.period == 1)
+    #expect(credits.today == nil && credits.credits != nil && credits.showsCredits && credits.period == 14)
     let summary = try #require(DockTokenSummary(report: report, provider: "codex", visible: true))
     #expect(summary.today == report.Dock?["codex"]?.last)
     #expect(summary.dates.last == report.Through)
@@ -176,7 +176,7 @@ import UsageCore
         #expect(TokenStrip.index(at: width, width: width, gap: gap, count: count) == count - 1)
     }
     #expect(TokenStrip.index(at: 0, width: 80, gap: 3, count: 0) == nil)
-    let strip = TokenStrip(values: [91, 0], dates: ["Day 1", "Day 2"], tint: .green)
+    let strip = TokenStrip(days: [.init(Name: "Day 1", Tokens: 91), .init(Name: "Day 2")], unit: .tokens, tint: .green)
     #expect(strip.hoveredIndex(.active(CGPoint(x: 20, y: 12)), width: 100) == 0)
     #expect(strip.hoveredIndex(.active(CGPoint(x: 80, y: 12)), width: 100) == 1)
     #expect(strip.hoveredIndex(.ended, width: 100) == nil)
@@ -246,6 +246,7 @@ import UsageCore
     #expect(report.Ready == 4)
     #expect(report.Capacity.first { $0.Account == "codex/personal" }?.Remaining == 12)
     #expect(report.Capacity.first { $0.Account == "agy/gemini" }?.Remaining == 46)
+    #expect(report.Capacity.first { $0.Account == "kiro/credits" }?.balanceLabel?.hasSuffix("credits used") == true)
     #expect(report.Capacity.first { $0.Account == "kiro/credits" }?.Balance == "2,150 of 5,000 credits")
     #expect(report.Total.Records > 0 && report.Total.APIUSD == nil)
 }
@@ -305,4 +306,31 @@ import UsageCore
             #expect(grid.index(at: CGPoint(x: 3, y: 72), size: size) == nil)
         }
     }
+}
+
+@MainActor @Test func creditDaysAreIndependentOfTokensAndOfTheActivityFilter() throws {
+    var report = TokenReport.sample(days: 14, group: "provider", provider: "kiro", preferences: .init(Enabled: true))
+    let dock = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
+    #expect(dock.credits == report.Total.creditText && dock.title == "Credits · 14d")
+    #expect(dock.days.map(\.creditText) == report.Days.map(\.creditText))
+    #expect(report.prefersCredits && report.Total.Records > 0)
+    report.Total = .init(KiroCredits: 0.75)
+    report.Days = [.init(Name: "a", KiroCredits: 0.75), .init(Name: "b", Tokens: 999)]
+    #expect(report.prefersCredits && report.averageCreditText == report.Total.creditText)
+    let strip = TokenStrip(days: report.Days, unit: .credits, tint: .green)
+    #expect(strip.caption(1) == "b · No credit measurement")
+    #expect(strip.caption(0)?.contains("Kiro credits") == true)
+    report.Provider = ""
+    #expect(report.prefersCredits)
+    report.Total.Records = 1
+    #expect(!report.prefersCredits)
+    report.DockKiroCredits = nil
+    let old = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
+    #expect(old.title == "Credits today" && old.credits == report.Today.creditText)
+    report.Through = "2022-04-01"
+    let stale = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
+    #expect(!stale.showsCredits)
+    report.DockKiroCredits = [0.00001, 0]
+    let previous = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
+    #expect(previous.credits?.hasPrefix("<") == true && previous.title.contains(report.Through))
 }

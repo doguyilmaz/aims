@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TokenTimeline: View {
     let report: TokenReport
+    let unit: ActivityUnit
     @State private var hovered: Int?
 
     private var day: TokenReport.Metric? {
@@ -15,18 +16,22 @@ struct TokenTimeline: View {
         let grid = days.count >= 90 ? TokenCalendarLayout(first: report.From, count: days.count) : nil
         VStack(spacing: 7) {
             if let grid {
-                TokenCalendar(days: days, layout: grid, tint: tint, hovered: $hovered)
+                TokenCalendar(days: days, unit: unit, layout: grid, tint: tint, hovered: $hovered)
             } else {
-                TokenStrip(values: days.map(\.Tokens), dates: days.map(\.Name),
+                TokenStrip(days: days, unit: unit,
                            tint: tint, inspect: { hovered = $0 })
                     .frame(height: 26)
-                    .accessibilityHint("Stronger color indicates more tokens.")
+                    .accessibilityHint("Stronger color indicates more \(unit.name).")
             }
             HStack(spacing: 6) {
                 if let day {
                     Text(day.Name)
                     Spacer(minLength: 0)
-                    if day.Records > 0 {
+                    if unit == .credits {
+                        if let value = day.creditText {
+                            Text("\(value) Kiro credits").fontWeight(.medium)
+                        } else { Text("No credit measurement").foregroundStyle(.secondary) }
+                    } else if day.Records > 0 {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 10) {
                                 Text("\(day.Tokens.formatted()) tokens").fontWeight(.medium)
@@ -49,8 +54,8 @@ struct TokenTimeline: View {
                                     .frame(width: 9, height: 9)
                             }
                             Text("More")
-                        }.help("Daily tokens relative to the highest day in this period. Gray means no token measurement.")
-                    } else { Text("Daily tokens") }
+                        }.help("Daily \(unit.name) relative to the highest day in this period. Gray means no measurement.")
+                    } else { Text("Daily \(unit.name)") }
                     Spacer(minLength: 0)
                     Text(report.Through)
                 }
@@ -58,6 +63,7 @@ struct TokenTimeline: View {
             .font(.caption).monospacedDigit().lineLimit(1).frame(height: 16)
             .foregroundStyle(day == nil ? .secondary : .primary)
         }
+        .onChange(of: unit) { hovered = nil }
         .onChange(of: report.From) { hovered = nil }
         .onChange(of: report.Through) { hovered = nil }
         .onChange(of: report.Provider) { hovered = nil }

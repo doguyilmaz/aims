@@ -38,13 +38,13 @@ struct EdgeDockSettings: View {
                         }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 220)
                     }.settingsTarget(.percentages)
                     Toggle(isOn: $model.showDockTokens) {
-                        SettingsRowLabel("Show tokens in Dock details", "chart.bar.xaxis")
+                        SettingsRowLabel("Show tokens and credits in Dock details", "chart.bar.xaxis")
                     }.settingsTarget(.dockTokens)
-                        .help("Show 14 days of recorded tokens in both hover and pinned details. Mini shows the total only.")
+                        .help("Show 14 days of recorded usage in hover and pinned details. Kiro uses credits when available. Mini shows the total only.")
                 } header: {
                     Text("Usage")
                 } footer: {
-                    Text("Choose the account and usage window in Providers. Token totals cover all accounts and require local analytics.")
+                    Text("Choose the account and usage window in Providers. Activity totals cover all accounts and require local analytics.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 Section("Reset alerts") {

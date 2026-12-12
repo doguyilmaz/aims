@@ -74,14 +74,14 @@ struct ProviderPeekView: View {
                                     Text(label)
                                         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                                     Spacer(minLength: 0)
-                                    if tokens.showsCredits, let credits = tokens.credits {
+                                    if !isMini, let period = tokens.period, period > 1 {
+                                        TokenStrip(days: tokens.days, unit: tokens.showsCredits ? .credits : .tokens,
+                                                   tint: AnalyticsPalette.tint(providerID))
+                                            .frame(maxWidth: 176).frame(height: 14)
+                                    }
+                                    if let credits = tokens.credits {
                                         Text(credits).monospacedDigit().fixedSize()
                                     } else if let total = tokens.total {
-                                        if !isMini {
-                                            TokenStrip(values: tokens.values, dates: tokens.dates,
-                                                       tint: AnalyticsPalette.tint(providerID))
-                                                .frame(maxWidth: 176).frame(height: 14)
-                                        }
                                         Text(total.formatted(.number.notation(.compactName)) + (tokens.partial ? "*" : ""))
                                             .monospacedDigit().fixedSize()
                                     }

@@ -54,6 +54,21 @@ final class UsageModel {
     var dockBehaviorDidChange: (@MainActor () -> Void)?
     var dockProvider: String?
     var dockPeekPinned = false
+    private(set) var showInDock: Bool
+    private(set) var dockIconFailed = false
+
+    func restoreDockIcon(apply: (Bool) -> Bool) {
+        dockIconFailed = !apply(showInDock)
+        if dockIconFailed { showInDock.toggle() }
+    }
+
+    func setDockIcon(_ visible: Bool, apply: (Bool) -> Bool) {
+        dockIconFailed = !apply(visible)
+        guard !dockIconFailed else { return }
+        showInDock = visible
+        pathDefaults.set(visible, forKey: "showInDock")
+    }
+
     var showDockTokens: Bool {
         didSet { pathDefaults.set(showDockTokens, forKey: "showDockTokens") }
     }
@@ -223,6 +238,7 @@ final class UsageModel {
     ) {
         self.pathDefaults = pathDefaults
         edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
+        showInDock = pathDefaults.bool(forKey: "showInDock")
         showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true
         setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
         let skippedSteps = pathDefaults.stringArray(forKey: "skippedSetupSteps") ?? []

@@ -11,6 +11,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/bridge"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/links"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
@@ -25,6 +26,7 @@ type Capacity struct {
 	Balance, Identity, WindowSet   string
 	Observed, Reset, Limit         int64
 	Remaining, Pace                *float64
+	Amount                         *meter.Amount `json:",omitempty"`
 }
 
 func ms(t time.Time) int64 {
@@ -74,6 +76,7 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 				c.Balance = fmt.Sprintf("%d banked resets", r.Resets.Available)
 			}
 			if r.Amount != nil {
+				c.Amount = r.Amount
 				c.Balance = fmt.Sprintf("%.2f / %.2f %s", r.Amount.Used, r.Amount.Limit, r.Amount.Unit)
 			}
 			if c.Source == "" && c.Observed > 0 {

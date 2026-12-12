@@ -178,14 +178,15 @@ import Testing
         for (page, provider, days) in [
             (SettingsPage.activity, "", 30), (.capacity, "", 30), (.budgets, "", 30), (.activity, "agy", 30),
             (.activity, "kiro", 30), (.activity, "", 90), (.activity, "", 365), (.activity, "claude", 365),
-            (.activity, "agy", 14), (.activity, "kiro", 1)
+            (.activity, "agy", 14), (.activity, "kiro", 1), (.activity, "kiro", 90), (.capacity, "kiro", 30)
         ] {
             model.analytics.days = days
+            model.analytics.capacityFilter = provider
             model.analytics.provider = provider
             model.analytics.report = .sample(days: days, group: "provider", provider: provider, preferences: prefs, snapshot: snapshot)
             let prefix = days == 30 ? "" : "\(days)-"
             let filename = "\(prefix)\(page)-\(provider)-\(name).png"
-            try await render(AnalyticsView(model: model, page: page, openCapacity: {}), width: name == "light" ? 500 : 670,
+            try await render(AnalyticsView(model: model, page: page, openCapacity: {}, openActivity: {}), width: name == "light" ? 500 : 670,
                              height: { 660 }, appearance: theme, to: dir.appending(path: filename))
         }
     }

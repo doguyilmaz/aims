@@ -50,6 +50,9 @@ private func search(_ query: String) -> [SettingsTopic] {
         #expect(search(page.path).first?.page == page)
     }
     #expect(search("Dock").first?.target == .dock)
+    #expect(search("macOS Dock").first?.target == .macDock)
+    #expect(search("Dock icon").first?.target == .macDock)
+    #expect(search("Kiro kredi").first?.page == .activity)
     #expect(search("Accounts").first?.page == .profiles)
     #expect(search("Dock account").first?.page == .providers)
     #expect(search("refresh providers").first?.target == .refresh)

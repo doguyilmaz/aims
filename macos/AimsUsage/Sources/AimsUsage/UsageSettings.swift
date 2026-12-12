@@ -210,7 +210,7 @@ struct UsageSettings: View {
         case .welcome:
             GettingStarted(model: model) { open($0, searchResult: true) }
         case .general: generalSettings
-        case .analytics: AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) })
+        case .analytics: AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) }, openActivity: { open(.activity) })
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
         case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
         case .accounts:
@@ -251,6 +251,15 @@ struct UsageSettings: View {
                     .accessibilityLabel(reading.map { "Menu bar preview, \($0.label)" } ?? "Menu bar icon only")
                     Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent).labelsHidden()
                 }.settingsTarget(.menuBar)
+                HStack(spacing: 12) {
+                    SettingsRowLabel("Show Aims in the macOS Dock", "dock.rectangle",
+                        detail: model.dockIconFailed ? "macOS couldn’t change the Dock icon. Try again." :
+                            "Open Settings from the Dock and switch to Aims with ⌘Tab.")
+                    Spacer(minLength: 4)
+                    Toggle("Show Aims in the macOS Dock", isOn: Binding(get: { model.showInDock }, set: { visible in
+                        model.setDockIcon(visible, apply: AimsAppDelegate.applyDockIcon)
+                    })).labelsHidden()
+                }.settingsTarget(.macDock)
             }
             Section {
                 Toggle(isOn: $model.automaticRefresh) {

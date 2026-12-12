@@ -56,12 +56,14 @@ extension TokenReport {
         let ids = ["claude", "codex", "grok", "kiro", "opencode", "agy"]
         var totals = [String: Metric]()
         report.Dock = [:]
+        report.DockKiroCredits = []
         let monthDays = calendar.component(.day, from: now)
         for ago in (0..<max(days, 31)).reversed() {
             var day = Metric(Name: date(ago))
             for (idx, id) in ids.enumerated() {
                 if id == "kiro" {
                     let credits = 0.75 + Double(ago % 5) * 0.25
+                    if ago < 14 { report.DockKiroCredits?.append(credits) }
                     if ago == 0 { report.Today.KiroCredits = credits }
                     if ago < monthDays { report.Month.KiroCredits = (report.Month.KiroCredits ?? 0) + credits }
                     if ago < days && (provider.isEmpty || provider == id) {
@@ -133,7 +135,7 @@ extension TokenReport {
                 report.Capacity.append(.init(
                     Account: account, Source: row.source ?? "preview", State: state,
                     Window: tightest?.label ?? "", Observed: Int64((row.observedAt?.timeIntervalSince1970 ?? 0) * 1000),
-                    Reset: reset, Limit: limit < reset ? limit : 0, Remaining: remaining, Pace: pace, Balance: balance))
+                    Reset: reset, Limit: limit < reset ? limit : 0, Remaining: remaining, Pace: pace, Balance: balance, Amount: row.amount))
             }
         }
         report.Live = [

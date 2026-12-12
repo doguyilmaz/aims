@@ -4,11 +4,15 @@ struct AnalyticsView: View {
     let model: UsageModel
     let page: SettingsPage
     var openCapacity: (() -> Void)?
+    var openActivity: (() -> Void)?
     @State private var showClear = false
     @State private var showSettings = false
     @State private var showPlan = false
     @State private var plan = TokenReport.Plan()
     @State private var limit = 10
+    @State private var creditInspection: String?
+    @State private var creditLimit = 14
+    @State private var preferTokens = false
     @State private var expandedQuota = false
     @State private var liveLimit = 4
     @State private var eventLimit = 5
@@ -72,6 +76,8 @@ struct AnalyticsView: View {
                     }.disabled(store.busy).help("Read new local records without contacting providers")
                 }
             }
+            .onChange(of: store.days) { creditLimit = 14 }
+            .onChange(of: store.provider) { preferTokens = false }
             .task(id: page) {
                 if page == .capacity || store.report?.Settings.Enabled != true {
                     await store.load(model, cached: store.report != nil, health: page == .capacity)
@@ -104,6 +110,7 @@ struct AnalyticsView: View {
     }
 
     @ViewBuilder private func activity(_ r: TokenReport) -> some View {
+        let credits = r.prefersCredits && (!preferTokens || r.Total.Records == 0)
         Section {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -112,6 +119,7 @@ struct AnalyticsView: View {
                         selection: Binding(
                             get: { store.provider },
                             set: {
+                                preferTokens = false
                                 store.provider = $0
                                 run(cached: true)
                             })
@@ -121,13 +129,30 @@ struct AnalyticsView: View {
                             Text(AnalyticsLabel.provider(id)).tag(id)
                         }
                     }.labelsHidden().fixedSize()
+                    if r.prefersCredits && r.Total.Records > 0 {
+                        Picker("Measurement", selection: $preferTokens) {
+                            Text("Credits").tag(false)
+                            Text("Tokens").tag(true)
+                        }.labelsHidden().fixedSize().help("Choose local credit usage or measured tokens.")
+                    }
                     Spacer(minLength: 4)
                     ActivityPeriodPicker(days: store.days, provider: store.provider) {
                         store.days = $0
                         run(cached: true)
                     }
                 }
-                if r.Total.Records > 0 {
+                if credits, let amount = r.Total.creditText {
+                    HStack(spacing: 12) {
+                        stat("Kiro credits used", amount, "Local metering only. Your plan balance and bill are separate.")
+                        if r.Days.count > 1 {
+                            stat("Per measured day", r.averageCreditText ?? "—", "Average across days with recorded credit usage.")
+                            stat("Days measured", "\(r.measuredCreditDays.count) / \(r.Days.count)", "Days without metering are excluded from the average.")
+                        } else {
+                            Text("Recorded locally · \(r.Through)").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    if r.Days.count > 1 { TokenTimeline(report: r, unit: .credits) }
+                } else if r.Total.Records > 0 {
                     HStack(spacing: 12) {
                         stat(
                             "Tokens", r.Total.amount,
@@ -141,14 +166,31 @@ struct AnalyticsView: View {
                         )
                     }
                     if r.Days.count > 1 {
-                        TokenTimeline(report: r)
+                        TokenTimeline(report: r, unit: .tokens)
                     }
                 } else {
                     Label(r.emptyReason, systemImage: "chart.bar.xaxis")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(.vertical, 6)
-            if r.Total.Records > 0 {
+            if credits && r.Days.count > 1 {
+                DisclosureGroup("Daily breakdown") {
+                    let days = r.measuredCreditDays
+                    let peak = days.compactMap(\.KiroCredits).max() ?? 0
+                    ForEach(Array(days.reversed().prefix(creditLimit)), id: \.Name) { day in
+                        HStack(spacing: 18) {
+                            Text(day.Name)
+                            if let value = day.KiroCredits, peak > 0 {
+                                UsageTrack(fraction: value / peak, color: AnalyticsPalette.tint("kiro"))
+                                    .accessibilityHidden(true).help("Relative to the highest measured day in this period.")
+                            }
+                            Text(day.creditText ?? "—").frame(minWidth: 66, alignment: .trailing)
+                        }.monospacedDigit()
+                    }
+                    if days.count > creditLimit { Button("Show older days") { creditLimit += 14 } }
+                }
+            }
+            if !credits && r.Total.Records > 0 {
                 DisclosureGroup {
                     tokenDetails(r.Total)
                     if r.Provider.isEmpty, let credits = r.Total.creditText {
@@ -163,7 +205,7 @@ struct AnalyticsView: View {
                     }
                 }
             }
-            if !r.Provider.isEmpty, let credits = r.Total.creditText {
+            if !credits && !r.Provider.isEmpty, let credits = r.Total.creditText {
                 LabeledContent("Kiro credits used", value: credits)
                     .help("Kiro credits recorded during this period, separate from API estimates.")
             }
@@ -193,17 +235,20 @@ struct AnalyticsView: View {
             if (r.Provider.isEmpty || r.Provider == "agy"), (r.Stats?.UnverifiedAgy ?? 0) > 0 {
                 Text("Partial Antigravity history · only timed responses with verified IDs are included.")
             }
-            if (r.Provider.isEmpty || r.Provider == "kiro"), (r.Stats?.UnmeasuredKiro ?? 0) > 0 {
+            if credits {
+                Text("Only days with recorded credit usage are included. Plan totals can differ.")
+            } else if (r.Provider.isEmpty || r.Provider == "kiro"), (r.Stats?.UnmeasuredKiro ?? 0) > 0 {
                 Text("Kiro · Some local records have credits or activity without token counts.")
                     .help("Coverage across all indexed dates. Missing token counts are excluded.")
             }
-            if r.Total.Unpriced > 0 {
+            if !credits && r.Total.Unpriced > 0 {
                 Text(r.Total.APIUSD == nil ? "API equivalent unavailable for this selection." :
                     "* API estimate covers \((r.Total.Records - r.Total.Unpriced).formatted()) of \(r.Total.Records.formatted()) records.")
                     .help(r.Total.priceHint + " Group by Model to see which entries have no verified price.")
             }
         }
-        if !r.Groups.isEmpty {
+        let tokenGroups = credits ? [] : r.Groups.filter { $0.Records > 0 }
+        if !credits && !tokenGroups.isEmpty {
             Section {
                 HStack(spacing: 10) {
                     Picker(
@@ -229,7 +274,7 @@ struct AnalyticsView: View {
                             .help("Estimated API equivalent in USD. Actual charges depend on your plan.")
                     }.font(.caption).foregroundStyle(.secondary)
                 }
-                ForEach(Array(r.Groups.prefix(limit)), id: \.Name) { item in
+                ForEach(Array(tokenGroups.prefix(limit)), id: \.Name) { item in
                     DisclosureGroup {
                         tokenDetails(item)
                     } label: {
@@ -248,7 +293,7 @@ struct AnalyticsView: View {
                         }
                     }
                 }
-                if r.Groups.count > limit { Button("Show more") { limit += 20 } }
+                if tokenGroups.count > limit { Button("Show more") { limit += 20 } }
             } footer: {
                 if r.Group == "account" {
                     Text(
@@ -302,18 +347,9 @@ struct AnalyticsView: View {
         let rows = r.capacityRows(for: filter)
         let sessions = r.sessions(for: filter)
         let events = r.timeline(for: filter)
-        let ready = rows.filter { $0.State == "ready" }.count
         Section {
-            Picker("Provider", selection: Binding(get: { store.capacityFilter }, set: {
-                store.capacityFilter = $0
-                expandedQuota = false
-                liveLimit = 4
-                eventLimit = 5
-            })) {
-                Text("All providers").tag("")
-                ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
-                    Text(AnalyticsLabel.provider(id)).tag(id)
-                }
+            if !rows.isEmpty && (filter.isEmpty || filter == "claude" || filter == "codex" || rows.count > 1) {
+                CapacityOverview(report: r, filter: filter, rows: rows, live: sessions.count)
             }
             ForEach(Array(rows.prefix(expandedQuota ? rows.count : 4).enumerated()), id: \.offset) { _, row in
                 CapacitySummary(row: row, age: age(row.Observed))
@@ -327,52 +363,111 @@ struct AnalyticsView: View {
             HStack {
                 Text("Quota readings")
                 Spacer()
-                if filter.isEmpty || filter == "claude" || filter == "codex" {
-                    Text("\(ready) ready").foregroundStyle(.secondary)
+                capacityPicker
+            }
+        } footer: {
+            if rows.count > 1 {
+                Text("Each row shows the lowest remaining quota across measured windows.").font(.caption)
+            }
+        }
+        if filter == "kiro" { kiroUsage(r) }
+        liveSections(r, sessions: sessions, events: events)
+    }
+
+    @ViewBuilder private func kiroUsage(_ r: TokenReport) -> some View {
+        let recent = DockTokenSummary(report: r, provider: "kiro", visible: true)
+        let current = r.coversToday()
+        Section {
+            if r.Today.creditText != nil || r.Month.creditText != nil || recent?.credits != nil {
+                VStack(spacing: 13) {
+                    HStack(spacing: 12) {
+                        stat(current ? "Today" : r.Through, r.Today.creditText ?? "—", "Recorded credits on the last report day.")
+                        stat("Last 14 days", recent?.period == 14 ? recent?.credits ?? "—" : "—", "Recorded credits through \(r.Through).")
+                        stat("Month to date", r.Month.creditText ?? "—", "Since the first of the month through \(r.Through).")
+                    }
+                    if let recent, recent.showsCredits, recent.period == 14 {
+                        TokenStrip(days: recent.days, unit: .credits, tint: AnalyticsPalette.tint("kiro"))
+                            .frame(height: 22)
+                    }
+                }.padding(.vertical, 6)
+            } else {
+                Text("No recent credit measurements in local Kiro logs.").foregroundStyle(.secondary)
+            }
+        } header: {
+            HStack {
+                Text("Credits used on this Mac")
+                Spacer()
+                if let openActivity {
+                    Button("View activity →") {
+                        preferTokens = false
+                        Task { await store.focus("kiro", in: model, period: 14) }
+                        openActivity()
+                    }.buttonStyle(.link)
                 }
             }
         } footer: {
-            Text(
-                "Tightest measured window per row. Forecasts need three rising samples and never change account routing."
-            )
-        }
-        Section("Live sessions") {
-            if sessions.isEmpty { Text("No active Aims sessions in this selection").foregroundStyle(.secondary) }
-            ForEach(Array(sessions.prefix(liveLimit).enumerated()), id: \.offset) { _, v in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        ProviderMark(id: v.Provider, size: 16)
-                        Text(AnalyticsLabel.account("\(v.Provider)/\(v.Account)")).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                            .help("\(v.Provider)/\(v.Account) · PID \(v.PID.map(String.init) ?? "—")")
-                        Spacer()
-                        Text("\(v.State.capitalized) · started \(age(v.Started))").foregroundStyle(.secondary)
+            Text(creditInspection ?? "Through \(r.Through) · Local logs may cover only part of your plan usage.")
+                .monospacedDigit()
+        }.onPreferenceChange(TokenInspectionKey.self) { creditInspection = $0 }
+    }
+
+    private var capacityPicker: some View {
+        Picker("Provider", selection: Binding(get: { store.capacityFilter }, set: {
+            store.capacityFilter = $0
+            expandedQuota = false
+            liveLimit = 4
+            eventLimit = 5
+        })) {
+            Text("All providers").tag("")
+            ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
+                Text(AnalyticsLabel.provider(id)).tag(id)
+            }
+        }.labelsHidden().fixedSize()
+    }
+
+    @ViewBuilder private func liveSections(_ r: TokenReport, sessions: [TokenReport.Session], events: [TokenReport.Event]) -> some View {
+        let routed = ["", "claude", "codex"].contains(store.capacityFilter)
+        if routed || !sessions.isEmpty {
+            Section("Live sessions") {
+                if sessions.isEmpty { Text("No active Aims sessions in this selection").foregroundStyle(.secondary) }
+                ForEach(Array(sessions.prefix(liveLimit).enumerated()), id: \.offset) { _, v in
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            ProviderMark(id: v.Provider, size: 16)
+                            Text(AnalyticsLabel.account("\(v.Provider)/\(v.Account)")).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                .help("\(v.Provider)/\(v.Account) · PID \(v.PID.map(String.init) ?? "—")")
+                            Spacer()
+                            Text("\(v.State.capitalized) · started \(age(v.Started))").foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 10) {
+                            if let label = v.tokenLabel {
+                                Text(label).fontWeight(.medium).monospacedDigit().help(v.tokenHelp)
+                            }
+                            if v.Window > 0 {
+                                Text("Context ~\(v.Context.formatted(.number.notation(.compactName))) / \(v.Window.formatted(.number.notation(.compactName)))").help(
+                                    "Last measured request size and reported context window. Context may change after compaction."
+                                )
+                            }
+                            if let rate = v.Rate {
+                                Text(String(format: "~%.1f tok/s", rate)).help(
+                                    "Output across recent completed records, including pauses.")
+                            }
+                            if v.Agents > 0 { Text("\(v.Agents) agent records") }
+                        }.font(.callout).foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 10) {
-                        if let label = v.tokenLabel {
-                            Text(label).fontWeight(.medium).monospacedDigit().help(v.tokenHelp)
-                        }
-                        if v.Window > 0 {
-                            Text("Context ~\(v.Context.formatted(.number.notation(.compactName))) / \(v.Window.formatted(.number.notation(.compactName)))").help(
-                                "Last measured request size and reported context window. Context may change after compaction."
-                            )
-                        }
-                        if let rate = v.Rate {
-                            Text(String(format: "~%.1f tok/s", rate)).help(
-                                "Output across recent completed records, including pauses.")
-                        }
-                        if v.Agents > 0 { Text("\(v.Agents) agent records") }
-                    }.font(.callout).foregroundStyle(.secondary)
                 }
+                if sessions.count > liveLimit { Button("Show more sessions") { liveLimit += 10 } }
             }
-            if sessions.count > liveLimit { Button("Show more sessions") { liveLimit += 10 } }
         }
-        Section("Account timeline") {
-            if events.isEmpty { Text("No observed account changes").foregroundStyle(.secondary) }
-            ForEach(Array(events.prefix(eventLimit).enumerated()), id: \.offset) { _, e in
-                LabeledContent("\(AnalyticsLabel.account(e.Provider + "/" + e.Account)) · \(e.Reason)", value: date(e.From))
-                    .help("Session \(e.Session.prefix(12)) · end \(date(e.Until))")
+        if routed || !events.isEmpty {
+            Section("Account timeline") {
+                if events.isEmpty { Text("No observed account changes").foregroundStyle(.secondary) }
+                ForEach(Array(events.prefix(eventLimit).enumerated()), id: \.offset) { _, e in
+                    LabeledContent("\(AnalyticsLabel.account(e.Provider + "/" + e.Account)) · \(e.Reason)", value: date(e.From))
+                        .help("Session \(e.Session.prefix(12)) · end \(date(e.Until))")
+                }
+                if events.count > eventLimit { Button("Show more changes") { eventLimit += 20 } }
             }
-            if events.count > eventLimit { Button("Show more changes") { eventLimit += 20 } }
         }
         Section {
             DisclosureGroup("Integration checks") {

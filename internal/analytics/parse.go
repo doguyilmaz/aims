@@ -338,6 +338,14 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				}
 				return true
 			})
+			// Metering is independent of optional token counters. Do not
+			// manufacture input or output when Kiro supplies credits alone.
+			if !ok && r.KiroCredits > 0 {
+				if t.Get("input_token_count").Exists() || t.Get("output_token_count").Exists() {
+					s.Skipped++
+				}
+				c, ok = Counts{}, true
+			}
 			if ok && c.Total() == 0 {
 				s.UnmeasuredKiro++
 				if r.KiroCredits == 0 {

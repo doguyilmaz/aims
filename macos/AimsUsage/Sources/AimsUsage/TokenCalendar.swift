@@ -34,6 +34,7 @@ struct TokenCalendarLayout: Equatable {
 /// highlighted day changes on hover, never the selected report or its period.
 struct TokenCalendar: View {
     let days: [TokenReport.Metric]
+    let unit: ActivityUnit
     let layout: TokenCalendarLayout
     let tint: Color
     @Binding var hovered: Int?
@@ -42,7 +43,7 @@ struct TokenCalendar: View {
     private var height: CGFloat { layout.weeks > 26 ? 82 : 103 }
 
     var body: some View {
-        let peak = max(1, days.map(\.Tokens).max() ?? 1)
+        let peak = days.map(unit.value).max() ?? 0
         HStack(alignment: .bottom, spacing: 6) {
             VStack(spacing: 2) {
                 ForEach(weekdays.indices, id: \.self) { row in
@@ -61,9 +62,9 @@ struct TokenCalendar: View {
                         let origin = CGPoint(x: CGFloat(slot / 7) * pitch, y: CGFloat(slot % 7) * rowPitch)
                         let box = CGRect(origin: origin, size: cell)
                         let path = Path(roundedRect: box, cornerRadius: min(3, cell.width / 4))
-                        let tokens = days[i].Tokens
-                        let color = tokens <= 0 ? Color.secondary.opacity(0.13) :
-                            tint.opacity(0.18 + 0.82 * Double(tokens) / Double(peak))
+                        let value = unit.value(days[i])
+                        let color = value <= 0 ? Color.secondary.opacity(0.13) :
+                            tint.opacity(0.18 + 0.82 * value / peak)
                         context.fill(path, with: .color(color))
                         if hovered == i {
                             context.fill(Path(ellipseIn: CGRect(x: box.midX - 1.6, y: box.midY - 1.6,
@@ -98,8 +99,7 @@ struct TokenCalendar: View {
                 }
                 .accessibilityChildren {
                     ForEach(days.indices, id: \.self) { i in
-                        let day = days[i]
-                        Text(day.Name + " · " + (day.Records > 0 ? "\(day.Tokens.formatted()) tokens" : "No token measurements"))
+                        Text(unit.caption(days[i]))
                     }
                 }
             }.frame(height: height)

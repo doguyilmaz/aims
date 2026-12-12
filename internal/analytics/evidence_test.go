@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/usage"
 )
@@ -87,6 +88,9 @@ func TestKiroCreditsIndependentOfTokens(t *testing.T) {
 	r := Report{}
 	rows := unique(index{"a": &s, "copy": &s}, &r.Stats)
 	r.aggregate(rows, nil, Query{Days: 1, Provider: "kiro"}, now)
+	if r.Stats.LastRecord != now.UnixMilli() || len(r.DockKiroCredits) != 14 || r.DockKiroCredits[13] != .75 {
+		t.Fatal(r)
+	}
 	if r.Total.KiroCredits != .75 || r.Total.Records != 0 || r.Total.Tokens != 0 || r.Total.APIUSD != nil || r.Today.KiroCredits != .75 || r.Days[0].KiroCredits != .75 || r.Stats.Duplicates != 2 {
 		t.Fatal(r)
 	}
@@ -141,4 +145,64 @@ func TestBusyDatabaseKeepsPartialMemoUntilCheckpoint(t *testing.T) {
 	}
 	check(0, false)
 	check(0, true)
+}
+
+func TestKiroDockUsesLocalDaysAcrossFilters(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 10, 0, 0, time.FixedZone("UTC+3", 3*3600))
+	rows := []record{
+		{Provider: "kiro", At: now.AddDate(0, 0, -14).UnixMilli(), KiroCredits: 9},
+		{Provider: "kiro", At: now.AddDate(0, 0, -13).UnixMilli(), KiroCredits: 0.0001},
+		{Provider: "kiro", At: now.Add(-11 * time.Minute).UnixMilli(), KiroCredits: 1.25, Counts: Counts{Input: 80}},
+		{Provider: "kiro", At: now.UnixMilli(), KiroCredits: 0.75},
+		{Provider: "kiro", At: now.Add(time.Minute).UnixMilli(), KiroCredits: 12},
+	}
+	for _, provider := range []string{"kiro", "claude"} {
+		var r Report
+		r.aggregate(rows, nil, Query{Days: 2, Provider: provider, Group: "provider"}, now)
+		if len(r.DockKiroCredits) != 14 || r.DockKiroCredits[0] != 0.0001 || r.DockKiroCredits[12] != 1.25 || r.DockKiroCredits[13] != .75 || r.Dock["kiro"][12] != 80 {
+			t.Fatal(r)
+		}
+		if provider == "claude" && (r.Total.KiroCredits != 0 || r.Stats.LastRecord != 0) {
+			t.Fatal(r)
+		}
+		if provider == "kiro" && (r.Total.KiroCredits != 2 || r.Total.Tokens != 80 || r.Days[0].KiroCredits != 1.25 || r.Days[1].KiroCredits != .75) {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestKiroMeteringWithoutCountersAndOverlappingExports(t *testing.T) {
+	now := time.Now()
+	var s stream
+	s.parse([]byte(fmt.Sprintf(`{"session_id":"s","session_state":{"conversation_metadata":{"user_turn_metadatas":[{"end_timestamp":%d,"metering_usage":[{"unit":"credit","value":0.25}]}]}}}`, now.UnixMilli())), "kiro", true)
+	if len(s.Rows) != 1 || s.UnmeasuredKiro != 1 || s.Rows[0].KiroCredits != .25 {
+		t.Fatal(s)
+	}
+	tokens := s.Rows[0]
+	tokens.KiroCredits = 0
+	tokens.Input = 20
+	other := s.Rows[0]
+	other.KiroCredits = .75
+	for _, reverse := range []bool{false, true} {
+		rows := []record{s.Rows[0], tokens}
+		if reverse {
+			rows[0], rows[1] = rows[1], rows[0]
+		}
+		var r Report
+		r.aggregate(unique(index{"a": {Rows: rows}}, &r.Stats), nil, Query{Provider: "kiro", Days: 1, Group: "provider"}, now)
+		if r.Total.KiroCredits != .25 || r.Total.Tokens != 20 || r.Groups[0].KiroCredits != .25 || r.Stats.Duplicates != 1 {
+			t.Fatal(r)
+		}
+		var stats Stats
+		got := unique(index{"a": {Rows: append(rows, other, s.Rows[0])}}, &stats)
+		if len(got) != 1 || got[0].KiroCredits != 0 || got[0].Total() != 20 || stats.Skipped != 1 || s.Rows[0].KiroCredits != .25 {
+			t.Fatal(got, stats)
+		}
+	}
+	var r Report
+	p := usage.Provider{ID: "kiro", Rows: []usage.Row{{ID: "credits", ObservedAt: now, Amount: &meter.Amount{Used: 1.25, Limit: 100, Unit: "credits"}}}}
+	r.capacity(usage.Snapshot{Providers: []usage.Provider{p}}, &config.Config{}, config.State{}, now)
+	if len(r.Capacity) != 1 || r.Capacity[0].Amount == nil || r.Capacity[0].Amount.Used != 1.25 || r.Capacity[0].Balance == "" {
+		t.Fatal(r)
+	}
 }

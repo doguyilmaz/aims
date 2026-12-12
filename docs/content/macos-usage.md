@@ -35,6 +35,10 @@ The overview keeps available readings visible during setup. A cached native sign
 
 Open Settings from the gear in the overview. The window keeps the same size as you switch pages. All navigation items fit at the standard size. On smaller desktops, Aims reduces the window to fit the available space and allows scrolling as needed. The sidebar lists every page, including the options under **Edge Dock**, **Accounts** and **Health**. Select a page directly or press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Use **↑** and **↓** to select a result, then press **Return** to open it. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
 
+## macOS Dock icon
+
+Enable **Settings → General → Show Aims in the macOS Dock** to switch to Aims with ⌘Tab and open Settings by clicking the icon. This option starts off. The menu bar and Edge Dock work independently. Closing Settings keeps Aims running. Quit stops the app's refresh tasks. The app invokes short-lived CLI commands for usage and analytics. Sessions launched in Terminal keep their own processes.
+
 ## Open at login
 
 Turn on **Settings → General → Open Aims Usage at login** to start the menu app when you sign in to your Mac. If macOS asks for approval, choose **Open Login Items…** and allow Aims Usage in System Settings. The switch follows the macOS setting. Quitting the app stops it until you open it again or sign in next time.

@@ -11,7 +11,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     private var refreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        model.restoreDockIcon(apply: Self.applyDockIcon)
         ProviderAssets.prepare()
         model.updater.start()
         overview.start(model: model) { [weak self] source in
@@ -110,7 +110,26 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         if model.health.report?.profileCount == 0 && !model.setupSkipped { refreshHealth() }
     }
 
+    static func applyDockIcon(_ visible: Bool) -> Bool {
+        let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
+        if NSApp.activationPolicy() == policy { return true }
+        let window = NSApp.keyWindow
+        guard NSApp.setActivationPolicy(policy) else { return false }
+        if let window, window.isVisible {
+            DispatchQueue.main.async {
+                if window.isVisible {
+                    NSApp.activate()
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if sender.activationPolicy() == .regular && openSettingsWindow() { return false }
         if !flag && !model.overviewPresentation.isVisible { showOverview(from: .menuBar) }
         return true
     }

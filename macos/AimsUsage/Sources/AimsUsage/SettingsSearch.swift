@@ -38,13 +38,14 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
-            Self(.activity, "Tokens and activity", "analytics usage models projects sessions cache API equivalent heatmap calendar takvim year yıllık github maliyet harcama geçmiş gizlilik kaldır privacy"),
+            Self(.activity, "Tokens and activity", "analytics usage kiro credits kredi models projects sessions cache API equivalent heatmap calendar takvim year yıllık github maliyet harcama geçmiş gizlilik kaldır privacy"),
             Self(.capacity, "Account capacity", "analytics quota forecast pace live agents timeline switches hesap geçiş kota hız"),
             Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
             Self(.providers, "Request a provider", "support github issue destek"),
             Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
             Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),
+            Self(.general, "Show Aims in the macOS Dock", "dock icon app switcher command tab ⌘tab simge simgesi göster gizle uygulama", .macDock),
             Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
             Self(.placement, "Screen edge", "left right sağ sol kenar", .edge),
             Self(.placement, "Dock size", "mini standard boyut küçük", .size),
@@ -52,7 +53,7 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.behavior, "Automatically hide Edge Dock", "hidden marker hover gizle işaretçi", .hide),
             Self(.behavior, "Pin Edge Dock", "always visible sabitle görünür", .pin),
             Self(.behavior, "Show used or remaining percentages", "values usage quota kalan yüzde kullanım", .percentages),
-            Self(.behavior, "Show tokens in Dock details", "hover pinned popover analytics heatmap hide token göster gizle sabit kullanım", .dockTokens),
+            Self(.behavior, "Show tokens and credits in Dock details", "hover pinned popover analytics heatmap hide token göster gizle sabit kullanım", .dockTokens),
             Self(.behavior, "Reset alerts", "yellow red days thresholds reminder uyarı sıfırlama sarı kırmızı gün", .alerts),
             Self(.profiles, "Filter profiles by name or email", "search needs attention find issues provider mail ara bul hesap sorun", .profileFilter),
             Self(.profiles, "Add account or sign in", "login log in profile hesap ekle giriş oturum"),
@@ -149,7 +150,7 @@ struct SettingsTopic: Identifiable, Equatable {
 }
 
 enum SettingsTarget: Hashable {
-    case login, menuBar, refresh, updates, profileFilter, thresholds
+    case login, menuBar, macDock, refresh, updates, profileFilter, thresholds
     case dock, display, edge, size, position, hide, pin, percentages, dockTokens, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)

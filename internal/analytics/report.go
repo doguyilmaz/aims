@@ -42,6 +42,7 @@ type Report struct {
 	Total                          Metric
 	Groups, Days                   []Metric
 	Dock                           map[string][]int64
+	DockKiroCredits                []float64 `json:",omitempty"`
 	Events                         []Event
 	Live                           []Live
 	Capacity                       []Capacity
@@ -120,6 +121,7 @@ func (m *Metric) add(r record) {
 }
 func unique(idx index, stats *Stats) []record {
 	byID := map[string]*record{}
+	creditConflict := map[string]bool{}
 	ledger := map[string]bool{}
 	// A duplicate export may retain only the request ID. Resolve that
 	// alias to a message when it is unique, without storing either raw ID.
@@ -171,8 +173,23 @@ func unique(idx index, stats *Stats) []record {
 					r.Session = ""
 					old.Session = ""
 				}
+				// Duplicate Kiro exports may carry disjoint measurements.
+				// A conflicting positive amount has no reliable winner.
+				credits := max(r.KiroCredits, old.KiroCredits)
+				if old.KiroCredits > 0 && r.KiroCredits > 0 && old.KiroCredits != r.KiroCredits && !creditConflict[id] {
+					creditConflict[id] = true
+					stats.Skipped++
+				}
 				if old.Total() > r.Total() || old.Total() == r.Total() && (old.At < r.At || old.At == r.At && old.Model < r.Model) {
 					r = old
+				}
+				if credits > 0 {
+					merged := *r
+					merged.KiroCredits = credits
+					if creditConflict[id] {
+						merged.KiroCredits = 0
+					}
+					r = &merged
 				}
 			}
 			byID[id] = r
@@ -180,6 +197,9 @@ func unique(idx index, stats *Stats) []record {
 	}
 	rows := make([]record, 0, len(byID))
 	for _, r := range byID {
+		if creditConflict[r.ID] && r.Total() == 0 {
+			continue
+		}
 		if r.Kind == "delta" && ledger[r.Session+r.Turn] {
 			stats.Skipped++
 			continue
@@ -247,8 +267,14 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 				out.Dock[r.Provider] = make([]int64, 14)
 			}
 			out.Dock[r.Provider][day] += r.Total()
+			if r.Provider == "kiro" && r.KiroCredits > 0 {
+				if out.DockKiroCredits == nil {
+					out.DockKiroCredits = make([]float64, len(dockDays))
+				}
+				out.DockKiroCredits[day] += r.KiroCredits
+			}
 		}
-		if r.Total() > 0 && (q.Provider == "" || q.Provider == r.Provider) {
+		if (r.Total() > 0 || r.KiroCredits > 0) && (q.Provider == "" || q.Provider == r.Provider) {
 			out.Stats.LastRecord = max(out.Stats.LastRecord, r.At)
 		}
 		account := own.account(r)
@@ -269,11 +295,7 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 		if r.At < from.UnixMilli() || q.Provider != "" && q.Provider != r.Provider {
 			continue
 		}
-		if r.Total() == 0 {
-			out.Total.KiroCredits += r.KiroCredits
-			days[time.UnixMilli(r.At).In(now.Location()).Format(time.DateOnly)].KiroCredits += r.KiroCredits
-			continue
-		}
+
 		name := group(r, account, q.Group)
 		if buckets[name] == nil {
 			buckets[name] = &Metric{Name: name}
