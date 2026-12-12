@@ -29,14 +29,14 @@ struct ProviderSettings: View {
                         Link("Website", destination: website)
                             .accessibilityLabel("\(installation.name) website")
                     }
-                }
+                }.settingsTarget(.provider(installation.id))
             }
             Button("Search again") { Task { await model.refresh() } }
                 .disabled(model.isRefreshing)
         } header: {
             Text("Not installed")
         } footer: {
-            Text("Add custom search folders under General → Advanced → CLI and data paths.")
+            Text("Add custom search folders under Terminal → CLI and data paths.")
         }
     }
 
@@ -60,22 +60,27 @@ struct ProviderSettings: View {
                     .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
                     let hidden = model.isProviderHidden(provider.id)
                     ProviderMark(id: provider.id, size: 20).opacity(hidden ? 0.4 : 1)
-                    Text(ProviderStyle.title(provider)).frame(minWidth: 96, alignment: .leading)
+                    Text(ProviderStyle.title(provider)).frame(minWidth: 84, alignment: .leading)
                         .foregroundStyle(hidden ? .secondary : .primary)
                     Spacer()
                     if model.dockAccount(for: provider).canChoose(in: provider) {
-                        accountPicker(provider).settingsPickerSizing(width: 140)
+                        accountPicker(provider).settingsPickerSizing(width: 126)
                     }
                     DockFocusPicker(model: model, provider: provider, title: "Limit")
-                        .labelsHidden().settingsPickerSizing(width: 160)
+                        .labelsHidden().settingsPickerSizing(width: 144)
                         .help("Limit window shown in Edge Dock")
-                }
+                }.settingsTarget(.provider(provider.id))
             }
         } header: {
-            Text("Order, visibility & Edge Dock reading")
+            HStack(spacing: 10) {
+                Text("Show & reorder")
+                Spacer()
+                Text("Dock account").frame(width: 126)
+                Text("Dock limit").frame(width: 144)
+            }
         } footer: {
             Text(
-                "The menu, overview and Edge Dock follow this order and hide providers you switch off; aims still reads them. Automatic shows the most constrained current window; an account shows only that account's usage."
+                "Hidden providers still refresh. Automatic shows the most constrained window."
             )
         }
     }

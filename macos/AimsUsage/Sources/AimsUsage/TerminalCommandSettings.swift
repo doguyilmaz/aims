@@ -11,21 +11,20 @@ struct TerminalCommandSettings: View {
     var body: some View {
         Section("Terminal command") {
             if let path = status?.cliPath {
-                Text("aims command found.")
-                Text(path).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    .lineLimit(1).help(path).textSelection(.enabled)
-                Text("Keep using its existing installer for updates. Its folder must be on your terminal shell PATH.")
-                    .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("aims is installed", systemImage: "checkmark.circle")
+                    Text(path).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).help(path).textSelection(.enabled)
+                }.help("Keep the command’s folder on your shell PATH.")
             } else {
-                Text("The app includes aims. Add its command to Terminal without installing another copy.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button(busy ? "Checking…" : "Add aims to Terminal") {
-                    installation = Task { await install() }
-                }.disabled(busy || preview || status == nil)
-                Text(
-                    "Move the app to Applications first. The command is added to ~/.local/bin; existing CLI installations and shell files are kept."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("Link the bundled command in ~/.local/bin. Existing commands and shell files are kept.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button(busy ? "Checking…" : "Add aims to Terminal") {
+                        installation = Task { await install() }
+                    }.disabled(busy || preview || status == nil)
+                }.help("Move the app to Applications first.")
             }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
         }

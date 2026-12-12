@@ -2,7 +2,7 @@ import SwiftUI
 
 struct HealthSettings: View {
     let model: UsageModel
-    @State private var showsDetails = false
+    @Binding var page: SettingsPage
 
     private var health: HealthModel { model.health }
     private var isPreview: Bool { model.fixtureURL != nil }
@@ -18,15 +18,13 @@ struct HealthSettings: View {
                         .foregroundStyle(.orange).help(error)
                 }
                 if let report = health.report {
-                    providersSection(report.providers)
-                    let diagnostics = report.diagnostics
-                    setupSection(report, showsVersion: diagnostics.isEmpty)
-                    if !diagnostics.isEmpty {
-                        Section {
-                            DisclosureGroup(
-                                report.needsAttention ? "Some checks need attention" : "Check details",
-                                isExpanded: $showsDetails
-                            ) {
+                    if page == .tools {
+                        providersSection(report.providers)
+                    } else {
+                        let diagnostics = report.diagnostics
+                        setupSection(report, showsVersion: diagnostics.isEmpty)
+                        if !diagnostics.isEmpty {
+                            Section {
                                 ForEach(Array(diagnostics.enumerated()), id: \.offset) { _, check in
                                     HStack {
                                         Label {
@@ -39,9 +37,11 @@ struct HealthSettings: View {
                                         HealthActionButton(check: check, health: health)
                                     }
                                 }
+                            } header: {
+                                Text(report.needsAttention ? "Checks needing attention" : "Check details")
+                            } footer: {
+                                versionFooter(report)
                             }
-                        } footer: {
-                            versionFooter(report)
                         }
                     }
                 }
@@ -63,10 +63,8 @@ struct HealthSettings: View {
         HStack {
             Button("Recheck") { Task { await health.refresh() } }
             Button("Check sign-ins") {
-                Task {
-                    await health.refresh(checkLogins: true)
-                    showsDetails = true
-                }
+                page = .checks
+                Task { await health.refresh(checkLogins: true) }
             }
             .help("Check whether accounts are signed in. This may access the keychain.")
             if health.report?.profileCount == 0 && model.setupSkipped {
@@ -83,7 +81,7 @@ struct HealthSettings: View {
                 Text("No supported providers found.").foregroundStyle(.secondary)
             }
             ForEach(providers) { provider in
-                DoctorProviderRow(provider: provider, model: model)
+                DoctorProviderRow(provider: provider, model: model).settingsTarget(.provider(provider.id))
             }
         }
     }
@@ -97,7 +95,7 @@ struct HealthSettings: View {
                     Spacer()
                     Text(integration.summary).foregroundStyle(.secondary)
                     HealthActionButton(check: integration.check, health: health)
-                }
+                }.settingsTarget(integration.id == "keepalive" ? .renewal : .shell)
             }
         } header: {
             Text("Setup")

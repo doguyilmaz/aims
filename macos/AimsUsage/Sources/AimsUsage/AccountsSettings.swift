@@ -4,12 +4,15 @@ import UsageCore
 
 struct AccountsSettings: View {
     let model: UsageModel
+    let switching: Bool
     @State private var accounts: AccountsModel
     @State private var sheet: Sheet?
+    @Environment(\.settingsHighlight) private var highlight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(model: UsageModel) {
+    init(model: UsageModel, switching: Bool) {
         self.model = model
+        self.switching = switching
         _accounts = State(
             initialValue: model.statusFixtureURL.map(AccountsModel.preview)
                 ?? AccountsModel(
@@ -30,22 +33,31 @@ struct AccountsSettings: View {
                     if let error = accounts.error {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
-                    healthBanner(scroll)
                     if !accounts.loaded {
                         ProgressView().frame(maxWidth: .infinity)
                     }
-                    ForEach(accounts.tools) { tool in
-                        managedGroup(tool)
-                    }
-                    ForEach(singleAccountProviders) { provider in
-                        SingleAccountGroup(model: model, provider: provider, readOnly: accounts.readOnly)
-                    }
-                    AccountsAdvanced(accounts: accounts)
-                    if accounts.loaded, accounts.tools.isEmpty, singleAccountProviders.isEmpty, accounts.error == nil {
-                        Text("No accounts yet.").foregroundStyle(.secondary)
+                    if switching {
+                        AccountsAdvanced(accounts: accounts)
+                    } else {
+                        healthBanner(scroll)
+                        ForEach(accounts.tools) { tool in
+                            managedGroup(tool).settingsTarget(.provider(tool.id))
+                        }
+                        ForEach(singleAccountProviders) { provider in
+                            SingleAccountGroup(model: model, provider: provider, readOnly: accounts.readOnly)
+                                .settingsTarget(.provider(provider.id))
+                        }
+                        if accounts.loaded, accounts.tools.isEmpty, singleAccountProviders.isEmpty, accounts.error == nil {
+                            Text("No accounts yet.").foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 8)
+            }
+            .id(switching)
+            .onChange(of: accounts.loaded) {
+                // The first search jump can precede the asynchronous profile list.
+                if accounts.loaded, let highlight { scroll.scrollTo(highlight, anchor: .center) }
             }
         }
         .task { await accounts.load() }

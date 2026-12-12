@@ -13,24 +13,26 @@ struct AccountsAdvanced: View {
     }
 
     var body: some View {
-        if !tools.isEmpty || accounts.globalThresholds != nil {
-            DisclosureGroup("Advanced") {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(tools) { tool in
-                        let capabilities = AccountCapabilities(tool)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(tool.tool == "claude" ? "Claude" : tool.title).font(.headline)
-                            if capabilities.allows(.strategy), let strategy = tool.strategy {
-                                strategyPicker(tool.tool, strategy)
-                            }
-                            if capabilities.allows(.order) { orderEditor(tool) }
-                        }
-                        .disabled(accounts.readOnly || accounts.isBusy(tool.tool))
+        GlobalThresholdsSection(accounts: accounts)
+        if tools.isEmpty && accounts.loaded {
+            Text("Add a second account for a provider to choose its switching order.")
+                .foregroundStyle(.secondary)
+        }
+        ForEach(tools) { tool in
+            let capabilities = AccountCapabilities(tool)
+            AccountProviderGroup(id: tool.id, title: tool.tool == "claude" ? "Claude" : tool.title) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if capabilities.allows(.strategy), let strategy = tool.strategy {
+                        strategyPicker(tool.tool, strategy)
                     }
-                    GlobalThresholdsSection(accounts: accounts)
-                }
-                .padding(.top, 8)
-            }
+                    if capabilities.allows(.order) { orderEditor(tool) }
+                    if let error = accounts.changeErrors[tool.tool] {
+                        Text(error).font(.caption).foregroundStyle(.orange)
+                    }
+                }.padding(12)
+            } headerAction: { EmptyView() }
+            .disabled(accounts.readOnly || accounts.isBusy(tool.tool))
+            .settingsTarget(.provider(tool.id))
         }
     }
 
@@ -51,7 +53,7 @@ struct AccountsAdvanced: View {
     private func orderEditor(_ tool: ToolAccounts) -> some View {
         let names = tool.profiles.map(\.name)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Account order").font(.callout).foregroundStyle(.secondary)
+            Text("Account order · first is the default").font(.callout).foregroundStyle(.secondary)
             ForEach(Array(names.enumerated()), id: \.element) { index, name in
                 HStack {
                     Text(name)

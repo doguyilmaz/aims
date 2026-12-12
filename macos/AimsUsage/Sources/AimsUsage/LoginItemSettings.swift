@@ -57,30 +57,31 @@ struct LoginItemSettings: View {
     }
 
     var body: some View {
-        Section("Startup") {
+        Group {
             switch model.status {
             case .enabled, .notRegistered:
                 Toggle(
                     "Open Aims Usage at login",
                     isOn: Binding(get: { model.status == .enabled }, set: { model.setEnabled($0) })
                 )
+                .settingsTarget(.login)
                 .help("Show Aims Usage in the menu bar when you sign in to your Mac.")
             case .requiresApproval:
                 LabeledContent("Allow Aims Usage to open at login") {
                     Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-                }
+                }.settingsTarget(.login)
             case .notFound:
                 Text("macOS couldn’t find Aims Usage in Login Items. Check that the app is installed in Applications.")
             @unknown default:
                 Text("macOS couldn’t determine the login item status.")
             }
-            if let error = model.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
-            }
         }
         .onAppear { model.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refresh()
+        }
+        if let error = model.errorMessage {
+            Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
         }
     }
 }

@@ -12,7 +12,6 @@ struct UsageDashboard: View {
     @Environment(\.openSettings) private var openSettings
     @State private var editingReminder = false
     @State private var showingReminders = false
-    @State private var showingTerminalCommand = false
     @State private var contentHeight: CGFloat = 320
 
     var body: some View {
@@ -43,7 +42,6 @@ struct UsageDashboard: View {
         .frame(width: width)
         .background(UsageScrollStyle())
         .sheet(isPresented: $editingReminder) { CustomResetEditor(model: model) }
-        .sheet(isPresented: $showingTerminalCommand) { TerminalCommandSheet() }
         .environment(\.usageSlimScrollbars, model.slimScrollbars)
         .environment(\.usageHistory, model.history)
     }
@@ -125,7 +123,10 @@ struct UsageDashboard: View {
                     showSettings()
                 }
                 if !model.isDemo {
-                    Button("Terminal command…") { showingTerminalCommand = true }
+                    Button("Terminal command…") {
+                        model.requestedSettingsSection = .terminal
+                        showSettings()
+                    }
                 }
                 if model.updater.isConfigured {
                     CheckForUpdatesButton(updater: model.updater)

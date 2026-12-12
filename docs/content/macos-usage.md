@@ -20,13 +20,17 @@ aims app
 
 On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
 
-With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on provider sign-in renewal. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → General → Advanced**.
+With no managed accounts, the overview shows a **Setup** card. It lists the tools found and lets you add an account in Terminal, enable shell integration, or turn on provider sign-in renewal. You can skip any step or choose **Skip setup** to dismiss the card permanently. It also disappears when you add an account. For a custom `AIMS_HOME`, choose that folder in **Settings → Terminal → CLI and data paths**.
+
+## Find a setting
+
+Open Settings from the gear in the overview. Press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Select a result to open its page. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
 
 ## Open at login
 
 Turn on **Settings → General → Open Aims Usage at login** to start the menu app when you sign in to your Mac. If macOS asks for approval, choose **Open Login Items…** and allow Aims Usage in System Settings. The switch follows the macOS setting. Quitting the app stops it until you open it again or sign in next time.
 
-**Settings → Health → Provider sign-in renewal** runs `aims keepalive` at login and hourly to renew expiring provider sessions. Renewing a Claude Code sign-in can use a small amount of quota for a short Haiku request. The command exits after each check. You can enable either feature independently.
+**Settings → Health → Setup & checks → Provider sign-in renewal** runs `aims keepalive` at login and hourly to renew expiring provider sessions. Renewing a Claude Code sign-in can use a small amount of quota for a short Haiku request. The command exits after each check. You can enable either feature independently.
 
 ## Make it yours
 
@@ -34,20 +38,23 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | --- | --- |
 | Provider order | Settings → Providers |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
-| Screen, edge, size and position | Settings → Edge Dock |
-| Hide the Dock until needed | Edge Dock → Automatically hide |
-| Used or Remaining | Edge Dock → Values, or Dock options |
-| Add a Claude or Codex account | Settings → Accounts → Add account |
-| Check which login an account uses | Settings → Accounts → account menu → Verify |
-| Choose the account for new sessions | Settings → Accounts → account menu → Make default |
-| Keep an account out of automatic switching | Settings → Accounts → account menu → Pause rotation |
-| Change account choice or order | Settings → Accounts → Advanced |
-| Set when aims switches accounts | Settings → Accounts → Advanced → Every account, or account menu → Limits |
-| Check shared folders and integrations | Settings → Health |
+| Screen, edge, size and position | Settings → Edge Dock → Placement |
+| Hide the Dock until needed | Edge Dock → Behavior & alerts → Automatically hide |
+| Used or Remaining | Edge Dock → Behavior & alerts, or Dock options |
+| Yellow and red reset warnings | Edge Dock → Behavior & alerts → Reset alerts |
+| Add a Claude or Codex account | Settings → Accounts → Profiles → Add account |
+| Check which login an account uses | Settings → Accounts → Profiles → account menu → Verify |
+| Choose the account for new sessions | Settings → Accounts → Profiles → account menu → Make default |
+| Keep an account out of automatic switching | Settings → Accounts → Profiles → account menu → Pause rotation |
+| Change account choice or order | Settings → Accounts → Switching |
+| Set when aims switches accounts | Settings → Accounts → Switching → Every account, or account menu → Limits |
+| Update a provider CLI | Settings → Health → Tools & updates |
+| Check shared folders and integrations | Settings → Health → Setup & checks |
+| Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
 **Settings → Accounts** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
 
-A paused account stays available for an explicit `@profile` start. In **Advanced**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
+A paused account stays available for an explicit `@profile` start. In **Switching**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
 
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
 
@@ -57,7 +64,7 @@ If the selected display is disconnected, the Dock moves to the primary display a
 
 **Settings → Health** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on provider sign-in renewal directly. Actions that need input open in Terminal.
 
-Choose **Check logins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
+Choose **Check sign-ins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
 
 ## Sessions
 
@@ -109,7 +116,7 @@ The reset icon follows the soonest banked reset or reminder for the provider, or
 
 On macOS, `aims app` and the dashboard’s **m** key offer install/open controls. `init --app` and `setup --app` include the companion setup. These options do not appear on other operating systems. An absent app is informational in Doctor.
 
-For a direct app install, **More → Terminal command…** or **Settings → General** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
+For a direct app install, **More → Terminal command…** or **Settings → Terminal** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
 
 Sparkle checks every hour and installs a new release without asking, which reopens the app; it updates the app, Dock and bundled CLI together. Development builds have no update feed. While automatic checks are on, the app also looks every hour at the `aims` on your PATH: an older release installed by Homebrew, npm or the install script is upgraded in the background with its own installer, logged to `cli-update.log` in the aims cache folder. For Homebrew that is `brew update` and an upgrade of the aims cask alone, without cleanup or autoremove, so no other package changes. Provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
 
