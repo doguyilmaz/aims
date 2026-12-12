@@ -32,7 +32,7 @@ struct TokenStrip: View {
     let days: [TokenReport.Metric]
     let unit: ActivityUnit
     let tint: Color
-    var inspect: ((Int?) -> Void)?
+    var floating = false
     @State private var selected: Int?
 
     private var gap: CGFloat { days.count > 50 ? 2 : 3 }
@@ -63,16 +63,17 @@ struct TokenStrip: View {
                     tile.fill(n <= 0 ? Color.secondary.opacity(0.12) : tint.opacity(0.16 + 0.84 * n / peak))
                         .overlay(alignment: .bottom) {
                             if selected == i {
-                                if inspect == nil {
-                                    tile.strokeBorder(.primary, lineWidth: 1.5)
-                                } else {
-                                    Capsule().fill(.primary).frame(maxWidth: 10, maxHeight: 2)
-                                        .offset(y: 4).accessibilityHidden(true)
-                                }
+                                tile.strokeBorder(.primary, lineWidth: 1.5)
                             }
                         }
                         .accessibilityLabel(caption(i) ?? "")
                 }
+            }
+            .activityHit { anchor in
+                guard floating, let selected, days.indices.contains(selected) else { return nil }
+                let pitch = (geometry.size.width + gap) / CGFloat(days.count)
+                let cell = CGRect(x: CGFloat(selected) * pitch, y: 0, width: pitch - gap, height: geometry.size.height)
+                return ActivityHit(chart: anchor, cell: cell, day: days[selected], unit: unit, tint: tint)
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
@@ -80,8 +81,7 @@ struct TokenStrip: View {
                 if selected != next { selected = next }
             }
         }
-        .preference(key: TokenInspectionKey.self, value: selected.flatMap(caption))
-        .onChange(of: selected) { inspect?(selected) }
+        .preference(key: TokenInspectionKey.self, value: floating ? nil : selected.flatMap(caption))
         .onChange(of: days.map(\.Name)) { selected = nil }
         .onChange(of: unit) { selected = nil }
         .onChange(of: tint) { selected = nil }

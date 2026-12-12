@@ -63,12 +63,12 @@ final class EdgeDockController: NSObject {
         } else {
             let host = NSHostingView(rootView: root)
             dockHostingView = host
-            dock.contentView = host
+            dock.setDockContent(host)
         }
-        handle?.contentView = NSHostingView(
+        handle?.setDockContent(NSHostingView(
             rootView: EdgeDockHandleView(
                 side: model.edgeDockSide, style: model.edgeDockMarkerStyle, size: model.edgeDockSize,
-                reveal: { [weak self] in self?.reveal() }))
+                reveal: { [weak self] in self?.reveal() })))
     }
 
     var overviewAnchor: UsageOverviewAnchor? {
@@ -239,7 +239,7 @@ final class EdgeDockController: NSObject {
             let host = UsageRoundedHostingView(
                 rootView: root, cornerRadius: model.edgeDockSize.peekCornerRadius)
             peekHostingView = host
-            peek.contentView = host
+            peek.setDockContent(host)
         }
     }
 

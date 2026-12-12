@@ -15,6 +15,20 @@ final class UsagePanel: NSPanel {
     override var canBecomeKey: Bool { keyEligible }
     override var canBecomeMain: Bool { false }
 
+    private final class DockCursor: NSResponder {
+        override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+    }
+    private let dockCursor = DockCursor()
+
+    /// The Dock can appear over a text editor without becoming key. Ask
+    /// AppKit to update the cursor even when another app retains focus.
+    func setDockContent(_ view: NSView) {
+        contentView = view
+        view.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.activeAlways, .inVisibleRect, .cursorUpdate],
+            owner: dockCursor, userInfo: nil))
+    }
+
     func presentForInteraction() {
         let pointerOpening = UsagePointerFocus.isPointerEvent
         makeKeyAndOrderFront(nil)

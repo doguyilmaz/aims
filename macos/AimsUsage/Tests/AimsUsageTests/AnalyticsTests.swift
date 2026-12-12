@@ -334,3 +334,24 @@ import UsageCore
     let previous = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
     #expect(previous.credits?.hasPrefix("<") == true && previous.title.contains(report.Through))
 }
+
+@MainActor @Test func tooltipStaysInTheFormAndOffTheHoveredDay() throws {
+    for width in [CGFloat(460), 670] {
+        let bounds = CGRect(x: 20, y: 40, width: width, height: 420)
+        let size = CGSize(width: width - 48, height: 100)
+        for count in [90, 365] {
+            let layout = try #require(TokenCalendarLayout(first: "2026-11-29", count: count))
+            for i in 0..<count {
+                let cell = layout.cell(at: i, size: size)
+                #expect(layout.index(at: CGPoint(x: cell.midX, y: cell.midY), size: size) == i)
+                for top in [bounds.minY, bounds.maxY - size.height] {
+                    let hit = cell.offsetBy(dx: bounds.minX + 24, dy: top)
+                    let tip = CGSize(width: 205, height: 102)
+                    let origin = ActivityTipLayout.origin(cell: hit, tip: tip, bounds: bounds)
+                    let box = CGRect(origin: origin, size: tip)
+                    #expect(bounds.contains(box) && !box.intersects(hit))
+                }
+            }
+        }
+    }
+}

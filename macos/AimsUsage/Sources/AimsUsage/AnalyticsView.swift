@@ -10,7 +10,6 @@ struct AnalyticsView: View {
     @State private var showPlan = false
     @State private var plan = TokenReport.Plan()
     @State private var limit = 10
-    @State private var creditInspection: String?
     @State private var creditLimit = 14
     @State private var preferTokens = false
     @State private var expandedQuota = false
@@ -62,7 +61,7 @@ struct AnalyticsView: View {
                     Button("Clear local history…", role: .destructive) { showClear = true }
                 }
             }
-        }.formStyle(.grouped).disabled(store.busy)
+        }.formStyle(.grouped).activityTooltips().disabled(store.busy)
             .toolbar {
                 ToolbarItem {
                     Button {
@@ -386,7 +385,7 @@ struct AnalyticsView: View {
                         stat("Month to date", r.Month.creditText ?? "—", "Since the first of the month through \(r.Through).")
                     }
                     if let recent, recent.showsCredits, recent.period == 14 {
-                        TokenStrip(days: recent.days, unit: .credits, tint: AnalyticsPalette.tint("kiro"))
+                        TokenStrip(days: recent.days, unit: .credits, tint: AnalyticsPalette.tint("kiro"), floating: true)
                             .frame(height: 22)
                     }
                 }.padding(.vertical, 6)
@@ -406,9 +405,9 @@ struct AnalyticsView: View {
                 }
             }
         } footer: {
-            Text(creditInspection ?? "Through \(r.Through) · Local logs may cover only part of your plan usage.")
+            Text("Through \(r.Through) · Local logs may cover only part of your plan usage.")
                 .monospacedDigit()
-        }.onPreferenceChange(TokenInspectionKey.self) { creditInspection = $0 }
+        }
     }
 
     private var capacityPicker: some View {

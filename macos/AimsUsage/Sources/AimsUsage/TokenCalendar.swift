@@ -17,6 +17,14 @@ struct TokenCalendarLayout: Equatable {
         self.count = count
     }
 
+    func cell(at index: Int, size: CGSize) -> CGRect {
+        let slot = offset + index
+        let pitch = (size.width + 2) / CGFloat(weeks)
+        let rowPitch = (size.height + 2) / 7
+        return CGRect(x: CGFloat(slot / 7) * pitch, y: CGFloat(slot % 7) * rowPitch,
+                      width: max(1, pitch - 2), height: rowPitch - 2)
+    }
+
     func index(week: Int, row: Int) -> Int? {
         guard (0..<weeks).contains(week), (0..<7).contains(row) else { return nil }
         let i = week * 7 + row - offset
@@ -37,7 +45,7 @@ struct TokenCalendar: View {
     let unit: ActivityUnit
     let layout: TokenCalendarLayout
     let tint: Color
-    @Binding var hovered: Int?
+    @State private var hovered: Int?
 
     private let weekdays = ["Mon", "", "Wed", "", "Fri", "", "Sun"]
     private var height: CGFloat { layout.weeks > 26 ? 82 : 103 }
@@ -55,13 +63,9 @@ struct TokenCalendar: View {
             GeometryReader { geo in
                 let pitch = (geo.size.width + 2) / CGFloat(layout.weeks)
                 Canvas { context, size in
-                    let rowPitch = (size.height + 2) / 7
-                    let cell = CGSize(width: max(1, pitch - 2), height: rowPitch - 2)
                     for i in days.indices {
-                        let slot = layout.offset + i
-                        let origin = CGPoint(x: CGFloat(slot / 7) * pitch, y: CGFloat(slot % 7) * rowPitch)
-                        let box = CGRect(origin: origin, size: cell)
-                        let path = Path(roundedRect: box, cornerRadius: min(3, cell.width / 4))
+                        let box = layout.cell(at: i, size: size)
+                        let path = Path(roundedRect: box, cornerRadius: min(3, box.width / 4))
                         let value = unit.value(days[i])
                         let color = value <= 0 ? Color.secondary.opacity(0.13) :
                             tint.opacity(0.18 + 0.82 * value / peak)
@@ -88,6 +92,11 @@ struct TokenCalendar: View {
                         }
                     }.frame(height: 15).offset(y: -16)
                 }
+                .activityHit { anchor in
+                    guard let hovered, days.indices.contains(hovered) else { return nil }
+                    return ActivityHit(chart: anchor, cell: layout.cell(at: hovered, size: geo.size),
+                                       day: days[hovered], unit: unit, tint: tint)
+                }
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
                     let next: Int?
@@ -105,5 +114,9 @@ struct TokenCalendar: View {
             }.frame(height: height)
         }
         .padding(.top, 16)
+        .onChange(of: days.first?.Name) { hovered = nil }
+        .onChange(of: layout) { hovered = nil }
+        .onChange(of: unit) { hovered = nil }
+        .onChange(of: tint) { hovered = nil }
     }
 }
