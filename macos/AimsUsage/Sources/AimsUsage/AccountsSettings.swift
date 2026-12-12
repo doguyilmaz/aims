@@ -7,6 +7,7 @@ struct AccountsSettings: View {
     let switching: Bool
     @State private var accounts: AccountsModel
     @State private var sheet: Sheet?
+    @State private var listWidth: CGFloat?
     @Environment(\.settingsHighlight) private var highlight
     @Binding var filter: ProfileFilter
 
@@ -26,11 +27,13 @@ struct AccountsSettings: View {
         let directory = ProfileDirectory(
             tools: accounts.tools, providers: model.snapshot?.providers ?? [], filter: filter,
             verification: accounts.verification)
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             if !switching, accounts.loaded, !directory.isEmpty || filter != ProfileFilter() {
                 ProfileFilterBar(filter: $filter, attentionCount: directory.attentionCount)
                     .settingsTarget(.profileFilter)
-                    .frame(maxWidth: 704).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+                    .frame(maxWidth: 704).padding(.horizontal, 20)
+                    .frame(maxWidth: listWidth ?? .infinity)
+                    .padding(.top, 16).padding(.bottom, 10)
             }
             list(directory)
         }
@@ -71,6 +74,10 @@ struct AccountsSettings: View {
                 .frame(maxWidth: 704)
                 .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, switching ? 20 : 8)
                 .frame(maxWidth: .infinity, alignment: .center)
+                // A non-overlay scrollbar takes space inside the scroll view only.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if width > 0 { listWidth = width }
+                }
             }
             .id(switching)
             .onChange(of: accounts.loaded) {
