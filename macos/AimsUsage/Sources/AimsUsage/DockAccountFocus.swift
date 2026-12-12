@@ -25,7 +25,9 @@ enum DockAccountFocus: Hashable, Identifiable {
     }
 
     func canChoose(in provider: UsageProvider) -> Bool {
-        Self.supports(provider) && (provider.rows.count > 1 || self != .all)
+        guard Self.supports(provider) else { return false }
+        if self != .all { return true }
+        return Self.hasProfiles(in: provider) ? Set(provider.rows.map(\.profile)).count > 1 : provider.rows.count > 1
     }
 
     func rows(in provider: UsageProvider) -> [UsageRow] {
@@ -46,6 +48,7 @@ enum DockAccountFocus: Hashable, Identifiable {
         case .account(let id):
             let rows = rows(in: provider)
             guard let row = rows.first else { return "Missing" }
+            if let profile = row.profile { return ProviderStyle.displayName(profile) }
             return row.name.isEmpty ? id : ProviderStyle.accountName(row)
         }
     }

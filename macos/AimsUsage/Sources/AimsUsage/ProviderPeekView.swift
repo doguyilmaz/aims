@@ -36,17 +36,10 @@ struct ProviderPeekView: View {
                     Text(ProviderStyle.title(provider)).font(.system(size: isMini ? 13 : 15, weight: .semibold))
                         .lineLimit(1).layoutPriority(1)
                     Spacer()
-                    let unit = provider.id == "agy" ? "group" : provider.id == "opencode" ? "limit" : "account"
-                    let count = "\(provider.rows.count) \(unit)\(provider.rows.count == 1 ? "" : "s")"
-                    Group {
-                        if let limits = OpenCodeLimits(provider) {
-                            limits.label
-                        } else if let plan = ProviderStyle.sharedMeterPlan(provider) {
-                            Text(plan).lineLimit(1).help("\(plan) · \(count)")
-                        } else {
-                            Text(count).fixedSize()
-                        }
-                    }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
+                    let unit = provider.id == "agy" ? "group" : "account"
+                    let count = provider.id == "opencode" ? Set(provider.rows.map(\.profile)).count : provider.rows.count
+                    Text("\(count) \(unit)\(count == 1 ? "" : "s")")
+                        .font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).fixedSize()
                 }
                 UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
                     Task { await model.refresh(provider: providerID) }

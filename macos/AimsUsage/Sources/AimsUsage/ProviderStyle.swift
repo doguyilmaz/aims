@@ -29,7 +29,7 @@ enum ProviderStyle {
 
     /// Profile names are lowercase in aims; a model group row joins one to a
     /// provider's name with " · ", so each part is named on its own.
-    private static func displayName(_ name: String) -> String {
+    static func displayName(_ name: String) -> String {
         if let separator = name.range(of: " · ") {
             return displayName(String(name[..<separator.lowerBound])) + " · "
                 + displayName(String(name[separator.upperBound...]))
@@ -41,13 +41,6 @@ enum ProviderStyle {
         case "Gemini 4 Carbon": return "Carbon 4"
         default: return name.prefix(1).uppercased() + name.dropFirst()
         }
-    }
-
-    /// When a balance occupies the subtitle, keep a common plan visible once.
-    static func sharedMeterPlan(_ provider: UsageProvider) -> String? {
-        guard let first = provider.rows.first, let plan = planLabel(first.plan),
-              provider.rows.allSatisfy({ $0.amount != nil && planLabel($0.plan) == plan }) else { return nil }
-        return plan
     }
 
     static func planLabel(_ plan: String?) -> String? {
