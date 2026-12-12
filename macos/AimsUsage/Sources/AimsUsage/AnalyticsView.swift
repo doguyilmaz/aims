@@ -153,7 +153,10 @@ struct AnalyticsView: View {
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if r.Provider == "agy", let openCapacity {
                             Spacer()
-                            Button("View capacity", action: openCapacity)
+                            Button("View capacity") {
+                                store.capacityFilter = r.Provider
+                                openCapacity()
+                            }
                         }
                     }
                 }
@@ -266,13 +269,21 @@ struct AnalyticsView: View {
     }
 
     @ViewBuilder private func capacity(_ r: TokenReport) -> some View {
+        let rows = r.Capacity.filter { store.capacityFilter.isEmpty || $0.Account == store.capacityFilter ||
+            $0.Account.hasPrefix(store.capacityFilter + "/") }
         Section {
-            ForEach(Array(r.Capacity.enumerated()), id: \.offset) { _, row in
+            Picker("Quota readings", selection: Binding(get: { store.capacityFilter }, set: { store.capacityFilter = $0 })) {
+                Text("All providers").tag("")
+                ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
+                    Text(id == "agy" ? "Antigravity" : id == "opencode" ? "OpenCode" : id.capitalized).tag(id)
+                }
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 CapacitySummary(row: row, age: age(row.Observed))
             }
-            if r.Capacity.isEmpty { Text("No cached quota readings").foregroundStyle(.secondary) }
+            if rows.isEmpty { Text("No cached quota readings").foregroundStyle(.secondary) }
         } header: {
-            Text("\(r.Ready) ready · account capacity")
+            Text("\(r.Ready) ready overall · account capacity")
         } footer: {
             Text(
                 "Tightest measured window per row. Forecasts need three rising samples and never change account routing."

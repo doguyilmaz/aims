@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import UsageCore
 
 @testable import AimsUsage
 
@@ -227,4 +228,16 @@ import Testing
     }
     #expect(meter(nil, 10) == nil && meter(100, 0) == nil)
     #expect(meter(5, 10) == 0.5 && meter(12, 10) == 1)
+}
+
+@MainActor @Test func capacityUsesTheSamePreviewAsTheDock() throws {
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixture), now: .now)
+    let report = TokenReport.sample(days: 7, group: "model", provider: "agy", preferences: .init(Enabled: true), snapshot: snapshot)
+    #expect(report.Capacity.count == snapshot.providers.map(\.rows.count).reduce(0, +))
+    #expect(report.Ready == 4)
+    #expect(report.Capacity.first { $0.Account == "codex/personal" }?.Remaining == 12)
+    #expect(report.Capacity.first { $0.Account == "agy/gemini" }?.Remaining == 46)
+    #expect(report.Capacity.first { $0.Account == "kiro/credits" }?.Balance == "2,150 of 5,000 credits")
+    #expect(report.Total.Records == 0)
 }

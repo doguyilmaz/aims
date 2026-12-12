@@ -158,12 +158,14 @@ import Testing
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in
         throw CancellationError()
     })
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixture), now: .now)
     let prefs = TokenReport.Preferences(Enabled: true, DailyTokens: 300000, MonthlyUSD: 75,
         Plans: [.init(Account: "claude/work", Monthly: 20, Extra: 5, Renewal: "2027-01-01")])
     for (theme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
         for (page, provider) in [(SettingsPage.activity, ""), (.capacity, ""), (.budgets, ""), (.activity, "agy"), (.activity, "kiro")] {
             model.analytics.provider = provider
-            model.analytics.report = .sample(days: 30, group: "provider", provider: provider, preferences: prefs)
+            model.analytics.report = .sample(days: 30, group: "provider", provider: provider, preferences: prefs, snapshot: snapshot)
             let filename = "\(page)-\(provider)-\(name).png"
             try await render(AnalyticsView(model: model, page: page, openCapacity: {}), width: name == "light" ? 500 : 670,
                              height: { 660 }, appearance: theme, to: dir.appending(path: filename))

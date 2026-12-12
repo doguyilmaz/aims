@@ -91,6 +91,7 @@ final class AnalyticsStore {
     var days = 30
     var group = "provider"
     var provider = ""
+    var capacityFilter = ""
     var notify = UserDefaults.standard.bool(forKey: "analyticsAlerts")
     private var recovery = QuotaRecovery()
     private var sent = Set<String>()
@@ -118,6 +119,7 @@ final class AnalyticsStore {
     func reset() {
         revision += 1
         pendingProvider = nil
+        capacityFilter = ""
         busy = false
         report = nil
         measuredAt = nil
@@ -160,7 +162,7 @@ final class AnalyticsStore {
             let interval = days == 0 ? Calendar.current.component(.day, from: Date.now) : days
             if sample {
                 simulate(args)
-                result = TokenReport.sample(days: interval, group: group, provider: provider, preferences: preview)
+                result = TokenReport.sample(days: interval, group: group, provider: provider, preferences: preview, snapshot: model.snapshot)
             } else {
                 var command = ["tokens"] + args + ["--json", "--days", String(interval), "--group", group]
                 if !provider.isEmpty { command += ["--provider", provider] }

@@ -1,7 +1,8 @@
 import Foundation
+import UsageCore
 
 extension TokenReport {
-    @MainActor static func sample(days: Int, group: String, provider: String, preferences: Preferences) -> Self {
+    @MainActor static func sample(days: Int, group: String, provider: String, preferences: Preferences, snapshot: UsageSnapshot? = nil) -> Self {
         var report = Self()
         report.Settings = preferences
         guard preferences.Enabled else { return report }
@@ -93,18 +94,35 @@ extension TokenReport {
         if preferences.MonthlyUSD > 0 && (report.Month.APIUSD ?? 0) >= preferences.MonthlyUSD {
             report.Alerts.append("Monthly API equivalent reached")
         }
-        report.Ready = 2
-        report.Capacity = [
-            .init(
-                Account: "claude/work", Source: "statusline", State: "ready", Window: "5h", Observed: ms(-2),
-                Reset: ms(125), Limit: 0, Remaining: 64, Pace: 9),
-            .init(
-                Account: "codex/personal", Source: "app-server", State: "ready", Window: "7d", Observed: ms(-1),
-                Reset: ms(4000), Limit: ms(820), Remaining: 41, Pace: 3, Balance: "2 banked resets"),
-            .init(
-                Account: "codex/work", Source: "app-server", State: "limited", Window: "5h", Observed: ms(-2),
-                Reset: ms(24), Limit: 0, Remaining: 0),
-        ]
+        // The Dock and the Capacity page must use the same synthetic observation.
+        for source in snapshot?.providers ?? [] {
+            for row in source.rows {
+                let windows = row.windows ?? []
+                let tightest = windows.filter { $0.validPercent != nil }.max { $0.pct < $1.pct }
+                let remaining = tightest?.validPercent.map { max(0, 100 - $0) }
+                let routable = ["claude", "codex"].contains(source.id)
+                let state: String
+                if row.error != nil || source.error != nil || windows.contains(where: { $0.needsRefresh(at: now) }) {
+                    state = "stale"
+                } else if remaining == 0 || windows.contains(where: { $0.limited == true }) {
+                    state = "limited"
+                } else if remaining == nil || windows.contains(where: { $0.pctUnknown == true }) {
+                    state = "unknown"
+                } else if routable {
+                    state = "ready"
+                    report.Ready += 1
+                } else { state = "measured" }
+                let balance = row.bankedResets.map { "\($0.available) banked resets" } ?? row.detail
+                let account = source.id + "/" + row.id
+                let reset = Int64((tightest?.resetsAt?.timeIntervalSince1970 ?? 0) * 1000)
+                let pace: Double? = state == "ready" && account == "codex/personal" ? 3 : nil
+                let limit = pace.map { ms(Int(((remaining ?? 0) * 60 / $0).rounded())) } ?? 0
+                report.Capacity.append(.init(
+                    Account: account, Source: row.source ?? "preview", State: state,
+                    Window: tightest?.label ?? "", Observed: Int64((row.observedAt?.timeIntervalSince1970 ?? 0) * 1000),
+                    Reset: reset, Limit: limit < reset ? limit : 0, Remaining: remaining, Pace: pace, Balance: balance))
+            }
+        }
         report.Live = [
             .init(
                 Provider: "codex", Account: "personal", Session: "s1", State: "running", Started: ms(-17),
