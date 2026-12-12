@@ -198,12 +198,12 @@ struct AnalyticsView: View {
                     .help("\(date(stats.LastRecord)) · \(stats.Duplicates.formatted()) duplicates removed across all local sources.")
             }
             if sample {
-                Text("Preview · synthetic usage")
+                Text(r.Total.Unpriced > 0 ? "Preview · synthetic usage · * excludes \(r.Total.Unpriced.formatted()) unpriced records" : "Preview · synthetic usage")
             } else {
                 Text(
                     "Local scan \(store.measuredAt?.formatted(.dateTime.hour().minute()) ?? "—") · API estimates exclude unpriced records. Actual charges depend on the plan."
                 )
-                if r.Total.Unpriced > 0 { Text("* \(r.Total.Unpriced.formatted()) unpriced records") }
+                if r.Total.Unpriced > 0 { Text("* Excludes \(r.Total.Unpriced.formatted()) unpriced records") }
             }
         }
         Section {
@@ -364,6 +364,10 @@ struct AnalyticsView: View {
             LabeledContent(
                 "Monthly API equivalent",
                 value: r.Month.price + (p.MonthlyUSD > 0 ? " / \(p.MonthlyUSD.formatted(.currency(code: "USD")))" : ""))
+            if r.Month.Unpriced > 0 {
+                Text("* Excludes \(r.Month.Unpriced.formatted()) records without a reliable price.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Button("Edit budgets and alerts…") { showSettings = true }
             Toggle(
                 "Notify on alerts and quota recovery",

@@ -101,3 +101,16 @@ import Testing
     #expect(store.provider == "claude")
     #expect(store.report?.Provider == "claude")
 }
+
+@MainActor @Test func previewDoesNotInventPricesForUnknownModels() {
+    let sample = TokenReport.sample(days: 30, group: "provider", provider: "", preferences: .init(Enabled: true))
+    let priced = sample.Groups.compactMap(\.APIUSD)
+    #expect(priced.count == 2)
+    #expect(abs((sample.Total.APIUSD ?? 0) - priced.reduce(0, +)) < 1e-8)
+    #expect(sample.Total.price.hasSuffix("*"))
+    let unknown = TokenReport.sample(days: 30, group: "model", provider: "kiro", preferences: .init(Enabled: true))
+    #expect(unknown.Total.Records > 0)
+    #expect(unknown.Total.Records == unknown.Total.Unpriced)
+    #expect(unknown.Total.price == "—")
+    #expect(unknown.Month.Tokens == sample.Month.Tokens)
+}

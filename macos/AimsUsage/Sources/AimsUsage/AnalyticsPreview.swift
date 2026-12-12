@@ -17,27 +17,54 @@ extension TokenReport {
         func ms(_ minutes: Int) -> Int64 {
             Int64(now.addingTimeInterval(Double(minutes * 60)).timeIntervalSince1970 * 1000)
         }
-        func metric(_ label: String, _ n: Int) -> Metric {
-            guard n > 0 else { return Metric(Name: label) }
+        func metric(_ n: Int, provider: String) -> Metric {
+            guard n > 0 else { return Metric() }
             let input = n / 5
             let read = n / 2
-            let write = n / 10
+            let write = provider == "claude" ? n / 10 : 0
+            let output = n - input - read - write
+            let records = max(1, n / 1200)
+            let price: Double?
+            switch provider {
+            case "claude":
+                price = (Double(input * 3 + output * 15) + Double(read) * 0.3 + Double(write) * 3.75) / 1e6
+            case "codex":
+                price = (Double(input) * 2.5 + Double(output * 15) + Double(read) * 0.25) / 1e6
+            default: price = nil
+            }
             return Metric(
-                Name: label, Tokens: n, Input: input, Read: read, Write: write,
-                Output: n - input - read - write, Reasoning: n / 20, Records: max(1, n / 1200), Agents: n / 17000,
-                APIUSD: Double(n) * 0.0000045, Hit: Double(read) * 100 / Double(input + read + write))
+                Tokens: n, Input: input, Read: read, Write: write,
+                Output: output, Reasoning: provider == "codex" ? n / 20 : 0, Records: records,
+                Unpriced: price == nil ? records : 0, Agents: n / 17000,
+                APIUSD: price, Hit: Double(read) * 100 / Double(input + read + write))
+        }
+        func add(_ part: Metric, to total: inout Metric) {
+            total.Tokens += part.Tokens
+            total.Input += part.Input
+            total.Read += part.Read
+            total.Write += part.Write
+            total.Output += part.Output
+            total.Reasoning += part.Reasoning
+            total.Records += part.Records
+            total.Unpriced += part.Unpriced
+            total.Agents += part.Agents
+            if let price = part.APIUSD { total.APIUSD = (total.APIUSD ?? 0) + price }
+            let n = total.Input + total.Read + total.Write
+            if n > 0 { total.Hit = Double(total.Read) * 100 / Double(n) }
         }
         let ids = ["claude", "codex", "grok", "kiro", "opencode"]
-        var totals = [String: Int]()
+        var totals = [String: Metric]()
         report.Dock = [:]
-        var month = 0
+        let monthDays = calendar.component(.day, from: now)
         for ago in (0..<max(days, 31)).reversed() {
-            var total = 0
-            var all = 0
+            var day = Metric(Name: date(ago))
             for (idx, id) in ids.enumerated() {
                 let n = (ago * 17 + idx * 31 + 6) % 23 * 6200 / (idx + 1)
                 if ago < 14 { report.Dock?[id, default: []].append(n) }
-                all += n
+                guard n > 0 else { continue }
+                let part = metric(n, provider: id)
+                if ago == 0 { add(part, to: &report.Today) }
+                if ago < monthDays { add(part, to: &report.Month) }
                 guard ago < days && (provider.isEmpty || provider == id) else { continue }
                 let name: String
                 switch group {
@@ -51,16 +78,13 @@ extension TokenReport {
                     name = preferences.HideProjects ? "Hidden or unknown" : ["aims", "studio", "mobile"][idx % 3]
                 default: name = id
                 }
-                totals[name, default: 0] += n
-                total += n
+                add(part, to: &totals[name, default: Metric(Name: name)])
+                add(part, to: &day)
+                add(part, to: &report.Total)
             }
-            if ago < days { report.Days.append(metric(date(ago), total)) }
-            if ago == 0 { report.Today = metric("", all) }
-            if ago < calendar.component(.day, from: now) { month += all }
+            if ago < days { report.Days.append(day) }
         }
-        report.Month = metric("", month)
-        report.Groups = totals.map { metric($0.key, $0.value) }.sorted { $0.Tokens > $1.Tokens }
-        report.Total = metric("", totals.values.reduce(0, +))
+        report.Groups = totals.values.sorted { $0.Tokens > $1.Tokens }
         report.From = date(days - 1)
         report.Through = date(0)
         if preferences.DailyTokens > 0 && report.Today.Tokens >= preferences.DailyTokens {
@@ -76,7 +100,7 @@ extension TokenReport {
                 Reset: ms(125), Limit: 0, Remaining: 64, Pace: 9),
             .init(
                 Account: "codex/personal", Source: "app-server", State: "ready", Window: "7d", Observed: ms(-1),
-                Reset: ms(4000), Limit: ms(820), Remaining: 41, Pace: 3),
+                Reset: ms(4000), Limit: ms(820), Remaining: 41, Pace: 3, Balance: "2 banked resets"),
             .init(
                 Account: "codex/work", Source: "app-server", State: "limited", Window: "5h", Observed: ms(-2),
                 Reset: ms(24), Limit: 0, Remaining: 0),
