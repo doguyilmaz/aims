@@ -9,7 +9,6 @@ struct SettingsNavigationLabel: View {
             SettingsGlyph(page: page, attention: needsAttention)
             Text(page.rawValue).lineLimit(1)
         }
-        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(needsAttention ? "\(page.path), needs attention" : page.path)
     }

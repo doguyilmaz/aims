@@ -105,3 +105,12 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("how do I").isEmpty)
     #expect(search("How do I hide an unknown setting?").isEmpty)
 }
+
+@MainActor @Test func settingsSizeIsStableUnlessTheDesktopIsSmaller() {
+    let standard = CGSize(width: 864, height: 638)
+    #expect(SettingsWindowMetrics.size(on: nil) == standard)
+    #expect(SettingsWindowMetrics.size(on: .zero) == standard)
+    #expect(SettingsWindowMetrics.size(on: CGSize(width: 1280, height: 720)) == standard)
+    #expect(SettingsWindowMetrics.size(on: CGSize(width: 3440, height: 1409)) == standard)
+    #expect(SettingsWindowMetrics.size(on: CGSize(width: 820, height: 680)) == CGSize(width: 800, height: 608))
+}

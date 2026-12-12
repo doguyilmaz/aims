@@ -4,6 +4,7 @@ import UsageCore
 
 struct UsageSettings: View {
     @Bindable var model: UsageModel
+    @State private var size = SettingsWindowMetrics.size(on: NSScreen.main?.visibleFrame.size)
     @State private var page: SettingsPage = .general
     @State private var highlight: SettingsTarget?
     @State private var query = ""
@@ -38,14 +39,14 @@ struct UsageSettings: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             VStack(alignment: .leading, spacing: 0) {
                 List(selection: selection) {
                     ForEach(UsageSettingsSection.allCases.filter { !model.isDemo || $0 != .terminal }) { section in
                         if section.pages.count > 1 {
                             Text(section.title)
                                 .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                                .padding(.top, 8)
+                                .padding(.top, 4)
                                 .accessibilityAddTraits(.isHeader)
                                 .selectionDisabled()
                         }
@@ -57,6 +58,7 @@ struct UsageSettings: View {
                         }
                     }
                 }.listStyle(.sidebar).scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 26)
                 Divider()
                 HStack(spacing: 8) {
                     Image(nsImage: AimsBrandMark.menuImage).frame(width: 22, height: 22)
@@ -74,8 +76,10 @@ struct UsageSettings: View {
                             }
                         }.font(.caption)
                     }
-                }.padding(.horizontal, 16).padding(.vertical, 10)
-            }.navigationSplitViewColumnWidth(184)
+                }.padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(SettingsWindowMetrics.sidebar)
         } detail: {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
@@ -112,7 +116,8 @@ struct UsageSettings: View {
                 }
             }
         }
-        .background(SettingsWindowStyle())
+        .frame(width: size.width, height: size.height)
+        .background(SettingsWindowStyle(size: $size))
         .onChange(of: model.requestedSettingsSection) { showRequestedSection() }
         .onAppear {
             model.settingsOpened = true
