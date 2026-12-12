@@ -7,7 +7,6 @@ struct UsageReadingDetails: View {
     let row: UsageRow
     let now: Date
     var labelStyle: LabelStyle = .info
-    @Environment(\.usageSlimScrollbars) private var slimScrollbars
     @State private var presented = false
 
     private var error: String? { row.actionableError ?? provider.error }
@@ -60,8 +59,7 @@ struct UsageReadingDetails: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }.frame(width: 290).frame(maxHeight: 360)
-                .scrollIndicators(.automatic).background(UsageScrollStyle())
-                .environment(\.usageSlimScrollbars, slimScrollbars)
+                .scrollIndicators(.automatic)
         }
     }
 }

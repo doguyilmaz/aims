@@ -109,9 +109,7 @@ struct UsageSettings: View {
                 }
             }
         }
-        .background(UsageScrollStyle())
         .background(SettingsWindowStyle())
-        .environment(\.usageSlimScrollbars, model.slimScrollbars)
         .onChange(of: model.requestedSettingsSection) { showRequestedSection() }
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
@@ -214,11 +212,6 @@ struct UsageSettings: View {
                 Toggle(isOn: $model.showMenuPercent) {
                     SettingsRowLabel("Show usage in the menu bar", "menubar.rectangle")
                 }.settingsTarget(.menuBar)
-                Toggle(isOn: $model.slimScrollbars) {
-                    SettingsRowLabel("Use slim scrollbars", "rectangle.trailingthird.inset.filled")
-                }.settingsTarget(.scrollbars)
-                    .help(
-                        "Use compact overlay indicators. Turn off to follow macOS scrollbar appearance and visibility.")
             }
             Section {
                 Toggle(isOn: $model.automaticRefresh) {

@@ -42,9 +42,7 @@ struct UsageDashboard: View {
             heightDidChange(min(contentHeight, maximumBodyHeight) + UsageOverviewLayout.chromeHeight)
         }
         .frame(width: width)
-        .background(UsageScrollStyle())
         .sheet(isPresented: $editingReminder) { CustomResetEditor(model: model) }
-        .environment(\.usageSlimScrollbars, model.slimScrollbars)
         .environment(\.usageHistory, model.history)
     }
 

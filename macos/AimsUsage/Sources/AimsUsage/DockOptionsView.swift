@@ -97,7 +97,6 @@ struct DockOptionsView: View {
         }
         .frame(width: width)
         .usagePanelSurface(in: RoundedRectangle(cornerRadius: 12))
-        .background(UsageScrollStyle()).environment(\.usageSlimScrollbars, model.slimScrollbars)
         .onPreferenceChange(ContentHeightKey.self) { value in
             guard value > 0 else { return }
             if abs(contentHeight - value) > 0.5 { contentHeight = value }

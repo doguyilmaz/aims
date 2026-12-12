@@ -31,7 +31,6 @@ struct SettingsTopic: Identifiable, Equatable {
         }
         topics += [
             Self(.general, "Show usage in the menu bar", "percent icon percentage menubar menü çubuğu kullanım", .menuBar),
-            Self(.general, "Use slim scrollbars", "appearance scrolling kaydırma çubuğu", .scrollbars),
             Self(.general, "Refresh providers automatically", "quota check quotas rate frequency intervals cache manual sync dakika kota otomatik yenileme sıklığı", .refresh),
         ]
         if updates {
@@ -125,7 +124,7 @@ struct SettingsTopic: Identifiable, Equatable {
 }
 
 enum SettingsTarget: Hashable {
-    case login, menuBar, scrollbars, refresh, updates
+    case login, menuBar, refresh, updates
     case dock, display, edge, size, position, hide, pin, percentages, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)

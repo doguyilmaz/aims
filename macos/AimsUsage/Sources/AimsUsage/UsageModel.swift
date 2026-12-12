@@ -146,9 +146,6 @@ final class UsageModel {
     private var historyDue: Bool {
         lastHistoryRead.map { ContinuousClock.now >= $0.advanced(by: Self.historyInterval) } ?? true
     }
-    var slimScrollbars = UserDefaults.standard.object(forKey: "slimScrollbars") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(slimScrollbars, forKey: "slimScrollbars") }
-    }
     private(set) var configHome: String
     private(set) var additionalPaths: String
     private let pathDefaults: UserDefaults

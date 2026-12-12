@@ -82,7 +82,6 @@ struct ProviderPeekView: View {
         .tint(ProviderStyle.tint(providerID))
         .environment(\.controlSize, isMini ? .mini : .regular)
         .usagePanelSurface(in: RoundedRectangle(cornerRadius: size.peekCornerRadius))
-        .background(UsageScrollStyle())
         .onPreferenceChange(ContentHeightKey.self) { value in
             guard value > 0 else { return }
             if abs(contentHeight - value) > 0.5 { contentHeight = value }
@@ -93,6 +92,5 @@ struct ProviderPeekView: View {
         }
         .onChange(of: size) { heightDidChange(min(contentHeight, maximumBodyHeight) + size.peekChromeHeight) }
         .onExitCommand(perform: close)
-        .environment(\.usageSlimScrollbars, model.slimScrollbars)
     }
 }
