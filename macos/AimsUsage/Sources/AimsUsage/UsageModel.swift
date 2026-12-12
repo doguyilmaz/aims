@@ -138,8 +138,8 @@ final class UsageModel {
             if overviewPresentation.isVisible && !oldValue.isVisible { readHistoryIfDue() }
         }
     }
-    /// The last 14 days of every window. It is read with `--history` when the overview opens and on a
-    /// cached read, at most every `historyInterval`, and kept between the lighter one-minute reads.
+    /// The overview and pinned Dock details share the last 14 days of each window.
+    /// Cached reads include history at most every `historyInterval`.
     private(set) var history = UsageHistory.empty
     static let historyInterval: Duration = .seconds(15 * 60)
     private var lastHistoryRead: ContinuousClock.Instant?
@@ -415,7 +415,7 @@ final class UsageModel {
         await readSnapshot(live: true, provider: provider, preserveRefreshError: false)
     }
 
-    /// Opening the overview reads the history when the kept one is older than `historyInterval`.
+    /// Opening a panel with trends requests a cached read only if its history is due.
     func readHistoryIfDue() {
         guard historyDue, !isRefreshing, !shuttingDown else { return }
         Task { await reloadCached() }

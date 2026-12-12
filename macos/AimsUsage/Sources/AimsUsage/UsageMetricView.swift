@@ -6,6 +6,7 @@ struct UsageMetricView: View {
     let tint: Color
     let now: Date
     let trend: UsageTrend
+    @Environment(\.inspectableTrends) private var inspectable
     @Environment(\.controlSize) private var controlSize
     private var isMini: Bool { controlSize == .mini }
 
@@ -17,13 +18,23 @@ struct UsageMetricView: View {
     private var label: String { WindowText.label(window) }
 
     var body: some View {
+        if inspectable {
+            metric
+        } else {
+            metric.help(WindowText.help(reading, label: nil))
+        }
+    }
+
+    private var metric: some View {
         VStack(alignment: .leading, spacing: isMini ? 2 : 3) {
             if trend.isVisible {
                 ViewThatFits(in: .horizontal) {
                     heading(inlineTrend: true).fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 2) {
                         heading(inlineTrend: false)
-                        UsageSparkline(trend: trend, tint: tint, label: label)
+                        if !inspectable {
+                            UsageSparkline(trend: trend, tint: tint, label: label)
+                        }
                     }
                 }
             } else {
@@ -42,9 +53,9 @@ struct UsageMetricView: View {
             )
             .font(.system(size: isMini ? 10 : 11, weight: .regular)).monospacedDigit()
             .foregroundStyle(.secondary).lineLimit(1)
+            .help(WindowText.help(reading, label: nil))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(WindowText.help(reading, label: nil))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(WindowText.accessibility(reading, label: label, now: now))
         .accessibilityValue(trend.isVisible ? trend.accessibilityLabel(window: label) : "")

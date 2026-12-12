@@ -10,15 +10,20 @@ import UsageCore
     let window = try JSONDecoder().decode(UsageWindow.self, from: Data(#"{"label":"5h","pct":72}"#.utf8))
     let reading = WindowReading(window: window, state: .current, now: now)
     let points = [UsagePoint(date: now.addingTimeInterval(-300), percent: 66), UsagePoint(date: now, percent: 72)]
-    func height(_ width: CGFloat, history: [UsagePoint]) -> CGFloat {
+    func height(_ width: CGFloat, history: [UsagePoint], pinned: Bool = false) -> CGFloat {
         NSHostingView(rootView: UsageMetricView(
             reading: reading, tint: .orange, now: now, trend: UsageTrend(points: history, end: now)
-        ).frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        ).environment(\.inspectableTrends, pinned)
+            .frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
     }
     let plain = height(110, history: [])
     #expect(plain > 0)
     #expect(height(110, history: points) == plain)
     #expect(height(80, history: points) > height(80, history: []))
+    // Pinning never adds another line or moves the reset countdown.
+    for width: CGFloat in [80, 108, 232] {
+        #expect(height(width, history: points, pinned: true) == height(width, history: []))
+    }
 }
 
 @MainActor @Test func sparklineIsHiddenBelowTwoPoints() {

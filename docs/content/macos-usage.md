@@ -81,7 +81,7 @@ Each row's menu can **Reveal Folder**, **Copy Resume Command** (`aims claude --r
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock flags them on the indicator once they are close.
-- **Trend lines** in the overview show each window’s usage over the last 14 days. They appear beside the percentage or below it in narrow columns once the [local usage history](../usage-data#usage-history) has two readings.
+- **Trend lines** show the last 14 days once a window has two readings in the [local usage history](../usage-data#usage-history). In the overview, they wrap below the percentage in narrow columns. Pin a provider in the Standard Dock to see trends where they fit beside the percentage. Move the pointer along a line to see a recorded date, time and percentage in the footer. Move away to see the data age again. Mini and unpinned panels keep the simpler layout.
 
 With automatic refresh on, the app reloads the local cache every minute and asks aims to check providers that are due. Aims checks Codex, Kiro, Grok and OpenCode at most every 2 minutes, each Claude account every 5 minutes, and Antigravity every 15 minutes. Live Claude sessions also update the cache as you work. Failed bulk refreshes back off up to 10 minutes. Settings shows the intervals for installed providers and lets you switch to manual refresh only.
 

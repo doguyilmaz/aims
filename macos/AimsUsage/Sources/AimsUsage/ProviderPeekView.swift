@@ -10,8 +10,10 @@ struct ProviderPeekView: View {
     let togglePin: @MainActor () -> Void
     let heightDidChange: @MainActor (CGFloat) -> Void
     @State private var contentHeight: CGFloat = 160
+    @State private var inspection: TrendInspection?
     private var size: EdgeDockSize { model.edgeDockSize }
     private var isMini: Bool { size == .mini }
+    private var showsHistory: Bool { model.dockPeekPinned && !isMini }
     private var provider: UsageProvider? { model.displayProviders.first { $0.id == providerID } }
 
     var body: some View {
@@ -52,6 +54,8 @@ struct ProviderPeekView: View {
                                 deadline.providerID == provider.id && rowIDs.contains(deadline.rowID)
                             },
                             resetThresholds: model.edgeDockResetThresholds)
+                            .environment(\.usageHistory, showsHistory ? model.history : .empty)
+                            .environment(\.inspectableTrends, showsHistory)
                     }
                     .padding(.horizontal, size.peekInset).padding(.vertical, isMini ? 8 : 12)
                     .background {
@@ -64,18 +68,32 @@ struct ProviderPeekView: View {
             .frame(height: min(contentHeight, maximumBodyHeight))
             .scrollDisabled(contentHeight <= maximumBodyHeight + 1)
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
+            .onPreferenceChange(TrendInspectionKey.self) { inspection = $0 }
+            .onChange(of: showsHistory, initial: true) {
+                if showsHistory { model.readHistoryIfDue() }
+            }
             HStack(spacing: 4) {
-                Text("% used")
-                Spacer(minLength: 4)
-                if model.isRefreshing {
-                    Text("Refreshing…")
-                } else if let oldest = provider?.rows.compactMap(\.observedAt).min() {
-                    Image(systemName: "clock").accessibilityHidden(true)
-                    Text("Data age")
-                    Text(oldest, style: .relative)
-                        .help("Oldest reported update: \(oldest.formatted(date: .abbreviated, time: .shortened))")
+                if showsHistory, let inspection {
+                    Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true)
+                    Text("\(inspection.label) history").lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(inspection.point.date, format: .dateTime.day().month().hour().minute())
+                    Text("·")
+                    Text(String(format: "%.0f%%", inspection.point.percent))
+                        .fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary)
                 } else {
-                    Text("Update time unavailable")
+                    Text("% used")
+                    Spacer(minLength: 4)
+                    if model.isRefreshing {
+                        Text("Refreshing…")
+                    } else if let oldest = provider?.rows.compactMap(\.observedAt).min() {
+                        Image(systemName: "clock").accessibilityHidden(true)
+                        Text("Data age")
+                        Text(oldest, style: .relative)
+                            .help("Oldest reported update: \(oldest.formatted(date: .abbreviated, time: .shortened))")
+                    } else {
+                        Text("Update time unavailable")
+                    }
                 }
             }.font(.system(size: isMini ? 11 : 12)).foregroundStyle(.secondary)
                 .padding(.horizontal, size.peekInset).frame(height: size.peekFooterHeight)
