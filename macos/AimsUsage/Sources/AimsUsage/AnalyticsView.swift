@@ -63,16 +63,11 @@ struct AnalyticsView: View {
             }
         }.formStyle(.grouped).activityTooltips().disabled(store.busy)
             .toolbar {
-                ToolbarItem {
-                    Button {
-                        run()
-                    } label: {
-                        if store.busy {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }.disabled(store.busy).help("Read new local records without contacting providers")
+                if #available(macOS 26, *) {
+                    ToolbarItem { refreshButton }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem { refreshButton }
                 }
             }
             .onChange(of: store.days) { creditLimit = 14 }
@@ -106,6 +101,26 @@ struct AnalyticsView: View {
                 if let prefs = store.report?.Settings { BudgetEditor(prefs: prefs) { run($0) } }
             }
             .sheet(isPresented: $showPlan) { PlanEditor(plan: plan) { run($0) } }
+    }
+
+    private var refreshButton: some View {
+        Button { run() } label: {
+            ZStack {
+                if store.busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .frame(width: 32, height: 32)
+            .background(.quaternary.opacity(0.65), in: Circle())
+            .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(store.busy)
+        .accessibilityLabel(store.busy ? "Refreshing" : "Refresh")
+        .help("Read new local records without contacting providers")
     }
 
     @ViewBuilder private func activity(_ r: TokenReport) -> some View {
