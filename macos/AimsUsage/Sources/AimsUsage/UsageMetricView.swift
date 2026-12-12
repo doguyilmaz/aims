@@ -6,17 +6,20 @@ struct UsageMetricView: View {
     let tint: Color
     let now: Date
     let trend: UsageTrend
+    var labelOverride: String?
+    var shortLabel: String?
     @Environment(\.inspectableTrends) private var inspectable
     @Environment(\.allowWrappedInspection) private var allowWrappedInspection
     @Environment(\.controlSize) private var controlSize
     private var isMini: Bool { controlSize == .mini }
 
     private var window: UsageWindow { reading.window }
+    private var label: String { labelOverride ?? WindowText.label(window) }
+    private var displayLabel: String { isMini ? (shortLabel ?? label) : label }
     private var value: String {
         reading.percent.map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) }
             ?? (reading.blocked ? "Blocked" : "—")
     }
-    private var label: String { WindowText.label(window) }
 
     var body: some View {
         if inspectable {
@@ -64,8 +67,8 @@ struct UsageMetricView: View {
 
     private func heading(inlineTrend: Bool) -> some View {
         HStack(spacing: 5) {
-            Text(label).foregroundStyle(.secondary)
-                .lineLimit(isMini ? 1 : 2).help(label)
+            Text(displayLabel).foregroundStyle(.secondary)
+                .lineLimit(isMini ? 1 : 2).allowsTightening(true).minimumScaleFactor(0.9).help(label)
                 .fixedSize(horizontal: inlineTrend, vertical: true)
             if inlineTrend {
                 UsageSparkline(trend: trend, tint: tint, label: label)
@@ -83,7 +86,12 @@ struct UsageMetricView: View {
 /// The words around a window.
 enum WindowText {
     static func label(_ window: UsageWindow) -> String {
-        window.label == "month" ? "Monthly" : window.label == "budget" ? "Budget" : window.label
+        switch window.label {
+        case "month": "Monthly"
+        case "budget": "Budget"
+        case "rolling": "Rolling"
+        default: window.label
+        }
     }
 
     static func reset(_ reading: WindowReading, now: Date) -> String {

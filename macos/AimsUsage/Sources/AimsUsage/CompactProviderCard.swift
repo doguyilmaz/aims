@@ -22,10 +22,20 @@ struct CompactProviderCard: View {
     // Currency and credit totals belong to Overview. In a peek, the info
     // button still exposes the exact reading without displacing the plan.
     private func currentAmount(_ row: UsageRow, at now: Date) -> UsageAmount? {
-        guard showHeading, let amount = row.amount,
-              ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: now).isCurrent,
-              row.windows?.contains(where: { $0.needsRefresh(at: now) }) != true else { return nil }
+        guard let amount = row.amount, canShowBalance(row, at: now) else { return nil }
         return amount
+    }
+
+    func headingDetail(at now: Date, for cards: [ProviderCardEntry]? = nil) -> String? {
+        let cards = cards ?? entries
+        guard cards.count == 1, let row = cards.first?.row, row.amount == nil,
+              let detail = row.detail, !detail.isEmpty, canShowBalance(row, at: now) else { return nil }
+        return detail
+    }
+
+    private func canShowBalance(_ row: UsageRow, at now: Date) -> Bool {
+        showHeading && ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: now).isCurrent
+            && row.windows?.contains(where: { $0.needsRefresh(at: now) }) != true
     }
 
     private func balance(_ amount: UsageAmount) -> some View {
@@ -49,9 +59,7 @@ struct CompactProviderCard: View {
                         Spacer()
                         if let headerBalance {
                             balance(headerBalance).font(.system(size: 12))
-                        } else if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
-                            let detail = row.detail, !detail.isEmpty
-                        {
+                        } else if let detail = headingDetail(at: context.date, for: cards) {
                             Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(detail)
                         }
                         if let error = provider.error, !error.isEmpty {
@@ -131,7 +139,9 @@ struct CompactProviderCard: View {
                                             tint: ProviderStyle.tint(provider.id), now: context.date,
                                             trend: history.trend(
                                                 provider: provider.id, row: item.source, window: item.window,
-                                                now: context.date))
+                                                now: context.date),
+                                            labelOverride: item.label,
+                                            shortLabel: entry.limits == .both && item.source == row.id ? "Budget" : nil)
                                     }
                                 }.frame(maxWidth: .infinity)
                             } else {

@@ -112,3 +112,62 @@ import UsageCore
         .replacingOccurrences(of: "personal · ", with: "")
     #expect(try ProviderCardEntry.entries(for: provider(native)).first?.title == "Example")
 }
+
+@MainActor @Test func openCodeScopesStayVisibleWithoutChangingHistoryKeys() throws {
+    func entries(_ rows: String...) throws -> [ProviderCardEntry] {
+        let data = Data("""
+            {"id":"opencode","name":"OpenCode","installed":true,"rows":[\(rows.joined(separator: ","))]}
+            """.utf8)
+        return ProviderCardEntry.entries(for: try JSONDecoder().decode(UsageProvider.self, from: data))
+    }
+    let go = #"""
+        {"id":"work/go","profile":"work","name":"work · Demo · Go","observedAt":100,"limitKind":"go",
+         "windows":[{"label":"7d","pct":11},{"label":"month","pct":19}]}
+        """#
+    let budget = #"""
+        {"id":"work/b","profile":"work","name":"work · Demo","observedAt":100,"limitKind":"console",
+         "windows":[{"label":"month","pct":87}]}
+        """#
+    let combined = try #require(entries(go, budget).first)
+    #expect(combined.windows.map(\.label) == ["Go 7d", "Go 1mo", "Budget 1mo"])
+    #expect(combined.windows.map(\.window.label) == ["7d", "month", "month"])
+    #expect(combined.windows.map(\.source) == ["work/go", "work/go", "work/b"])
+
+    let model = budget.replacingOccurrences(of: "Demo", with: "Demo · Alpha")
+        .replacingOccurrences(of: "month", with: "model")
+    let solo = try #require(entries(model).first)
+    #expect(solo.title == "Work")
+    #expect(solo.windows.first?.label == "Alpha")
+    let other = model.replacingOccurrences(of: "Alpha", with: "Beta").replacingOccurrences(of: "work/b", with: "work/c")
+    #expect(try entries(model, other).flatMap(\.windows).map(\.label) == ["Alpha", "Beta"])
+    let native = model.replacingOccurrences(of: #""profile":"work","#, with: "")
+        .replacingOccurrences(of: "work · ", with: "")
+    let nativeCard = try #require(entries(native).first)
+    #expect(nativeCard.title == "Demo")
+    #expect(nativeCard.windows.first?.label == "Alpha")
+    let legacy = model.replacingOccurrences(of: #""limitKind":"console","#, with: "")
+    #expect(try entries(legacy).first?.title == "Work · Demo · Alpha")
+    #expect(try entries(go, budget.replacingOccurrences(of: "month", with: "model")).count == 2)
+}
+
+@MainActor @Test func budgetWithoutSpendOnlyAppearsInTheHeaderWhileCurrent() throws {
+    let data = Data(#"""
+        {"id":"opencode","name":"OpenCode","installed":true,"rows":[
+            {"id":"b","name":"Demo","detail":"$50 budget","observedAt":1900,"limitKind":"console",
+             "windows":[{"label":"budget","pct":0,"pctUnknown":true,"resetsAt":2100}]}]}
+        """#.utf8)
+    let provider = try JSONDecoder().decode(UsageProvider.self, from: data)
+    let card = CompactProviderCard(provider: provider)
+    let now = Date(timeIntervalSinceReferenceDate: 2000)
+    #expect(card.headingDetail(at: now) == "$50 budget")
+    let go = #"{"id":"go","name":"Demo · Go","limitKind":"go","observedAt":1900,"windows":[{"label":"month","pct":18}]}"#
+    let combined = String(decoding: data, as: UTF8.self).replacingOccurrences(of: #""rows":["#, with: #""rows":["# + go + ",")
+    let pair = try JSONDecoder().decode(UsageProvider.self, from: Data(combined.utf8))
+    #expect(CompactProviderCard(provider: pair).headingDetail(at: now) == "$50 budget")
+    #expect(CompactProviderCard(provider: pair).headingDetail(at: now.addingTimeInterval(100)) == nil)
+    #expect(card.headingAmount(at: now) == nil)
+    #expect(card.headingDetail(at: now.addingTimeInterval(100)) == nil)
+    #expect(card.headingDetail(at: now.addingTimeInterval(-200)) == nil)
+    #expect(CompactProviderCard(provider: provider, refreshFailed: true).headingDetail(at: now) == nil)
+    #expect(CompactProviderCard(provider: provider, showHeading: false).headingDetail(at: now) == nil)
+}
