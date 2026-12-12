@@ -3,6 +3,7 @@ import SwiftUI
 struct HealthSettings: View {
     let model: UsageModel
     @Binding var page: SettingsPage
+    let showProfiles: (SettingsTarget) -> Void
 
     private var health: HealthModel { model.health }
     private var isPreview: Bool { model.fixtureURL != nil }
@@ -29,10 +30,11 @@ struct HealthSettings: View {
             }
             if let report = isPreview ? Self.previewReport : health.report {
                 if page == .tools {
-                    providersSection(report.providers)
+                    providersSection(report.providers).disabled(isPreview)
                 } else {
-                    let diagnostics = report.diagnostics
-                    setupSection(report, showsVersion: diagnostics.isEmpty)
+                    let diagnostics = report.diagnostics.filter { $0.status.needsAttention }
+                        + report.diagnostics.filter { !$0.status.needsAttention }
+                    setupSection(report, showsVersion: diagnostics.isEmpty).disabled(isPreview)
                     if !diagnostics.isEmpty {
                         let byTitle = Dictionary(grouping: diagnostics, by: \.diagnosticTitle)
                         Section {
@@ -52,7 +54,12 @@ struct HealthSettings: View {
                                     }
                                     .help(check.message)
                                     Spacer(minLength: 8)
-                                    HealthActionButton(check: check, health: health)
+                                    if let target = check.affectedProfile {
+                                        Button("View profile") { showProfiles(target) }
+                                            .buttonStyle(.link).controlSize(.small)
+                                            .accessibilityLabel("View profile for \(check.diagnosticTitle)")
+                                    }
+                                    HealthActionButton(check: check, health: health).disabled(isPreview)
                                 }
                             }
                         } header: {
@@ -65,7 +72,6 @@ struct HealthSettings: View {
             }
         }
         .formStyle(.grouped)
-        .disabled(isPreview)
         .task {
             if !isPreview { await health.refresh() }
         }

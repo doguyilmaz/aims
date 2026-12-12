@@ -10,6 +10,7 @@ import UsageCore
             #"""
             {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[{"id":"codex","name":"Codex","installed":true,"rows":[{"id":"personal","name":"Personal","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"5h","pct":91,"resetsAt":"2026-11-13T00:01:00Z"},{"label":"7d","pct":36,"resetsAt":"2026-11-14T00:00:00Z"}]}]}]}
             """#.utf8))
+    #expect(MenuSummary.highest(snapshot: snapshot, now: snapshot.generatedAt, globalError: nil)?.provider.id == "codex")
     #expect(MenuSummary.value(snapshot: snapshot, now: snapshot.generatedAt, globalError: nil) == "91%")
     #expect(MenuSummary.value(snapshot: snapshot, now: snapshot.generatedAt, globalError: "CLI failed") == nil)
     #expect(

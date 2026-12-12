@@ -10,6 +10,8 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
     public let capabilities: Set<String>?
     /// How aims picks among usable accounts: "order" or "reset-first". nil from an aims without strategies.
     public let strategy: String?
+    /// Automatic choice at the last status check. Older CLIs may omit it.
+    public let nextSession: String?
 
     public var id: String { tool }
 
@@ -17,7 +19,17 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
         try aimsDecoder().decode([Self].self, from: data)
     }
 
-    private enum CodingKeys: String, CodingKey { case tool, title, installed, profiles, strategy, kind, capabilities }
+    /// Keep example login dates and limits relative to when the preview opened.
+    public static func decodePreview(_ data: Data, now: Date) throws -> [Self] {
+        struct Header: Decodable { let previewGeneratedAt: Date? }
+        guard let start = try aimsDecoder().decode([Header].self, from: data).first?.previewGeneratedAt
+        else { return try decode(data) }
+        return try aimsDecoder(dateOffset: now.timeIntervalSince(start)).decode([Self].self, from: data)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tool, title, installed, profiles, strategy, nextSession, kind, capabilities
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -26,6 +38,7 @@ public struct ToolAccounts: Decodable, Identifiable, Sendable {
         installed = try c.decode(Bool.self, forKey: .installed)
         profiles = try c.decodeIfPresent([AccountStatus].self, forKey: .profiles) ?? []
         strategy = try c.decodeIfPresent(String.self, forKey: .strategy)
+        nextSession = try c.decodeIfPresent(String.self, forKey: .nextSession)
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         capabilities = try c.decodeIfPresent(Set<String>.self, forKey: .capabilities)
     }

@@ -19,3 +19,11 @@ struct AccountProviderGroup<Content: View, HeaderAction: View>: View {
         }
     }
 }
+
+struct DefaultProfileBadge: View {
+    var body: some View {
+        Text("Default").font(.caption.weight(.medium)).fixedSize()
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(.tint.opacity(0.12), in: Capsule()).foregroundStyle(.tint)
+    }
+}

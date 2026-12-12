@@ -5,6 +5,9 @@ struct ProviderSettings: View {
     @Bindable var model: UsageModel
 
     @Binding var reordering: Bool
+    @State private var rows: [String: CGRect] = [:]
+    @GestureState private var drag: ProviderDrag?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let providers = model.orderedProviders
@@ -14,6 +17,7 @@ struct ProviderSettings: View {
             if !providers.isEmpty { discoveredSection(providers) }
             if !missing.isEmpty { missingSection(missing) }
         }.formStyle(.grouped)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: providers.map(\.id))
     }
 
     private func missingSection(_ missing: [ProviderInstallation]) -> some View {
@@ -45,26 +49,65 @@ struct ProviderSettings: View {
     private func discoveredSection(_ providers: [UsageProvider]) -> some View {
         Section {
             ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
-                HStack(spacing: 10) {
-                    let hidden = model.isProviderHidden(provider.id)
-                    preview(provider, hidden: hidden)
-                    Spacer(minLength: 4)
-                    if reordering {
+                let hidden = model.isProviderHidden(provider.id)
+                if reordering {
+                    HStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                            preview(provider, hidden: hidden)
+                        }
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                                .updating($drag) { value, state, _ in
+                                    state = ProviderDrag(source: provider.id, location: value.location)
+                                }
+                                .onEnded { value in
+                                    let drop = ProviderDrag(source: provider.id, location: value.location)
+                                    guard let move = drop.move(in: model.orderedProviders.map(\.id), rows: rows)
+                                    else { return }
+                                    model.moveProviders(from: IndexSet(integer: move.from), to: move.to)
+                                }
+                        )
+                        .help("Drag to move \(ProviderStyle.title(provider))")
+                        Spacer(minLength: 4)
                         moveButton("chevron.up", provider: provider, to: index - 1, disabled: index == 0)
                         moveButton(
                             "chevron.down", provider: provider, to: index + 2,
                             disabled: index == providers.count - 1)
-                    } else {
-                        controls(provider, hidden: hidden)
                     }
-                }.settingsTarget(.provider(provider.id))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        rows[provider.id] = frame
+                    }
+                    .onDisappear { rows.removeValue(forKey: provider.id) }
+                    .opacity(drag?.source == provider.id ? 0.55 : 1)
+                    .background {
+                        if let drag, drag.source != provider.id, drag.hits(rows[provider.id]) {
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(Color.accentColor.opacity(0.12))
+                                .strokeBorder(.tint, lineWidth: 1.5)
+                                .padding(-5)
+                        }
+                    }
+                    .settingsTarget(.provider(provider.id))
+                } else {
+                    HStack(spacing: 10) {
+                        preview(provider, hidden: hidden)
+                        Spacer(minLength: 4)
+                        controls(provider, hidden: hidden)
+                    }.settingsTarget(.provider(provider.id))
+                }
             }
         } header: {
             HStack {
                 Text("Menu bar & Edge Dock")
+                Text("\(providers.filter { !model.isProviderHidden($0.id) }.count) of \(providers.count) visible")
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 if providers.count > 1 || reordering {
-                    Button { reordering.toggle() } label: {
+                    Button {
+                        reordering.toggle()
+                    } label: {
                         if reordering {
                             Text("Done").fontWeight(.semibold).foregroundStyle(.tint)
                         } else {
@@ -77,8 +120,8 @@ struct ProviderSettings: View {
             }
         } footer: {
             Text(reordering
-                ? "Use the arrows to move a provider. Changes apply immediately."
-                : "Choose the account and limit shown in Edge Dock. Auto limit follows the window closest to its limit. Hidden providers still refresh.")
+                ? "Drag a provider onto another row or use the arrows. Changes apply immediately."
+                : "Auto limit shows the most used window in Edge Dock. Hidden providers still refresh.")
                 .font(.callout)
         }
     }
@@ -155,5 +198,22 @@ struct ProviderSettings: View {
                 Label(account == .all ? "All accounts" : account.title(in: provider), systemImage: "person").tag(account)
             }
         }.labelsHidden().help("Account shown in Edge Dock").settingsControlSizing(width: 132)
+    }
+}
+
+/// A local gesture keeps the drag inside this list. Resolve both indices at
+/// release in case a refresh changed the list while the pointer was moving.
+struct ProviderDrag: Equatable {
+    let source: String
+    let location: CGPoint
+
+    func hits(_ frame: CGRect?) -> Bool {
+        frame?.insetBy(dx: -4, dy: -5).contains(location) == true
+    }
+
+    func move(in ids: [String], rows: [String: CGRect]) -> (from: Int, to: Int)? {
+        guard let from = ids.firstIndex(of: source),
+            let destination = ids.firstIndex(where: { hits(rows[$0]) }), from != destination else { return nil }
+        return (from, destination + (from < destination ? 1 : 0))
     }
 }

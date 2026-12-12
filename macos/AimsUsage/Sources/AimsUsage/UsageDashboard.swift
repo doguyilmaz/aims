@@ -47,6 +47,7 @@ struct UsageDashboard: View {
     }
 
     @ViewBuilder private var content: some View {
+        let providers = model.displayProviders
         VStack(alignment: .leading, spacing: 14) {
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }
@@ -55,13 +56,13 @@ struct UsageDashboard: View {
                     skipped: model.setupSkipped, isPreview: model.fixtureURL != nil, inProgress: model.setupInProgress)
             {
                 SetupCard(model: model, report: report)
-            } else if model.snapshot != nil && model.displayProviders.isEmpty {
+            } else if model.snapshot != nil && providers.isEmpty {
                 NoVisibleProvidersView(model: model)
             } else if model.snapshot != nil {
                 VStack(spacing: maximumBodyHeight < 850 ? 7 : 10) {
-                    ForEach(model.displayProviders) { provider in
+                    ForEach(providers) { provider in
                         CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
-                        if provider.id != model.displayProviders.last?.id {
+                        if provider.id != providers.last?.id {
                             Divider().opacity(0.7)
                         }
                     }

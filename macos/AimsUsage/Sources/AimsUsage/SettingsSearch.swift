@@ -27,17 +27,17 @@ struct SettingsTopic: Identifiable, Equatable {
     static func catalog(loginItem: Bool, terminal: Bool, health: Bool, updates: Bool) -> [Self] {
         var topics: [Self] = []
         if loginItem {
-            topics.append(Self(.general, "Open Aims Usage at login", "startup launch boot restart açılış başlangıç oturum otomatik başlat", .login))
+            topics.append(Self(.general, "Open Aims Usage at login", "startup launch boot restart açılış başlangıç oturum otomatik başlat açılsın bilgisayar açılınca", .login))
         }
         topics += [
             Self(.general, "Show usage in the menu bar", "percent icon percentage menubar highest current visible menü çubuğu kullanım yüzde", .menuBar),
-            Self(.general, "Refresh providers automatically", "quota checks quotas rate frequency intervals minimum time between cache manual sync minutes dakika kota otomatik yenileme sıklığı süre", .refresh),
+            Self(.general, "Refresh providers automatically", "quota checks quotas rate frequency intervals minimum time between cache manual sync minutes dakika kota otomatik yenileme sıklığı süre kontrol yenileniyor often", .refresh),
         ]
         if updates {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
-            Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum"),
+            Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
             Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),
             Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
@@ -53,7 +53,7 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.profiles, "Account menu · default and rotation", "make pause resume switch active varsayılan hesap duraklat"),
             Self(.profiles, "Account menu · verify and limits", "threshold quota clear marks 5h 7d doğrula limit kota"),
             Self(.profiles, "Account menu · log out or remove", "logout delete folder purge çıkış sil kaldır"),
-            Self(.switching, "Account choice and order", "failover rotation strategy soonest reset first priority hesap sırası geçiş"),
+            Self(.switching, "Account choice and order", "failover rotation strategy soonest reset first priority next session chosen fallback hesap sırası geçiş oturum başlar"),
             Self(.switching, "Switch accounts at a usage limit", "failover global threshold 5h 7d quota automatic eşik kota otomatik geçiş", .thresholds),
         ]
         if terminal {
@@ -81,9 +81,27 @@ struct SettingsTopic: Identifiable, Equatable {
             .split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
+    // Prefer literal matches. Retry conversational searches without filler,
+    // keeping unknown words so an unrelated action can never win by default.
+    private static let filler: Set<String> = [
+        "how", "can", "do", "i", "the", "my", "to", "is", "where", "which", "does", "for", "please",
+        "nasil", "nerede", "nereden", "hangi", "icin", "istiyorum", "bir", "ne", "kadar", "sik",
+    ]
+
     static func matches(_ query: String, in catalog: [Self]) -> [Self] {
         let terms = words(query)
         guard !terms.isEmpty else { return [] }
+        let direct = ranked(terms, in: catalog)
+        guard direct.isEmpty else { return direct }
+        let aliases = ["gizlenir": "gizle", "gizlerim": "gizle", "gizlemek": "gizle", "hesapla": "hesap",
+                       "hesabi": "hesap", "sirasini": "sirala", "degistiririm": "degistir",
+                       "kotasi": "kota", "kotasini": "kota", "guncellerim": "guncelleme"]
+        let keywords = terms.filter { !filler.contains($0) }.map { aliases[$0] ?? $0 }
+        guard !keywords.isEmpty, terms != keywords else { return [] }
+        return ranked(keywords, in: catalog)
+    }
+
+    private static func ranked(_ terms: [String], in catalog: [Self]) -> [Self] {
         let providers = ProviderInstallation.supported.filter { provider in
             terms.contains { $0.count >= 3 && (provider.id.hasPrefix($0) || provider.name.lowercased().hasPrefix($0)) }
         }
@@ -129,6 +147,7 @@ enum SettingsTarget: Hashable {
     case dock, display, edge, size, position, hide, pin, percentages, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)
+    case profile(String, String)
 }
 
 extension EnvironmentValues {

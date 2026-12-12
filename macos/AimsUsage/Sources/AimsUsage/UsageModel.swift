@@ -354,9 +354,11 @@ final class UsageModel {
         return nil
     }
 
-    var menuSummary: String? {
+    var menuSummary: String? { menuReading?.label }
+
+    var menuReading: MenuSummary? {
         guard showMenuPercent else { return nil }
-        return MenuSummary.value(snapshot: snapshot, now: summaryDate, globalError: error, hidden: hiddenProviders)
+        return MenuSummary.highest(snapshot: snapshot, now: summaryDate, globalError: error, hidden: hiddenProviders)
     }
 
     @ObservationIgnored private var sessions: SessionsModel?

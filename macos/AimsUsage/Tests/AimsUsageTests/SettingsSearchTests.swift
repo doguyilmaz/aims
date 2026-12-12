@@ -90,3 +90,15 @@ private func search(_ query: String) -> [SettingsTopic] {
         #expect(search(item.title).contains(item))
     }
 }
+
+@MainActor @Test func conversationalSearchPreservesProviderScopeAndUnknownTerms() {
+    #expect(search("How do I hide Codex?").first?.target == .provider("codex"))
+    #expect(search("Claude nasıl gizlenir?").first?.page == .providers)
+    #expect(search("Kiro nasıl güncellerim").first?.page == .tools)
+    #expect(search("How often does Claude refresh?").first?.target == .refresh)
+    #expect(search("Codex hangi hesapla başlar?").first?.page == .switching)
+    #expect(search("Bilgisayar açılınca başlat").first?.target == .login)
+    #expect(search("Where is the AIMS_HOME folder?").first?.target == .dataFolder)
+    #expect(search("how do I").isEmpty)
+    #expect(search("How do I hide an unknown setting?").isEmpty)
+}

@@ -135,6 +135,11 @@ struct UsageSettings: View {
         return section.pages[0]
     }
 
+    private func showProfiles(_ target: SettingsTarget) {
+        open(.profiles, searchResult: true)
+        highlight = target
+    }
+
     private func reveal(_ topic: SettingsTopic) {
         open(topic.page, searchResult: true)
         highlight = topic.target
@@ -198,8 +203,9 @@ struct UsageSettings: View {
         case .general: generalSettings
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
         case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
-        case .accounts: AccountsSettings(model: model, switching: page == .switching, filter: $profileFilter)
-        case .health: HealthSettings(model: model, page: $page)
+        case .accounts:
+            AccountsSettings(model: model, switching: page == .switching, filter: $profileFilter, showProfiles: showProfiles)
+        case .health: HealthSettings(model: model, page: $page, showProfiles: showProfiles)
         case .terminal:
             Form {
                 TerminalCommandSettings()
@@ -208,22 +214,31 @@ struct UsageSettings: View {
         }
     }
 
+    private func menuHint(_ reading: MenuSummary?) -> String {
+        if !model.showMenuPercent { return "Only the Aims icon appears in the menu bar." }
+        if model.allProvidersHidden { return "All providers are hidden. Enable one in Providers." }
+        if model.error != nil { return "Usage unavailable. Try Refresh in the overview." }
+        guard let reading else { return "Waiting for a current usage reading." }
+        return "Highest visible usage · \(ProviderStyle.title(reading.provider))"
+    }
+
     private var generalSettings: some View {
         Form {
             Section {
+                let reading = model.menuReading
                 if showsLoginItem { LoginItemSettings() }
                 HStack(spacing: 12) {
                     SettingsRowLabel("Show usage in the menu bar", "menubar.rectangle",
-                        detail: "Highest current usage among visible providers.")
+                        detail: menuHint(reading))
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         Image(nsImage: model.health.needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage)
-                        if let value = model.menuSummary { Text(value).monospacedDigit() }
+                        if let reading { Text(reading.label).monospacedDigit() }
                     }
                     .fixedSize().padding(.horizontal, 9).frame(height: 26)
                     .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(model.menuSummary.map { "Menu bar preview, \($0)" } ?? "Menu bar icon only")
+                    .accessibilityLabel(reading.map { "Menu bar preview, \($0.label)" } ?? "Menu bar icon only")
                     Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent).labelsHidden()
                 }.settingsTarget(.menuBar)
             }
@@ -232,7 +247,12 @@ struct UsageSettings: View {
                     SettingsRowLabel("Refresh providers automatically", "arrow.triangle.2.circlepath")
                 }.settingsTarget(.refresh)
                 if model.automaticRefresh {
-                    ProviderRefreshSchedule(providers: model.orderedProviders)
+                    if model.orderedProviders.isEmpty {
+                        Text(model.isRefreshing ? "Looking for providers…" : "Check Providers to see which tools are installed.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        ProviderRefreshSchedule(providers: model.orderedProviders)
+                    }
                 }
             } header: {
                 Text("Usage checks")

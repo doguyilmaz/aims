@@ -52,11 +52,9 @@ struct AccountRow: View {
     private func identity(confirmed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text(account.name).fontWeight(.semibold).lineLimit(1).help(account.name)
+                Text(account.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).help(account.name)
                 if account.active {
-                    Text("Default").font(.caption.weight(.medium)).fixedSize()
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(.tint.opacity(0.12), in: Capsule()).foregroundStyle(.tint)
+                    DefaultProfileBadge()
                 }
             }
             let plan = account.plan.flatMap { $0.isEmpty ? nil : ProviderStyle.planLabel(AccountStatus.shortPlan($0)) }

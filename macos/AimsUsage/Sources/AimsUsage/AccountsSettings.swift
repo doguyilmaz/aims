@@ -11,7 +11,10 @@ struct AccountsSettings: View {
     @Environment(\.settingsHighlight) private var highlight
     @Binding var filter: ProfileFilter
 
-    init(model: UsageModel, switching: Bool, filter: Binding<ProfileFilter>) {
+    let showProfiles: (SettingsTarget) -> Void
+
+    init(model: UsageModel, switching: Bool, filter: Binding<ProfileFilter>, showProfiles: @escaping (SettingsTarget) -> Void) {
+        self.showProfiles = showProfiles
         _filter = filter
         self.model = model
         self.switching = switching
@@ -50,7 +53,7 @@ struct AccountsSettings: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                     if switching {
-                        AccountsAdvanced(accounts: accounts)
+                        AccountsAdvanced(accounts: accounts, showProfiles: showProfiles)
                     } else {
                         ForEach(directory.groups) { group in
                             managedGroup(group).settingsTarget(.provider(group.id))
@@ -133,7 +136,7 @@ struct AccountsSettings: View {
                     accounts.clearError(tool.tool, account.name)
                     sheet = .remove(tool, title, account)
                 }
-                .id("\(tool.id)/\(account.id)")
+                .settingsTarget(.profile(tool.id, account.id))
             }
         } headerAction: {
             if capabilities.allows(.login), !filter.onlyAttention {

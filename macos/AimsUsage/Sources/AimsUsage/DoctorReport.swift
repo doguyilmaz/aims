@@ -152,6 +152,15 @@ struct DoctorReport: Decodable {
             let arguments: [String]
         }
 
+        var affectedProfile: SettingsTarget? {
+            let parts = id.split(separator: "/", omittingEmptySubsequences: false)
+            guard status.needsAttention, parts.count == 3, !parts[1].isEmpty,
+                ["login", "duplicate-login", "storage", "home", "isolation"].contains(parts[2])
+            else { return nil }
+            guard let provider = ProviderInstallation.supported.first(where: { $0.id == parts[0] }) else { return nil }
+            return .profile(provider.id, String(parts[1]))
+        }
+
         var diagnosticTitle: String {
             let parts = id.split(separator: "/")
             let providerID = parts.first.map(String.init)

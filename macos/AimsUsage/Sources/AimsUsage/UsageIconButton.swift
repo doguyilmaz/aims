@@ -12,6 +12,7 @@ struct UsageIconButton: View {
     var height: CGFloat = 24
     var role: ButtonRole?
     let action: @MainActor () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     var body: some View {
@@ -28,6 +29,7 @@ struct UsageIconButton: View {
                     UsageControlSymbol(icon: icon, fittedSize: symbolSize)
                 }
             }.frame(width: 16, height: 16)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: busy)
         }
         .buttonStyle(
             UsageIconButtonStyle(selected: selected, hovered: hovered, tint: tint, width: width, height: height)

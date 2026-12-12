@@ -3,6 +3,7 @@ import UsageCore
 
 struct AccountsAdvanced: View {
     let accounts: AccountsModel
+    let showProfiles: (SettingsTarget) -> Void
 
     private var tools: [ToolAccounts] {
         accounts.tools.filter { tool in
@@ -40,8 +41,12 @@ struct AccountsAdvanced: View {
                         Text(error).font(.caption).foregroundStyle(.orange)
                     }
                 }.padding(12)
-            } headerAction: { EmptyView() }
-            .disabled(accounts.readOnly || accounts.isBusy(tool.tool))
+                    .disabled(accounts.readOnly || accounts.isBusy(tool.tool))
+            } headerAction: {
+                if accounts.error == nil, !accounts.isBusy(tool.tool), let choice = SessionChoice(tool) {
+                    SessionChoiceButton(choice: choice) { showProfiles(.profile(tool.id, choice.name)) }
+                }
+            }
             .settingsTarget(.provider(tool.id))
         }
     }
@@ -64,17 +69,20 @@ struct AccountsAdvanced: View {
         let names = tool.profiles.map(\.name)
         return VStack(alignment: .leading, spacing: 4) {
             Text(tool.strategy == "reset-first"
-                ? "If resets match, use this order. The first account is the default."
-                : "Account order · first is the default")
+                ? "Account order · used when resets match"
+                : "Account order · first available account")
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(Array(tool.profiles.enumerated()), id: \.element.id) { index, profile in
                 HStack(spacing: 8) {
                     Text("\(index + 1)").monospacedDigit().font(.callout).foregroundStyle(.secondary)
-                        .frame(minWidth: 14, alignment: .trailing)
+                        .frame(minWidth: names.count > 9 ? 20 : 14, alignment: .trailing)
                     Text(profile.name).lineLimit(1).truncationMode(.middle).help(profile.name)
+                    if profile.active { DefaultProfileBadge() }
                     Spacer(minLength: 4)
                     let status = AccountAvailability(profile)
-                    if status != .ready { AccountStatusLabel(status: status) }
+                    if status != .ready {
+                        AccountStatusLabel(status: status).frame(maxWidth: 250, alignment: .trailing)
+                    }
                     moveButton("up", tool: tool.tool, names: names, index: index, destination: index - 1)
                     moveButton("down", tool: tool.tool, names: names, index: index, destination: index + 1)
                 }
