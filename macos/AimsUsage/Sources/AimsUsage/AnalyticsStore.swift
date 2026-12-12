@@ -105,11 +105,12 @@ final class AnalyticsStore {
         let sample = model.fixtureURL != nil || model.isDemo
         do {
             let result: TokenReport
+            let interval = days == 0 ? Calendar.current.component(.day, from: Date.now) : days
             if sample {
                 simulate(args)
-                result = TokenReport.sample(days: days, group: group, provider: provider, preferences: preview)
+                result = TokenReport.sample(days: interval, group: group, provider: provider, preferences: preview)
             } else {
-                var command = ["tokens"] + args + ["--json", "--days", String(days), "--group", group]
+                var command = ["tokens"] + args + ["--json", "--days", String(interval), "--group", group]
                 if !provider.isEmpty { command += ["--provider", provider] }
                 if cached { command.append("--cached") }
                 if health { command.append("--health") }
@@ -128,6 +129,13 @@ final class AnalyticsStore {
         } catch is CancellationError {
         } catch {
             if revision == tag {
+                if let previous = report, previous.Settings.Enabled {
+                    provider = previous.Provider
+                    group = previous.Group
+                    if previous.Days.count != (days == 0 ? Calendar.current.component(.day, from: Date.now) : days) {
+                        days = previous.Days.count
+                    }
+                }
                 self.error =
                     "Couldn’t read the local report. Check the CLI and data folder under Terminal. Any previous reading is retained."
             }

@@ -93,6 +93,14 @@ struct AnalyticsView: View {
                 if page == .capacity || store.report?.Settings.Enabled != true {
                     await store.load(model, cached: store.report != nil, health: page == .capacity)
                 }
+                guard page == .capacity, !sample else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                    guard NSApp.isActive, NSApp.keyWindow != nil, store.report?.Settings.Enabled == true,
+                          !store.busy else { continue }
+                    let active = store.report?.Live.contains { $0.State == "running" } == true
+                    await store.load(model, cached: !active, health: true)
+                }
             }
             .alert("Clear local analytics?", isPresented: $showClear) {
                 Button("Cancel", role: .cancel) {}
@@ -140,7 +148,8 @@ struct AnalyticsView: View {
                         Text("7d").tag(7)
                         Text("30d").tag(30)
                         Text("90d").tag(90)
-                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 220)
+                        Text("Month").tag(0)
+                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 264).help("Month starts on the first day of this calendar month.")
                 }
                 if r.Total.Records > 0 {
                     HStack(spacing: 12) {
