@@ -44,16 +44,29 @@ Before setup, refresh or removal changes an MCP registration, aims retains a pri
 
 Skill updates preserve previous text in a private `.aims-skill-*.bak` beside the installed `aims` skill directory. Externally managed symlinks are left to their owner; uninstall recognizes previously bundled skill versions and keeps edited skills, backups and user additions. Automatic pre-session refresh shares the profile lifecycle lock with setup, logout, purge and clean, so an integration write cannot recreate a home after its removal transaction. `aims doctor --check` diagnoses stale skills and MCP settings without starting a provider session. Use the indicated setup command to update those integrations deliberately.
 
-## Claude Code plugin
+## Optional plugins
 
-Instead of `aims setup`, Claude Code users can install the MCP server and skill as a plugin. aims itself must be installed and on your `PATH`:
+For a Mac with several accounts, start with `aims setup`. It knows the profile homes, can register an absolute executable path and refreshes installed integrations after upgrades. If the skill and server already work, leave them in place.
+
+For users who prefer their client’s plugin manager, this repository also packages the same skill and local MCP server. Choose one installation method per client to avoid duplicate tools. Both plugins require the `aims` executable on the client’s PATH. Installing a plugin does not add profiles, run a login, register shell integration, turn on token history or start automatic failover. Launch sessions through aims for supervised moves.
+
+### Claude Code
 
 ```text
 /plugin marketplace add doguyilmaz/aims
 /plugin install aims@aims
 ```
 
-Use one or the other. With both, the model sees the tools twice.
+### Codex
+
+```sh
+codex plugin marketplace add doguyilmaz/aims
+codex plugin add aims@aims
+```
+
+For a local checkout, replace `doguyilmaz/aims` with the absolute checkout path. The repository catalog offers the `skills` directory as an optional package. Its Codex manifest loads the same `aims/SKILL.md` that the CLI embeds. The MCP configuration forwards variable names for the running session, profile pins and homes, with the same 3,660-second timeout as setup. It contains no credentials.
+
+Restart the client and check that the skill and one aims server are available. Use cached `aims_status` for a check without a model call. Use the client’s plugin manager to update or uninstall a plugin. Keep `aims clean` for integrations installed by aims itself.
 
 ## Status line
 

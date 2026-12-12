@@ -6,9 +6,10 @@ description: Manage several Claude Code and Codex accounts (personal, work) with
 # aims: several Claude Code and Codex accounts on one machine
 
 aims keeps each account's login in its own config folder (`CLAUDE_CONFIG_DIR`
-or `CODEX_HOME`) and links everything else (conversations, history, settings,
-skills, MCP servers) to the shared `~/.claude` or `~/.codex`. Switching needs no
-logout, and a conversation started on one account can continue on another.
+or `CODEX_HOME`). By default, settings and conversations link to the shared
+`~/.claude` or `~/.codex`. A profile using `share: settings`, `share: none` or
+custom exclusions may have private history. Check sharing before promising a
+cross-account resume. Never copy login files to make a conversation visible.
 
 ## What a running session can and cannot do
 
@@ -41,11 +42,17 @@ Prefer the MCP tools when they are available: `aims_status`, `aims_switch`,
 `aims_failover`, `aims_move`, `aims_clear`, `aims_run`, `aims_login_help`. Codex may not list
 them up front: look for `mcp__aims__aims_status` and the rest among its deferred
 tools (in `exec`, `ALL_TOOLS`; call `await tools.mcp__aims__aims_status({})`).
+Plugin installations can namespace tools. Match the available tool names by
+suffix and use one server. Do not install a second copy over a working setup.
+Start with cached status. A live check can contact providers, and `aims_run`
+starts a model request. Never use it as a connectivity test.
+
 Otherwise use the CLI:
 
 | Task | Command |
 | --- | --- |
 | Accounts, logins, plan usage | `aims status` (`--live` asks the providers, `--json` for scripts) |
+| Local token counts | `aims tokens today --cached --json` or `aims tokens --days 7 --group model --cached --json`. State the period and coverage. Disabled or missing data is unknown. Do not enable indexing without consent. API equivalents are estimates, separate from quota and payments. |
 | All provider limits and normal/banked resets | `aims usage --json`; `--refresh` updates free quota readers without a model prompt (Claude uses the profile's existing OAuth access without renewing it) |
 | Personal reset reminder | `aims usage reset add <provider> <row-id> --at <RFC3339> --label <text>`; this never changes provider quota |
 | Switch the account for new sessions in this project | `aims use work` (every tool) or `aims use claude work`; `--global` for every folder |

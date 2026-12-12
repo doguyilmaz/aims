@@ -30,7 +30,7 @@
 - **Separate logins.** Each account logs in once, into its own folder. Share history and settings, or keep them private.
 - **Your thresholds.** Switch before a window is full: `aims failover threshold --5h 90 --7d 98`, or per account with `aims failover threshold claude work --7d 80` (95% by default).
 - **Pin or hold.** `aims claude@work` keeps one session on work. `aims hold claude work` keeps an account out of automatic choices; starting it by name still works.
-- **Inside the tools.** `aims setup` adds a skill and an MCP server so Claude Code and Codex can check and switch accounts themselves, plus a Claude Code status line with account and plan usage.
+- **Inside the tools.** `aims setup` adds a skill and an MCP server so Claude Code and Codex can check and switch accounts themselves, with an optional Claude Code status line. Both tools also offer [client-managed plugins](docs/content/ai-integration.md#optional-plugins).
 - **Logins that last.** `aims keepalive on` renews logins hourly before an unused account loses them.
 - **Editors and SDKs.** `aims bridge install` creates dedicated CLI launchers so other coding apps run on your aims accounts; `aims bridge` shows what they share.
 - **See your limits.** `aims usage` shows quotas, reset times and banked resets, in the terminal, the macOS menu bar and the Edge Dock.
