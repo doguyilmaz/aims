@@ -96,26 +96,6 @@ struct AnalyticsView: View {
             .sheet(isPresented: $showPlan) { PlanEditor(plan: plan) { run($0) } }
     }
 
-    private var periodPicker: some View {
-        Picker(
-            "Period",
-            selection: Binding(
-                get: { store.days },
-                set: {
-                    store.days = $0
-                    run(cached: true)
-                })
-        ) {
-            Text("Today").tag(1)
-            Text("7d").tag(7)
-            Text("14d").tag(14)
-            Text("30d").tag(30)
-            Text("90d").tag(90)
-            Text("1y").tag(365)
-            Text("Month").tag(0)
-        }.labelsHidden()
-    }
-
     @ViewBuilder private func activity(_ r: TokenReport) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
@@ -135,12 +115,10 @@ struct AnalyticsView: View {
                         }
                     }.labelsHidden().fixedSize()
                     Spacer(minLength: 4)
-                    ViewThatFits(in: .horizontal) {
-                        periodPicker.pickerStyle(.segmented).fixedSize()
-                        periodPicker.pickerStyle(.segmented).controlSize(.small).fixedSize()
-                        periodPicker.pickerStyle(.menu)
+                    ActivityPeriodPicker(days: store.days, provider: store.provider) {
+                        store.days = $0
+                        run(cached: true)
                     }
-                    .help("90d and 1y show a daily calendar. 1y covers 365 days. Month starts on the first of this month.")
                 }
                 if r.Total.Records > 0 {
                     HStack(spacing: 12) {
@@ -435,5 +413,53 @@ struct AnalyticsView: View {
                 "Fees and extra credit purchases are entered manually in USD. API equivalent is an estimate. Unassigned tokens can hide plan activity."
             )
         }
+    }
+}
+
+/// Keep one stable set of buttons while the provider and chart height change.
+/// Swapping AppKit segmented controls mid-press can leave a tracking loop active.
+private struct ActivityPeriodPicker: View {
+    let days: Int
+    let provider: String
+    let select: (Int) -> Void
+    @State private var hovered: Int?
+
+    private let periods = [
+        (1, "Today", "Today in local time"),
+        (7, "7d", "Last 7 days"),
+        (14, "14d", "Last 14 days, matching Dock details"),
+        (30, "30d", "Last 30 days"),
+        (90, "90d", "Daily calendar for the last 90 days"),
+        (365, "1y", "Daily calendar for the last 365 days"),
+        (0, "Month", "From the first day of this month through today")
+    ]
+
+    var body: some View {
+        let tint = AnalyticsPalette.tint(provider)
+        HStack(spacing: 2) {
+            ForEach(periods, id: \.0) { count, title, hint in
+                let active = days == count
+                Button {
+                    if !active { select(count) }
+                } label: {
+                    Text(title).font(.system(size: 12, weight: active ? .semibold : .regular))
+                        .lineLimit(1).fixedSize()
+                        .frame(minWidth: title.count > 3 ? 46 : 30, maxWidth: .infinity, minHeight: 24)
+                        .background(active ? tint.opacity(0.22) : Color.primary.opacity(hovered == count ? 0.08 : 0),
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .overlay {
+                            if active { RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.45)) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .help(hint)
+                .onHover { inside in hovered = inside ? count : nil }
+            }
+        }
+        .padding(2).background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: 350)
+        .accessibilityElement(children: .contain).accessibilityLabel("Period")
     }
 }
