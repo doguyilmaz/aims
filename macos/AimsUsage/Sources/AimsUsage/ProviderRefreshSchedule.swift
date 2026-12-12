@@ -12,18 +12,21 @@ struct ProviderRefreshSchedule: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 36)], spacing: 12) {
                     ForEach(scheduled) { provider in
                         if let interval = provider.refreshInterval {
+                            let duration = interval.isMultiple(of: 60) ? "\(interval / 60) min" : "\(interval) sec"
                             HStack(spacing: 8) {
                                 ProviderMark(id: provider.id, size: 17).accessibilityHidden(true)
                                 Text(ProviderStyle.title(provider))
                                 Spacer(minLength: 4)
-                                Text(interval.isMultiple(of: 60) ? "\(interval / 60) min" : "\(interval) sec")
+                                Text(duration)
                                     .monospacedDigit().fixedSize().foregroundStyle(.secondary)
                             }
-                            .accessibilityElement(children: .combine)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(ProviderStyle.title(provider))
+                            .accessibilityValue(duration)
                             .help(reason(for: provider.id))
                         }
                     }
-                }
+                }.accessibilityElement(children: .contain)
             }.padding(.vertical, 4)
         }
     }

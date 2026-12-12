@@ -54,6 +54,7 @@ struct AccountsSettings: View {
                 }
                 .frame(maxWidth: 704)
                 .padding(20)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
             .id(switching)
             .onChange(of: accounts.loaded) {
