@@ -5,13 +5,12 @@ struct AppUpdateSettings: View {
 
     var body: some View {
         if updater.isConfigured {
-            Toggle(
-                "Automatically check for app updates",
-                isOn: Binding(
-                    get: { updater.automaticChecks }, set: { updater.setAutomaticChecks($0) })).settingsTarget(.updates)
+            Toggle(isOn: Binding(get: { updater.automaticChecks }, set: { updater.setAutomaticChecks($0) })) {
+                SettingsRowLabel("Automatically check for app updates", "arrow.down.circle")
+            }.settingsTarget(.updates)
             HStack {
-                Text("Includes the app, Edge Dock and bundled CLI.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Includes Aims Usage and the bundled CLI.")
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 CheckForUpdatesButton(updater: updater)
             }

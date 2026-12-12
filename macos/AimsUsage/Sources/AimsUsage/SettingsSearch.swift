@@ -69,7 +69,7 @@ struct SettingsTopic: Identifiable, Equatable {
                 Self(.tools, "Provider CLI updates", "upgrade version tools sürüm güncelleme"),
                 Self(.checks, "Shell integration", "setup zsh bash fish hooks kurulum entegrasyon", .shell),
                 Self(.checks, "Provider sign-in renewal", "login keepalive background hourly arka plan oturum yenileme", .renewal),
-                Self(.checks, "Check sign-ins and repair issues", "doctor diagnostics fix shared links verify error hata tanılama onar"),
+                Self(.checks, "Check sign-ins and repair issues", "setup doctor diagnostics fix shared links verify error hata tanılama onar"),
             ]
         }
         return topics
@@ -113,45 +113,6 @@ struct SettingsTopic: Identifiable, Equatable {
             }
             return (result, score)
         }.sorted { $0.1 > $1.1 }.map(\.0)
-    }
-}
-
-struct SettingsResults: View {
-    let matches: [SettingsTopic]
-    let selected: Int
-    let open: (SettingsTopic) -> Void
-
-    var body: some View {
-        if matches.isEmpty {
-            ContentUnavailableView("No matching settings", systemImage: "magnifyingglass",
-                description: Text("Try “login”, “Dock” or “quota”."))
-        } else {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(matches.enumerated()), id: \.element.id) { index, item in
-                            Button { open(item) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: item.page.section.symbol)
-                                        .foregroundStyle(item.page.section.tint).frame(width: 24)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.title)
-                                        Text(item.location).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: selected == index ? "return" : "chevron.right")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                .padding(10).contentShape(Rectangle())
-                                .background(Color.accentColor.opacity(selected == index ? 0.12 : 0), in: .rect(cornerRadius: 8))
-                            }
-                            .buttonStyle(.plain).id(index)
-                        }
-                    }.padding(.horizontal, 16)
-                }.onChange(of: selected) { scroll.scrollTo(selected) }
-                .onChange(of: matches) { scroll.scrollTo(0, anchor: .top) }
-            }
-        }
     }
 }
 

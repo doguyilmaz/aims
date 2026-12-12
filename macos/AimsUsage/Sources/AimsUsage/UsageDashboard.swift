@@ -17,8 +17,9 @@ struct UsageDashboard: View {
     var body: some View {
         VStack(spacing: 0) {
             header.frame(height: UsageOverviewLayout.headerHeight)
+                .overlay(alignment: .bottom) { Divider() }
             ScrollView {
-                content.padding(16)
+                content.padding(.horizontal, 16).padding(.vertical, 12)
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: ContentHeightKey.self, value: geometry.size.height)
@@ -30,6 +31,7 @@ struct UsageDashboard: View {
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
             .scrollBounceBehavior(.basedOnSize)
             footer.frame(height: UsageOverviewLayout.footerHeight)
+                .overlay(alignment: .top) { Divider() }
         }
         .onPreferenceChange(ContentHeightKey.self) { value in
             guard value > 0 else { return }
@@ -106,7 +108,6 @@ struct UsageDashboard: View {
                 title: model.overviewPresentation.isPinned ? "Unpin overview" : "Pin overview",
                 icon: model.overviewPresentation.isPinned ? .pinned : .pin,
                 selected: model.overviewPresentation.isPinned, action: togglePin)
-            UsageIconButton(title: "Close overview", icon: .close, action: close)
             Menu {
                 Button(
                     model.edgeDockEnabled ? "Hide Edge Dock" : "Show Edge Dock",
@@ -149,6 +150,7 @@ struct UsageDashboard: View {
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)
             .help("More").accessibilityLabel(model.health.needsAttention ? "More, health needs attention" : "More")
+            UsageIconButton(title: "Close overview", icon: .close, action: close)
         }
         .buttonStyle(.borderless).font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 16)
@@ -180,9 +182,9 @@ struct UsageDashboard: View {
                 }.buttonStyle(.borderless).help("Your reset reminders")
                     .popover(isPresented: $showingReminders) { ReminderListView(model: model).frame(width: 330) }
             }
-            UsageIconButton(title: "Settings", icon: .settings) {
-                showSettings()
-            }
+            Button(action: showSettings) {
+                Label("Settings", systemImage: "gearshape")
+            }.buttonStyle(.borderless).help("Open settings")
         }
         .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 16)
     }

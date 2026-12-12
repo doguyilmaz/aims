@@ -50,38 +50,36 @@ struct ProviderSettings: View {
                             "chevron.down", provider: provider, to: index + 2,
                             disabled: index == providers.count - 1)
                     }
+                    let hidden = model.isProviderHidden(provider.id)
+                    ProviderMark(id: provider.id, size: 22).opacity(hidden ? 0.45 : 1)
+                    Text(ProviderStyle.title(provider)).fontWeight(.medium)
+                        .foregroundStyle(hidden ? .secondary : .primary)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 12) {
+                        if model.dockAccount(for: provider).canChoose(in: provider) {
+                            accountPicker(provider)
+                        }
+                        DockFocusPicker(model: model, provider: provider, title: "Dock limit")
+                            .labelsHidden()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .controlSize(.small)
+                    .opacity(hidden ? 0.65 : 1)
+                    Divider().frame(height: 20)
                     Toggle(
                         "Show \(ProviderStyle.title(provider))",
                         isOn: Binding(
                             get: { !model.isProviderHidden(provider.id) },
                             set: { model.setProvider(provider.id, hidden: !$0) })
                     )
-                    .labelsHidden().controlSize(.mini)
+                    .labelsHidden().controlSize(.regular)
                     .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
-                    let hidden = model.isProviderHidden(provider.id)
-                    ProviderMark(id: provider.id, size: 20).opacity(hidden ? 0.4 : 1)
-                    Text(ProviderStyle.title(provider)).frame(minWidth: 84, alignment: .leading)
-                        .foregroundStyle(hidden ? .secondary : .primary)
-                    Spacer()
-                    if model.dockAccount(for: provider).canChoose(in: provider) {
-                        accountPicker(provider).settingsPickerSizing(width: 126)
-                    }
-                    DockFocusPicker(model: model, provider: provider, title: "Limit")
-                        .labelsHidden().settingsPickerSizing(width: 144)
-                        .help("Limit window shown in Edge Dock")
                 }.settingsTarget(.provider(provider.id))
             }
         } header: {
-            HStack(spacing: 10) {
-                Text("Show & reorder")
-                Spacer()
-                Text("Dock account").frame(width: 126)
-                Text("Dock limit").frame(width: 144)
-            }
+            Text("Menu bar & Edge Dock")
         } footer: {
-            Text(
-                "Hidden providers still refresh. Automatic shows the most constrained window."
-            )
+            Text("Arrows change the order. The Dock menus select an account and usage window. Hidden providers still refresh.")
         }
     }
 
@@ -92,7 +90,7 @@ struct ProviderSettings: View {
             guard let source = model.orderedProviders.firstIndex(where: { $0.id == provider.id }) else { return }
             model.moveProviders(from: IndexSet(integer: source), to: destination)
         } label: {
-            Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 11)
+            Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 15)
         }
         .buttonStyle(.borderless).disabled(disabled)
         .accessibilityLabel("Move \(ProviderStyle.title(provider)) \(symbol == "chevron.up" ? "up" : "down")")
@@ -107,8 +105,8 @@ struct ProviderSettings: View {
                 set: { model.setDockAccount($0, for: provider) })
         ) {
             ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
-                Text(account.title(in: provider)).tag(account)
+                Label(account == .all ? "All accounts" : account.title(in: provider), systemImage: "person").tag(account)
             }
-        }.labelsHidden().help("Account shown in Edge Dock")
+        }.labelsHidden().help("Account shown in Edge Dock").frame(maxWidth: 128, alignment: .trailing)
     }
 }

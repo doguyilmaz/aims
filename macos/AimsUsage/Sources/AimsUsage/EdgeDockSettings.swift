@@ -8,15 +8,19 @@ struct EdgeDockSettings: View {
         Form {
             if behavior {
                 Section {
-                    Toggle("Automatically hide", isOn: $model.edgeDockAutoHide).settingsTarget(.hide)
+                    Toggle(isOn: $model.edgeDockAutoHide) {
+                        SettingsRowLabel("Automatically hide", "eye.slash")
+                    }.settingsTarget(.hide)
                     if model.edgeDockAutoHide {
                         HStack(alignment: .center) {
-                            Text("Hidden marker")
+                            SettingsRowLabel("Hidden marker", "rectangle.righthalf.inset.filled")
                             Spacer()
                             EdgeDockMarkerPicker(model: model)
                         }
                     }
-                    Toggle("Pin Edge Dock", isOn: $model.edgeDockPinned).settingsTarget(.pin)
+                    Toggle(isOn: $model.edgeDockPinned) {
+                        SettingsRowLabel("Pin Edge Dock", "pin")
+                    }.settingsTarget(.pin)
                 } header: {
                     Text("Behavior")
                 } footer: {
@@ -45,10 +49,10 @@ struct EdgeDockSettings: View {
                 }
             } else {
                 Section {
-                    Toggle("Show Edge Dock", isOn: $model.edgeDockEnabled).settingsTarget(.dock)
-                    if !model.dockDisplays.isEmpty { DockDisplayPicker(model: model) }
-                    Toggle("Follow primary display", isOn: followPrimary).settingsTarget(.display)
-                        .help("Follow the primary display chosen in macOS. Select a monitor to keep the Dock there.")
+                    Toggle(isOn: $model.edgeDockEnabled) {
+                        SettingsRowLabel("Show Edge Dock", "sidebar.right")
+                    }.settingsTarget(.dock)
+                    DockDisplayPicker(model: model).settingsTarget(.display)
                     if !model.dockDisplays.isEmpty && !model.edgeDockDisplay.isConnected(in: model.dockDisplays) {
                         Text("Selected display is disconnected. Using the primary display until it reconnects.")
                             .foregroundStyle(.secondary)
@@ -85,17 +89,5 @@ struct EdgeDockSettings: View {
                 }
             }
         }.formStyle(.grouped).toggleStyle(.switch)
-    }
-
-    private var followPrimary: Binding<Bool> {
-        Binding(
-            get: { model.edgeDockDisplay == .primary },
-            set: { follow in
-                if follow {
-                    model.edgeDockDisplay = .primary
-                } else if let display = model.edgeDockDisplay.resolve(in: model.dockDisplays) {
-                    model.edgeDockDisplay = .display(display.id)
-                }
-            })
     }
 }

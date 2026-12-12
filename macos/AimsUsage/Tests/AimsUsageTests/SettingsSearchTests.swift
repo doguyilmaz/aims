@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import Testing
 
 @testable import AimsUsage
@@ -26,10 +28,35 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("codex").first?.page == .providers)
     #expect(search("clau").first?.target == .provider("claude"))
     #expect(search("Kiro login").first?.page == .profiles)
-    #expect(search("agy upgrade").first?.location == "Health → Tools & updates → Antigravity")
+    #expect(search("agy upgrade").first?.location == "Health → CLI updates → Antigravity")
     #expect(search("Claude interval").first?.target == .refresh)
     #expect(search("opencode guncelleme").first?.target == .provider("opencode"))
     #expect(search("codex data folder").isEmpty)
+}
+
+@MainActor @Test func settingsFieldRoutesNavigationAndLeavesTextEditingToAppKit() {
+    var events: [String] = []
+    var query = "kota"
+    let field = SettingsQueryField(
+        query: Binding(get: { query }, set: { query = $0 }), focused: .constant(true),
+        move: { events.append("move \($0)") },
+        submit: { events.append("submit") }, cancel: { events.append("cancel") })
+    let coordinator = field.makeCoordinator()
+    let control = NSTextField()
+    let editor = NSTextView()
+    func handle(_ command: Selector) -> Bool {
+        coordinator.control(control, textView: editor, doCommandBy: command)
+    }
+    #expect(handle(#selector(NSResponder.moveDown(_:))))
+    #expect(handle(#selector(NSResponder.moveUp(_:))))
+    #expect(handle(#selector(NSResponder.insertNewline(_:))))
+    #expect(handle(#selector(NSResponder.cancelOperation(_:))))
+    #expect(!handle(#selector(NSResponder.moveLeft(_:))))
+    control.stringValue = ""
+    coordinator.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: control))
+    #expect(query.isEmpty)
+    #expect(!handle(#selector(NSResponder.moveDown(_:))))
+    #expect(events == ["move 1", "move -1", "submit", "cancel"])
 }
 
 @MainActor @Test func settingsSearchRespectsBuildAndCoversEveryPage() {

@@ -60,10 +60,9 @@ struct LoginItemSettings: View {
         Group {
             switch model.status {
             case .enabled, .notRegistered:
-                Toggle(
-                    "Open Aims Usage at login",
-                    isOn: Binding(get: { model.status == .enabled }, set: { model.setEnabled($0) })
-                )
+                Toggle(isOn: Binding(get: { model.status == .enabled }, set: { model.setEnabled($0) })) {
+                    SettingsRowLabel("Open Aims Usage at login", "power")
+                }
                 .settingsTarget(.login)
                 .help("Show Aims Usage in the menu bar when you sign in to your Mac.")
             case .requiresApproval:

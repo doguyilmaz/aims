@@ -16,7 +16,9 @@ struct DockFocusPicker: View {
                 set: { model.setDockFocus($0, for: provider.id) })
         ) {
             ForEach(DockWindowFocus.options(for: provider, including: selected)) { focus in
-                Text(focus.title + (reported.contains(focus) ? "" : " · Not reported")).tag(focus)
+                let name = focus == .automatic ? "Auto limit" : focus.title
+                Label(name + (reported.contains(focus) ? "" : " · Not reported"), systemImage: "gauge.with.dots.needle.50percent")
+                    .tag(focus)
             }
         } label: {
             if showsProviderMark {
@@ -28,5 +30,7 @@ struct DockFocusPicker: View {
                 Text(title)
             }
         }
+        .frame(maxWidth: 142, alignment: .trailing)
+        .help("Auto limit shows the window closest to its limit.")
     }
 }

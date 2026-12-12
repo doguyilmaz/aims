@@ -59,12 +59,12 @@ enum SettingsPage: String, CaseIterable {
     case general = "General"
     case providers = "Providers"
     case placement = "Placement"
-    case behavior = "Behavior & alerts"
+    case behavior = "Behavior"
     case profiles = "Profiles"
     case switching = "Switching"
     case terminal = "Terminal"
-    case tools = "Tools & updates"
-    case checks = "Setup & checks"
+    case tools = "CLI updates"
+    case checks = "Checks"
 
     var section: UsageSettingsSection {
         switch self {

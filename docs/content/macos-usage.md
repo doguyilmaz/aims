@@ -24,13 +24,13 @@ With no managed accounts, the overview shows a **Setup** card. It lists the tool
 
 ## Find a setting
 
-Open Settings from the gear in the overview. Press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Select a result to open its page. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
+Open Settings from the gear in the overview. Press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Use **↑** and **↓** to select a result, then press **Return** to open it. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
 
 ## Open at login
 
 Turn on **Settings → General → Open Aims Usage at login** to start the menu app when you sign in to your Mac. If macOS asks for approval, choose **Open Login Items…** and allow Aims Usage in System Settings. The switch follows the macOS setting. Quitting the app stops it until you open it again or sign in next time.
 
-**Settings → Health → Setup & checks → Provider sign-in renewal** runs `aims keepalive` at login and hourly to renew expiring provider sessions. Renewing a Claude Code sign-in can use a small amount of quota for a short Haiku request. The command exits after each check. You can enable either feature independently.
+**Settings → Health → Checks → Provider sign-in renewal** runs `aims keepalive` at login and hourly to renew expiring provider sessions. Renewing a Claude Code sign-in can use a small amount of quota for a short Haiku request. The command exits after each check. You can enable either feature independently.
 
 ## Make it yours
 
@@ -39,17 +39,17 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Provider order | Settings → Providers |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
 | Screen, edge, size and position | Settings → Edge Dock → Placement |
-| Hide the Dock until needed | Edge Dock → Behavior & alerts → Automatically hide |
-| Used or Remaining | Edge Dock → Behavior & alerts, or Dock options |
-| Yellow and red reset warnings | Edge Dock → Behavior & alerts → Reset alerts |
+| Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
+| Used or Remaining | Edge Dock → Behavior, or Dock options |
+| Yellow and red reset warnings | Edge Dock → Behavior → Reset alerts |
 | Add a Claude or Codex account | Settings → Accounts → Profiles → Add account |
 | Check which login an account uses | Settings → Accounts → Profiles → account menu → Verify |
 | Choose the account for new sessions | Settings → Accounts → Profiles → account menu → Make default |
 | Keep an account out of automatic switching | Settings → Accounts → Profiles → account menu → Pause rotation |
 | Change account choice or order | Settings → Accounts → Switching |
 | Set when aims switches accounts | Settings → Accounts → Switching → Every account, or account menu → Limits |
-| Update a provider CLI | Settings → Health → Tools & updates |
-| Check shared folders and integrations | Settings → Health → Setup & checks |
+| Update a provider CLI | Settings → Health → CLI updates |
+| Check shared folders and integrations | Settings → Health → Checks |
 | Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
 **Settings → Accounts** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
@@ -58,7 +58,7 @@ A paused account stays available for an explicit `@profile` start. In **Switchin
 
 The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
 
-If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
+Choose **Follow primary** or select a specific display in **Edge Dock → Placement**. If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
 
 ## Health
 

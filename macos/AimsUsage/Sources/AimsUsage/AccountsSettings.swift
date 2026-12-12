@@ -52,7 +52,7 @@ struct AccountsSettings: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24).padding(.vertical, 8)
+                .padding(20)
             }
             .id(switching)
             .onChange(of: accounts.loaded) {
@@ -166,10 +166,10 @@ struct AccountsSettings: View {
             let subject = issues.count == 1 ? "1 account needs" : "\(issues.count) accounts need"
             let message = logins.isEmpty ? "\(subject) attention" : "\(subject) a new login"
             HStack(spacing: 8) {
-                Label("\(message) · \(first.name)", systemImage: "exclamationmark.circle.fill")
+                Label(issues.count == 1 ? "\(message) · \(first.name)" : message, systemImage: "exclamationmark.circle.fill")
                     .foregroundStyle(.orange)
                 Spacer()
-                Button("Show") {
+                Button(issues.count == 1 ? "Show" : "Show first") {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                         scroll.scrollTo(first.id, anchor: .center)
                     }

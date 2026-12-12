@@ -37,7 +37,7 @@ struct AccountRow: View {
                     .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12).padding(.vertical, 9)
         .confirmationDialog("Log \(account.name) out?", isPresented: $confirmsLogout) {
             Button("Log out", role: .destructive) { Task { await accounts.logout(tool.tool, account.name) } }
         } message: {
@@ -55,7 +55,7 @@ struct AccountRow: View {
                 if account.active {
                     Text("Default").font(.caption2.weight(.medium))
                         .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(.green.opacity(0.15), in: Capsule()).foregroundStyle(.green)
+                        .background(.tint.opacity(0.12), in: Capsule()).foregroundStyle(.tint)
                 }
             }
             let plan = account.plan.flatMap { $0.isEmpty ? nil : ProviderStyle.planLabel(AccountStatus.shortPlan($0)) }
@@ -113,10 +113,10 @@ struct AccountRow: View {
                     .help(AccountCommand.help(AccountCommand.remove(tool.tool, account.name, purge: false)))
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "ellipsis.circle")
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)
-        .accessibilityLabel("\(title) \(account.name) account actions")
+        .help("Account actions").accessibilityLabel("\(title) \(account.name) account actions")
     }
 
     private func verification(_ verified: VerifiedAccount) -> some View {

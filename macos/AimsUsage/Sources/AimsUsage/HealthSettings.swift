@@ -24,11 +24,19 @@ struct HealthSettings: View {
                         let diagnostics = report.diagnostics
                         setupSection(report, showsVersion: diagnostics.isEmpty)
                         if !diagnostics.isEmpty {
+                            let byTitle = Dictionary(grouping: diagnostics, by: \.diagnosticTitle)
                             Section {
                                 ForEach(Array(diagnostics.enumerated()), id: \.offset) { _, check in
                                     HStack {
                                         Label {
-                                            Text(check.diagnosticTitle)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(check.diagnosticTitle)
+                                                if (byTitle[check.diagnosticTitle]?.count ?? 0) > 1 {
+                                                    Text(check.message)
+                                                        .font(.caption).foregroundStyle(.secondary)
+                                                        .lineLimit(2).truncationMode(.middle)
+                                                }
+                                            }
                                         } icon: {
                                             HealthStatusIcon(status: check.status)
                                         }
@@ -38,7 +46,7 @@ struct HealthSettings: View {
                                     }
                                 }
                             } header: {
-                                Text(report.needsAttention ? "Checks needing attention" : "Check details")
+                                Text("Check details")
                             } footer: {
                                 versionFooter(report)
                             }

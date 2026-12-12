@@ -17,7 +17,7 @@ struct NativeAccountRow: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(plan ?? "CLI account").fontWeight(.semibold)
-                Text("the account signed in to \(cli)").font(.callout).foregroundStyle(.secondary)
+                Text("Account from \(cli)").font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             AccountStatusLabel(status: provider.map { AccountAvailability($0) } ?? .readingUnavailable(nil))
@@ -31,7 +31,7 @@ struct NativeAccountRow: View {
                     .disabled(readOnly || model.fixtureURL != nil || model.isRefreshing)
                     .help("aims usage \(id) --refresh --json")
             } label: {
-                Image(systemName: "ellipsis")
+                Image(systemName: "ellipsis.circle")
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)
             .accessibilityLabel("\(title) account actions")

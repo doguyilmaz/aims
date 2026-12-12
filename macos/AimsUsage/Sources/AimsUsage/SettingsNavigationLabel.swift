@@ -5,20 +5,12 @@ struct SettingsNavigationLabel: View {
     let needsAttention: Bool
 
     var body: some View {
-        Label {
-            Text(section.title)
-        } icon: {
-            Image(systemName: section.symbol)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(section.tint)
-                .frame(width: 24, height: 24)
-                .overlay(alignment: .topTrailing) {
-                    if needsAttention {
-                        Circle().fill(.orange).frame(width: 5, height: 5)
-                    }
-                }
+        HStack(spacing: 9) {
+            SettingsGlyph(section: section, attention: needsAttention)
+            Text(section.title).lineLimit(1)
         }
         .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(needsAttention ? "\(section.title), needs attention" : section.title)
     }
 }
