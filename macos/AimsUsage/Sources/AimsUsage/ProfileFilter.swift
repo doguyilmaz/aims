@@ -98,18 +98,20 @@ struct ProfileFilterBar: View {
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle()).onTapGesture { focused = true }
-            if attentionCount > 0 || filter.onlyAttention {
-                Toggle(isOn: $filter.onlyAttention) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundStyle(filter.onlyAttention ? Color.primary : .orange)
-                            .accessibilityHidden(true)
-                        Text("Needs attention (\(attentionCount))").monospacedDigit()
-                    }.fixedSize()
-                }
-                .toggleStyle(.button).accessibilityLabel("Needs attention (\(attentionCount))")
-                .help(filter.onlyAttention ? "Include profiles without issues" : "Show sign-in, verification and update issues")
+            Toggle(isOn: $filter.onlyAttention) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(filter.onlyAttention ? Color.primary : .orange)
+                        .accessibilityHidden(true)
+                    ZStack {
+                        Text("Needs attention (00)").hidden().accessibilityHidden(true)
+                        Text("Needs attention (\(attentionCount))")
+                    }.monospacedDigit()
+                }.fixedSize()
             }
+            .toggleStyle(.button).accessibilityLabel("Needs attention (\(attentionCount))")
+            .help(filter.onlyAttention ? "Include profiles without issues" : "Show sign-in, verification and update issues")
+            .disabled(attentionCount == 0 && !filter.onlyAttention)
         }
     }
 }

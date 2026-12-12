@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 import UsageCore
 
@@ -50,4 +51,33 @@ import UsageCore
     #expect(narrowed.attentionCount == 1)
     #expect(narrowed.groups.first?.profiles.map(\.id) == ["work"])
     #expect(narrowed.singles.isEmpty)
+}
+
+@Test @MainActor func accountColumnReservesOnlyNonOverlayScrollbars() {
+    let gutter = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    for style in [NSScroller.Style.legacy, .overlay] {
+        let reserved = style == .legacy ? gutter : 0
+        let compact = AccountColumn(paneWidth: 588, style: style)
+        #expect(compact.leading == 20)
+        #expect(compact.width == 548 - reserved)
+        let wide = AccountColumn(paneWidth: 848, style: style)
+        #expect(wide.width == 704)
+        let trailing = 848 - reserved - wide.leading - wide.width
+        #expect(abs(wide.leading - trailing) <= 1)
+        #expect(AccountColumn(paneWidth: 0, style: style).width == 0)
+    }
+}
+
+@Test @MainActor func profileFilterKeepsItsSizeAcrossCountsAndSelection() {
+    _ = NSApplication.shared
+    func size(_ count: Int, selected: Bool) -> CGSize {
+        NSHostingView(rootView: ProfileFilterBar(
+            filter: .constant(ProfileFilter(onlyAttention: selected)), attentionCount: count)
+        ).fittingSize
+    }
+    let normal = size(3, selected: false)
+    #expect(normal.width > 0)
+    #expect(size(3, selected: true) == normal)
+    #expect(size(0, selected: false) == normal)
+    #expect(size(12, selected: true) == normal)
 }

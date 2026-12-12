@@ -7,7 +7,7 @@ struct AccountsSettings: View {
     let switching: Bool
     @State private var accounts: AccountsModel
     @State private var sheet: Sheet?
-    @State private var listWidth: CGFloat?
+    @State private var scrollerStyle = NSScroller.preferredScrollerStyle
     @Environment(\.settingsHighlight) private var highlight
     @Binding var filter: ProfileFilter
 
@@ -30,19 +30,26 @@ struct AccountsSettings: View {
         let directory = ProfileDirectory(
             tools: accounts.tools, providers: model.snapshot?.providers ?? [], filter: filter,
             verification: accounts.verification)
-        VStack(alignment: .leading, spacing: 0) {
-            if !switching, accounts.loaded, !directory.isEmpty || filter != ProfileFilter() {
-                ProfileFilterBar(filter: $filter, attentionCount: directory.attentionCount)
-                    .settingsTarget(.profileFilter)
-                    .frame(maxWidth: 704).padding(.horizontal, 20)
-                    .frame(maxWidth: listWidth ?? .infinity)
-                    .padding(.top, 16).padding(.bottom, 10)
+        GeometryReader { panel in
+            // The filter and rows share the pane width even when filtering hides the scrollbar.
+            let column = AccountColumn(paneWidth: panel.size.width, style: scrollerStyle)
+            VStack(alignment: .leading, spacing: 0) {
+                if !switching, accounts.loaded, !directory.isEmpty || filter != ProfileFilter() {
+                    ProfileFilterBar(filter: $filter, attentionCount: directory.attentionCount)
+                        .settingsTarget(.profileFilter)
+                        .frame(width: column.width)
+                        .padding(.leading, column.leading)
+                        .padding(.top, 16).padding(.bottom, 10)
+                }
+                list(directory, column: column)
             }
-            list(directory)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            scrollerStyle = NSScroller.preferredScrollerStyle
         }
     }
 
-    private func list(_ directory: ProfileDirectory) -> some View {
+    private func list(_ directory: ProfileDirectory, column: AccountColumn) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -74,13 +81,10 @@ struct AccountsSettings: View {
                         }
                     }
                 }
-                .frame(maxWidth: 704)
-                .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, switching ? 20 : 8)
-                .frame(maxWidth: .infinity, alignment: .center)
-                // A non-overlay scrollbar takes space inside the scroll view only.
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    if width > 0 { listWidth = width }
-                }
+                .frame(width: column.width)
+                .padding(.leading, column.leading)
+                .padding(.bottom, 20).padding(.top, switching ? 20 : 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .id(switching)
             .onChange(of: accounts.loaded) {
@@ -161,5 +165,17 @@ struct AccountsSettings: View {
             case .remove(let tool, _, let account): "remove/\(tool.id)/\(account.name)"
             }
         }
+    }
+}
+
+struct AccountColumn {
+    let width: CGFloat
+    let leading: CGFloat
+
+    init(paneWidth: CGFloat, style: NSScroller.Style) {
+        let gutter = style == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: style) : 0
+        let available = max(0, paneWidth - gutter)
+        width = min(704, max(0, available - 40))
+        leading = floor((available - width) / 2)
     }
 }

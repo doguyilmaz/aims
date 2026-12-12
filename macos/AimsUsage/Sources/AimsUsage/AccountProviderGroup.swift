@@ -13,7 +13,7 @@ struct AccountProviderGroup<Content: View, HeaderAction: View>: View {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 headerAction
-            }
+            }.frame(minHeight: 22)
             VStack(spacing: 0) { content }
                 .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
         }
