@@ -177,6 +177,12 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 	}
 	for _, v := range report.Live {
 		fmt.Fprintf(w, "%s/%s · %s since %s · %d agent records", v.Provider, v.Account, v.State, date(v.Started), v.Agents)
+		if v.Tokens != nil {
+			fmt.Fprintf(w, " · %d session tokens", *v.Tokens)
+			if v.Partial {
+				fmt.Fprint(w, " (partial)")
+			}
+		}
 		if v.Window > 0 {
 			fmt.Fprintf(w, " · context %d/%d", v.Context, v.Window)
 		}

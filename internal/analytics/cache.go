@@ -135,7 +135,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
 	// Bump when parser or pricing semantics change, even for unchanged source files.
-	const reportRevision = 3
+	const reportRevision = 4
 	for _, x := range []any{reportRevision, q, v, own, open, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
@@ -284,7 +284,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 	}
 	rows := unique(idx, &out.Stats)
 	out.aggregate(rows, own, q, now)
-	out.live(open, rows, now)
+	out.live(open, rows, own, now)
 	if err = ctx.Err(); err != nil {
 		return err
 	}

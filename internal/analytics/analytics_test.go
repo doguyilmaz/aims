@@ -303,7 +303,7 @@ func TestWindowsAlertsAttributionAndAgentRate(t *testing.T) {
 		t.Fatal(out.Alerts, out.Idle, out.Groups)
 	}
 	open := []profiles.OpenSession{{Tool: "claude", State: profiles.Running, StateSince: now.Add(-time.Hour), Started: now.Add(-time.Hour), Profile: "work", Conversation: "test"}}
-	out.live(open, rows, now)
+	out.live(open, rows, own, now)
 	if len(out.Alerts) != 5 || len(out.Live) != 1 || out.Live[0].Rate == nil || *out.Live[0].Rate != 10 {
 		t.Fatal(out.Live, out.Alerts)
 	}

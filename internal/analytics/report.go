@@ -26,6 +26,10 @@ type Metric struct {
 	APIUSD, Hit                                     *float64
 }
 type Live struct {
+	PID                               int
+	Tokens                            *int64
+	LastTokenAt                       int64
+	Partial                           bool
 	Provider, Account, Session, State string
 	Started, Context, Window, Agents  int64
 	Rate                              *float64
@@ -314,51 +318,93 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 		}
 	}
 }
-func (out *Report) live(open []profiles.OpenSession, rows []record, now time.Time) {
+
+// Live counters cover the current conversation since this aims process
+// started, across verified profile changes. They are independent of the
+// Activity date range. Child activity stays separate from direct tokens.
+func (out *Report) live(open []profiles.OpenSession, rows []record, own ownership, now time.Time) {
+	type progress struct {
+		index, count                  int
+		first, last, produced, tokens int64
+	}
+	active := make(map[string]*progress, len(open))
 	for _, s := range open {
-		l := Live{Provider: string(s.Tool), Account: s.Profile, Session: key(s.Conversation), Started: s.Started.UnixMilli(), State: string(s.State)}
+		l := Live{PID: s.PID, Provider: string(s.Tool), Account: s.Profile, Session: key(s.Conversation), Started: s.Started.UnixMilli(), State: string(s.State)}
 		if l.State == "" {
 			l.State = string(s.Mode)
 		}
 		if s.State == profiles.Running && out.Settings.LongMinutes > 0 && !s.StateSince.IsZero() && now.Sub(s.StateSince) >= time.Duration(out.Settings.LongMinutes)*time.Minute {
 			out.Alerts = append(out.Alerts, fmt.Sprintf("%s/%s running for over %d min", s.Tool, s.Profile, out.Settings.LongMinutes))
 		}
-		var count int
-		var first, last, produced int64
-		for _, r := range rows {
-			if r.Provider != l.Provider || l.Session == "" || r.At < l.Started || r.At > now.UnixMilli() {
-				continue
+		if l.Session != "" && !s.Started.IsZero() {
+			k := l.Provider + l.Session
+			if _, duplicate := active[k]; duplicate {
+				// Two launchers viewing the same conversation cannot safely
+				// share rates, context or counters.
+				active[k] = nil
+			} else {
+				active[k] = &progress{index: len(out.Live)}
 			}
-			if r.Parent == l.Session {
-				l.Agents++
-				continue
-			}
-			if r.Session != l.Session {
-				continue
-			}
-			if r.Agent && r.Provider == "claude" {
-				l.Agents++
-				continue
-			}
-			if r.Context > 0 {
-				l.Context = r.Context
-				l.Window = r.Window
-			}
-			if r.At >= now.Add(-time.Minute).UnixMilli() {
-				if count == 0 {
-					first = r.At
-				} else {
-					produced += r.Output
-				}
-				last = r.At
-				count++
-			}
-		}
-		if last-first >= 5000 && count >= 2 {
-			v := float64(produced) * 1000 / float64(last-first)
-			l.Rate = &v
 		}
 		out.Live = append(out.Live, l)
+	}
+	if len(active) == 0 {
+		return
+	}
+	for _, r := range rows {
+		if r.At > now.UnixMilli() {
+			continue
+		}
+		if r.Parent != "" {
+			if p := active[r.Provider+r.Parent]; p != nil && r.At >= out.Live[p.index].Started {
+				out.Live[p.index].Agents++
+			}
+		}
+		p := active[r.Provider+r.Session]
+		if p == nil {
+			continue
+		}
+		l := &out.Live[p.index]
+		if r.At < l.Started || r.Parent == l.Session {
+			continue
+		}
+		if r.Agent && r.Provider == "claude" {
+			l.Agents++
+			continue
+		}
+		if r.Total() > 0 {
+			if i, ok := own.owner(r); ok && i.PID == l.PID && i.Started == l.Started && l.PID > 0 {
+				p.tokens += r.Total()
+				l.LastTokenAt = r.At
+			} else {
+				l.Partial = true
+			}
+		}
+		if r.Context > 0 {
+			l.Context, l.Window = r.Context, r.Window
+		}
+		if r.At >= now.Add(-time.Minute).UnixMilli() {
+			if p.count == 0 {
+				p.first = r.At
+			} else {
+				p.produced += r.Output
+			}
+			p.last = r.At
+			p.count++
+		}
+	}
+	for _, p := range active {
+		if p == nil {
+			continue
+		}
+		l := &out.Live[p.index]
+		if p.tokens > 0 {
+			l.Tokens = &p.tokens
+		}
+		if p.last-p.first >= 5000 && p.count >= 2 {
+			v := float64(p.produced) * 1000 / float64(p.last-p.first)
+			l.Rate = &v
+		}
 	}
 }
 func (q Query) Validate() error {
