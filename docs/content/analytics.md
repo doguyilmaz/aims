@@ -8,7 +8,7 @@ Open **Settings → Analytics → Activity** and choose **Enable local analytics
 
 ## Explore activity
 
-The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day to see its total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. A standard pinned Dock detail includes a 14-day strip for a provider with local records.
+The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day to see its total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. A standard pinned Dock detail includes a 14-day strip for a provider with local records. Click its total to open Activity for that provider across all accounts.
 
 ```sh
 aims tokens enable
@@ -20,7 +20,7 @@ aims tokens --days 90 --group project --cached
 aims tokens --health
 ```
 
-The service returns version 1 JSON. Days, Groups and Total follow the requested activity selection. Today, Month, Dock, alerts, plans, live sessions and capacity are global. Use Records to distinguish missing data. A null APIUSD or Hit means no usable estimate. Partial pricing covers only measured, priced records. Stats exposes changed files, skipped records and unavailable sources. `--cached` skips provider log scans.
+The service returns version 1 JSON. Days, Groups and Total follow the requested activity selection. Today, Month, Dock, alerts, plans, live sessions and capacity are global. Use Records to distinguish missing data. A null APIUSD or Hit means no usable estimate. Partial pricing covers only measured, priced records. Stats exposes changed files, skipped records, duplicates, unavailable sources and whether the report was reused. LastRecord is the latest measured event for the selected provider in Unix milliseconds. It can predate the selected range. Zero means no observation. The scan time tells you when the app checked, even if there was no new activity. `--cached` skips provider log scans.
 
 The input total includes cache reads and writes exactly once. Reasoning is a reported subset of output. Aims never turns token counts into subscription quota. Local usage can miss other machines, deleted logs, unsupported formats or records written without counters. Claude and Codex logs are the main sources. Grok needs completed turn counters. Kiro needs measured CLI session turns. OpenCode reads legacy JSON and checkpointed local databases when the system SQLite client is available. Antigravity currently reports quota only.
 
@@ -44,7 +44,7 @@ Fees, credit purchases and renewal dates are manual entries. The app does not pu
 
 ## Privacy and removal
 
-The private `analytics` directory inside the Aims data folder holds settings, the token index and a separate account timeline. No prompt or answer text is saved. Only counters, timestamps, model and profile labels, opaque identifiers and optional project labels are retained. Project names are hidden initially. Turning them on stores the folder basename with a short hash. The scanner reads changed source records and rebuilds the index when privacy settings change. The app checks approximately every five minutes, with more frequent local checks while viewing live activity. Interrupt a terminal scan with Control-C.
+The private `analytics` directory inside the Aims data folder holds settings, the token index and a separate account timeline. No prompt or answer text is saved. Only counters, timestamps, model and profile labels, opaque identifiers and optional project labels are retained. Project names are hidden initially. Turning them on stores the folder basename with a short hash. The scanner reads changed source records and rebuilds the index when privacy settings change. Changed files update only their index partitions. Repeated identical queries can reuse an activity summary. Account evidence, new source stamps, calendar and alert boundaries expire it. Quota status is evaluated separately on each read. The app checks approximately every five minutes, with more frequent local checks while viewing live activity. Interrupt a terminal scan with Control-C.
 
 ```sh
 aims tokens settings --hide-projects=false
