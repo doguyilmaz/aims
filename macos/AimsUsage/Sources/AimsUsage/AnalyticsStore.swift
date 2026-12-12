@@ -11,14 +11,20 @@ nonisolated struct TokenReport: Decodable, Sendable {
         var APIUSD: Double?, Hit: Double?
         var MissingCache: Int?
         var amount: String { Records == 0 ? "—" : Tokens.formatted(.number.notation(.compactName)) }
+        var hitText: String? { Hit.map { ($0 / 100).formatted(.percent.precision(.fractionLength(1))) } }
+        var priceHint: String {
+            guard APIUSD != nil else { return "No reliable price for these records. Model or cache details may be missing." }
+            return "Estimated API equivalent in USD for \((Records - Unpriced).formatted()) of \(Records.formatted()) records. Actual charges depend on your plan."
+        }
         var price: String {
             guard let v = APIUSD else { return "—" }
-            return (v > 0 && v < 0.01 ? "<$0.01" : v.formatted(.currency(code: "USD"))) + (Unpriced > 0 ? "*" : "")
+            return (v > 0 && v < 0.01 ? "<" + 0.01.formatted(.currency(code: "USD")) : v.formatted(.currency(code: "USD"))) + (Unpriced > 0 ? "*" : "")
         }
     }
     struct Quality: Decodable {
         var LastRecord: Int64
         var Skipped: Int, Unavailable: Int, Duplicates: Int
+        var UnmeasuredKiro: Int?
         var partial: Bool { Skipped > 0 || Unavailable > 0 }
     }
     var Stats: Quality?
@@ -61,6 +67,14 @@ nonisolated struct TokenReport: Decodable, Sendable {
     var Dock: [String: [Int]]?
     var From = "", Through = "", Group = "", Provider = ""
 
+    var emptyReason: String {
+        if Provider == "agy" { return "Antigravity reports quota only." }
+        if Provider == "kiro", (Stats?.UnmeasuredKiro ?? 0) > 0 {
+            return "No measured turns in this period. Kiro left some local token counters empty."
+        }
+        return "No measured tokens for this selection."
+    }
+
     static func decode(_ data: Data) throws -> Self {
         let v = try JSONDecoder().decode(Self.self, from: data)
         guard v.Version == 1 else { throw CocoaError(.coderReadCorrupt) }
@@ -80,6 +94,15 @@ final class AnalyticsStore {
     var notify = UserDefaults.standard.bool(forKey: "analyticsAlerts")
     private var recovery = QuotaRecovery()
     private var sent = Set<String>()
+    private(set) var notificationIssue: String?
+    private var notificationRevision = 0
+
+    private func clearAlerts() {
+        notificationRevision += 1
+        notificationIssue = nil
+        sent.removeAll()
+        recovery = QuotaRecovery()
+    }
     private var revision = 0
     private var pendingProvider: String?
 
@@ -99,8 +122,7 @@ final class AnalyticsStore {
         report = nil
         measuredAt = nil
         error = nil
-        sent.removeAll()
-        recovery = QuotaRecovery()
+        clearAlerts()
     }
 
     func monitor(_ model: UsageModel) async {
@@ -153,8 +175,7 @@ final class AnalyticsStore {
             error = nil
             if !sample && notify && result.Settings.Enabled && !cached { await alert(result) }
             if !result.Settings.Enabled {
-                recovery = QuotaRecovery()
-                sent.removeAll()
+                clearAlerts()
             }
         } catch is CancellationError {
         } catch {
@@ -173,27 +194,44 @@ final class AnalyticsStore {
     }
 
     func notifications(_ enabled: Bool) async {
+        clearAlerts()
+        let generation = notificationRevision
         if enabled {
-            notify =
+            let granted =
                 (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
+            guard generation == notificationRevision else { return }
+            notify = granted
         } else {
             notify = false
         }
         UserDefaults.standard.set(notify, forKey: "analyticsAlerts")
-        if enabled && !notify { error = "Allow notifications for Aims in System Settings." }
+        if enabled && !notify { notificationIssue = "Allow notifications for Aims in System Settings." }
     }
 
-    private func alert(_ report: TokenReport) async {
-        var messages = Set(report.Alerts)
-        messages.formUnion(recovery.update(report.Capacity))
-        for message in messages.subtracting(sent) {
-            let body = UNMutableNotificationContent()
-            body.title = "Aims · Usage"
-            body.body = message
-            try? await UNUserNotificationCenter.current().add(
-                UNNotificationRequest(identifier: UUID().uuidString, content: body, trigger: nil))
+    func alert(_ report: TokenReport, deliver: @MainActor (String) async throws -> Void = { message in
+        let body = UNMutableNotificationContent()
+        body.title = "Aims · Usage"
+        body.body = message
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: body, trigger: nil))
+    }) async {
+        let generation = notificationRevision
+        let alerts = Set(report.Alerts)
+        sent.formIntersection(alerts)
+        let restored = recovery.pending(report.Capacity)
+        notificationIssue = nil
+        for message in alerts.subtracting(sent).union(restored).sorted() {
+            guard !Task.isCancelled else { break }
+            do {
+                try await deliver(message)
+                guard generation == notificationRevision else { return }
+                if alerts.contains(message) { sent.insert(message) }
+                recovery.confirm(message)
+            } catch {
+                guard generation == notificationRevision else { return }
+                notificationIssue = "Couldn’t schedule all notifications. Check System Settings. Active alerts will retry on the next scan."
+            }
         }
-        sent = messages
     }
 
     private func simulate(_ args: [String]) {
@@ -227,15 +265,29 @@ final class AnalyticsStore {
 nonisolated struct QuotaRecovery {
     private var limited: [String: Int64] = [:]
 
+    private var attempts: [String: String] = [:]
+
     mutating func update(_ rows: [TokenReport.Window]) -> Set<String> {
+        let result = pending(rows)
+        for message in result { confirm(message) }
+        return result
+    }
+
+    mutating func confirm(_ message: String) {
+        if let key = attempts.removeValue(forKey: message) { limited.removeValue(forKey: key) }
+    }
+
+    mutating func pending(_ rows: [TokenReport.Window]) -> Set<String> {
+        attempts.removeAll()
         var messages = Set<String>()
         for row in rows {
             guard let id = row.Identity, !id.isEmpty, row.Observed > 0 else { continue }
             let key = row.Account + "/" + id
             if row.State == "limited" { limited[key] = max(limited[key] ?? 0, row.Observed) }
             if row.State == "ready", let last = limited[key], row.Observed > last {
-                limited.removeValue(forKey: key)
-                messages.insert("\(row.Account) has quota again")
+                let message = "\(row.Account) has quota again"
+                attempts[message] = key
+                messages.insert(message)
             }
         }
         return messages

@@ -8,7 +8,7 @@ Open **Settings → Analytics → Activity** and choose **Enable local analytics
 
 ## Explore activity
 
-The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day for its exact local count. The green strip combines all providers. A provider filter uses that provider’s chart color. Hover a share bar for the percentage of the selected total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. **Edge Dock → Behavior → Show tokens in Dock details** is on by default. It only displays data after you enable local analytics. Turning it off hides the entire row in both hover and pinned details without changing collection. For tools with token support the row opens Activity for that provider across all accounts. Without a measurement today, the shortcut stays available. Standard pinned details include a 14-day strip when records are available. Point at a day for the exact count in the footer. Mini shows only the compact row. The quota charts in the overview and standard pinned details also show sample time and percentage on hover.
+The timeline uses local calendar days. **Month** starts on the first of the month. **30d** includes today and 29 previous days. Point at a day for its exact local count, cache share and estimated API equivalent when available. Click to pin it, move with the arrow keys and press Escape to unpin. The green strip combines all providers. A provider filter uses that provider’s chart color. Hover a share bar for the percentage of the selected total. Select a provider, choose a grouping and expand a row for the breakdown. The menu overview links to Analytics. **Edge Dock → Behavior → Show tokens in Dock details** is on by default. It only displays data after you enable local analytics. Turning it off hides the entire row in both hover and pinned details without changing collection. For tools with token support the row opens Activity for that provider across all accounts. Without a measurement today, the shortcut stays available. Standard pinned details include a 14-day strip when records are available. Point at a day for the exact count in the footer. Mini shows only the compact row. The quota charts in the overview and standard pinned details also show sample time and percentage on hover.
 
 ```sh
 aims tokens enable
@@ -22,7 +22,7 @@ aims tokens --health
 
 The service returns version 1 JSON. Days, Groups and Total follow the requested activity selection. Today, Month, Dock, alerts, plans, live sessions and capacity are global. Use Records to distinguish missing data. A null APIUSD or Hit means no usable estimate. Partial pricing covers only measured, priced records. Stats exposes changed files, skipped records, duplicates, unavailable sources and whether the report was reused. LastRecord is the latest measured event for the selected provider in Unix milliseconds. It can predate the selected range. Zero means no observation. The scan time tells you when the app checked, even if there was no new activity. `--cached` skips provider log scans.
 
-The input total includes cache reads and writes exactly once. Reasoning is a reported subset of output. Aims never turns token counts into subscription quota. Local usage can miss other machines, deleted logs, unsupported formats or records written without counters. Claude and Codex logs are the main sources. Grok needs completed turn counters. Kiro needs measured CLI session turns. OpenCode reads legacy JSON and checkpointed local databases when the system SQLite client is available. Antigravity currently reports quota only.
+The input total includes cache reads and writes exactly once. Reasoning is a reported subset of output. Aims never turns token counts into subscription quota. Local usage can miss other machines, deleted logs, unsupported formats or records written without counters. Claude and Codex logs are the main sources. Grok needs completed turn counters. Kiro needs measured CLI session turns. Empty counters appear separately under `Stats.UnmeasuredKiro` and never count as zero usage. OpenCode reads legacy JSON and checkpointed local databases when the system SQLite client is available. Antigravity currently reports quota only.
 
 ## Capacity
 
@@ -40,7 +40,7 @@ aims tokens plan --account claude/work --fee 20 --extra 5 --renewal 2027-01-01
 aims tokens plan --account claude/work --remove
 ```
 
-Fees, credit purchases and renewal dates are manual entries. The app does not purchase, renew, redeem or cancel anything. A plan with no matched activity in 30 days may have unassigned usage. API equivalent is an estimate at reference rates for supported models. It is independent of your bill and provider-reported credits.
+Fees, credit purchases and renewal dates are manual entries. The app does not purchase, renew, redeem or cancel anything. A plan with no matched activity in 30 days may have unassigned usage. API equivalent is an estimate at reference rates for supported models. An asterisk marks partial pricing. Activity shows how many records have a price. A dash means the estimate is unavailable. This is independent of your bill and provider-reported credits. If macOS rejects a notification, active alerts are retried on the next scan.
 
 ## Privacy and removal
 

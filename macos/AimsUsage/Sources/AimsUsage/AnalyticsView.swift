@@ -3,6 +3,7 @@ import SwiftUI
 struct AnalyticsView: View {
     let model: UsageModel
     let page: SettingsPage
+    var openCapacity: (() -> Void)?
     @State private var showClear = false
     @State private var showSettings = false
     @State private var showPlan = false
@@ -130,30 +131,31 @@ struct AnalyticsView: View {
                         Text("Month").tag(0)
                     }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 264).help("Month starts on the first day of this calendar month.")
                 }
-                if let stats = r.Stats, stats.partial {
-                    Label("Partial history · \(stats.Skipped) skipped · \(stats.Unavailable) unavailable", systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.orange)
-                        .help("Totals can include previous readings from sources that could not be updated.")
-                }
                 if r.Total.Records > 0 {
                     HStack(spacing: 12) {
                         stat(
                             "Tokens", r.Total.amount,
                             "\(r.Total.Tokens.formatted()) total, including cache reads and writes")
                         stat(
-                            "Cache hit", r.Total.Hit.map { String(format: "%.1f%%", $0) } ?? "—",
+                            "Cache hit", r.Total.hitText ?? "—",
                             "Cache reads as a share of all input, including writes.")
                         stat(
                             "API equivalent", r.Total.price,
-                            "Estimated USD at reference API rates. Excludes unknown rates. Actual charges depend on your plan."
+                            r.Total.priceHint
                         )
                     }
                     if r.Days.count > 1 {
                         TokenTimeline(report: r)
                     }
                 } else {
-                    Label("No measured tokens for this selection", systemImage: "chart.bar.xaxis")
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Label(r.emptyReason, systemImage: "chart.bar.xaxis")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if r.Provider == "agy", let openCapacity {
+                            Spacer()
+                            Button("View capacity", action: openCapacity)
+                        }
+                    }
                 }
             }.padding(.vertical, 6)
             if r.Total.Records > 0 {
@@ -166,55 +168,61 @@ struct AnalyticsView: View {
                 Text("Last local record \(age(stats.LastRecord))")
                     .help("\(date(stats.LastRecord)) · \(stats.Duplicates.formatted()) duplicates removed across all local sources.")
             }
-            if sample {
-                Text(r.Total.Unpriced > 0 ? "Preview · synthetic usage · * excludes \(r.Total.Unpriced.formatted()) unpriced records" : "Preview · synthetic usage")
-            } else {
-                Text(
-                    "Local scan \(store.measuredAt?.formatted(.dateTime.hour().minute()) ?? "—") · API estimates exclude unpriced records. Actual charges depend on the plan."
-                )
-                if r.Total.Unpriced > 0 { Text("* Excludes \(r.Total.Unpriced.formatted()) unpriced records") }
+            if let stats = r.Stats, stats.partial {
+                Label("Across all sources · \(stats.Skipped.formatted()) skipped · \(stats.Unavailable.formatted()) unavailable",
+                      systemImage: "exclamationmark.triangle")
+                    .help("Some measurements are missing or retained from an earlier scan. These counts cover all sources and dates.")
+            }
+            if sample { Text("Preview · synthetic usage") }
+            if !sample, let time = store.measuredAt { Text("Local scan \(time.formatted(.dateTime.hour().minute()))") }
+            if r.Total.Unpriced > 0 {
+                Text(r.Total.APIUSD == nil ? "API equivalent unavailable for this selection." :
+                    "* API estimate covers \((r.Total.Records - r.Total.Unpriced).formatted()) of \(r.Total.Records.formatted()) records.")
+                    .help(r.Total.priceHint)
             }
         }
-        Section {
-            Picker(
-                "Group by",
-                selection: Binding(
-                    get: { store.group },
-                    set: {
-                        store.group = $0
-                        limit = 10
-                        run(cached: true)
-                    })
-            ) {
-                ForEach(["provider", "model", "project", "session", "account"], id: \.self) { id in
-                    Text(id.capitalized).tag(id)
-                }
-            }
-            ForEach(Array(r.Groups.prefix(limit)), id: \.Name) { item in
-                DisclosureGroup {
-                    tokenDetails(item)
-                } label: {
-                    HStack(spacing: 10) {
-                        if r.Group == "provider" { ProviderMark(id: item.Name, size: 16) }
-                        Text(
-                            r.Group == "provider"
-                                ? (item.Name == "opencode" ? "OpenCode" : item.Name.capitalized) : item.Name
-                        )
-                        .lineLimit(1).truncationMode(.middle).help(item.Name)
-                        Spacer()
-                        TokenShare(item: item, report: r)
-                        Text(item.amount).monospacedDigit().frame(minWidth: 52, alignment: .trailing)
-                        Text(item.price).monospacedDigit().foregroundStyle(.secondary).frame(
-                            minWidth: 65, alignment: .trailing)
+        if !r.Groups.isEmpty {
+            Section {
+                Picker(
+                    "Group by",
+                    selection: Binding(
+                        get: { store.group },
+                        set: {
+                            store.group = $0
+                            limit = 10
+                            run(cached: true)
+                        })
+                ) {
+                    ForEach(["provider", "model", "project", "session", "account"], id: \.self) { id in
+                        Text(id.capitalized).tag(id)
                     }
                 }
-            }
-            if r.Groups.count > limit { Button("Show more") { limit += 20 } }
-        } footer: {
-            if r.Group == "account" {
-                Text(
-                    "Unassigned means there is no unique, verified account interval. Shared folders are never used to guess ownership."
-                )
+                ForEach(Array(r.Groups.prefix(limit)), id: \.Name) { item in
+                    DisclosureGroup {
+                        tokenDetails(item)
+                    } label: {
+                        HStack(spacing: 10) {
+                            if r.Group == "provider" { ProviderMark(id: item.Name, size: 16) }
+                            Text(
+                                r.Group == "provider"
+                                    ? (item.Name == "opencode" ? "OpenCode" : item.Name.capitalized) : item.Name
+                            )
+                            .lineLimit(1).truncationMode(.middle).help(item.Name)
+                            Spacer()
+                            TokenShare(item: item, report: r)
+                            Text(item.amount).monospacedDigit().frame(minWidth: 52, alignment: .trailing)
+                            Text(item.price).help(item.priceHint).monospacedDigit().foregroundStyle(.secondary).frame(
+                                minWidth: 65, alignment: .trailing)
+                        }
+                    }
+                }
+                if r.Groups.count > limit { Button("Show more") { limit += 20 } }
+            } footer: {
+                if r.Group == "account" {
+                    Text(
+                        "Unassigned means there is no unique, verified account interval. Shared folders are never used to guess ownership."
+                    )
+                }
             }
         }
         Section {
@@ -260,25 +268,7 @@ struct AnalyticsView: View {
     @ViewBuilder private func capacity(_ r: TokenReport) -> some View {
         Section {
             ForEach(Array(r.Capacity.enumerated()), id: \.offset) { _, row in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(row.Account).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(row.State.capitalized).foregroundStyle(
-                            row.State == "ready" ? Color.green : Color.secondary)
-                        if let n = row.Remaining { Text(String(format: "%.0f%% left", n)).monospacedDigit() }
-                    }
-                    Text([row.Window, row.Source, age(row.Observed), row.Reset > 0 && row.Remaining == nil ? "Reset \(date(row.Reset))" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.callout).foregroundStyle(.secondary).help("Reset \(date(row.Reset))")
-                    if let balance = row.Balance, !balance.isEmpty { Text(balance).font(.callout) }
-                    if let pace = row.Pace {
-                        Text(
-                            String(format: "~%.1f points/h", pace)
-                                + (row.Limit > 0 ? " · projected limit \(date(row.Limit))" : "")
-                        )
-                        .font(.callout).foregroundStyle(.secondary)
-                    }
-                }.padding(.vertical, 2)
+                CapacitySummary(row: row, age: age(row.Observed))
             }
             if r.Capacity.isEmpty { Text("No cached quota readings").foregroundStyle(.secondary) }
         } header: {
@@ -292,7 +282,12 @@ struct AnalyticsView: View {
             if r.Live.isEmpty { Text("No active Aims sessions").foregroundStyle(.secondary) }
             ForEach(Array(r.Live.enumerated()), id: \.offset) { _, v in
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("\(v.Provider)/\(v.Account) · \(v.State) · \(age(v.Started))")
+                    HStack {
+                        ProviderMark(id: v.Provider, size: 16)
+                        Text("\(v.Provider)/\(v.Account)").fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Text("\(v.State.capitalized) · \(age(v.Started))").foregroundStyle(.secondary)
+                    }
                     HStack {
                         if v.Window > 0 {
                             Text("Context ~\(v.Context.formatted()) / \(v.Window.formatted())").help(
@@ -327,13 +322,15 @@ struct AnalyticsView: View {
     @ViewBuilder private func budgets(_ r: TokenReport) -> some View {
         let p = r.Settings
         Section("All providers") {
-            LabeledContent(
-                "Tokens today", value: r.Today.amount + (p.DailyTokens > 0 ? " / \(p.DailyTokens.formatted())" : ""))
-            LabeledContent(
-                "Monthly API equivalent",
-                value: r.Month.price + (p.MonthlyUSD > 0 ? " / \(p.MonthlyUSD.formatted(.currency(code: "USD")))" : ""))
+            BudgetMeter(title: "Tokens today", amount: r.Today.amount, limit: p.DailyTokens.formatted(.number.notation(.compactName)),
+                        value: r.Today.Records > 0 ? Double(r.Today.Tokens) : nil, maximum: Double(p.DailyTokens))
+                .help(r.Today.Records > 0 ? "\(r.Today.Tokens.formatted()) measured tokens today" + (p.DailyTokens > 0 ? " · Budget \(p.DailyTokens.formatted())" : "") : "No measured tokens today")
+            BudgetMeter(title: "Monthly API equivalent", amount: r.Month.price, limit: p.MonthlyUSD.formatted(.currency(code: "USD")),
+                        value: r.Month.APIUSD, maximum: p.MonthlyUSD)
+                .help(r.Month.priceHint)
             if r.Month.Unpriced > 0 {
-                Text("* Excludes \(r.Month.Unpriced.formatted()) records without a reliable price.")
+                Text(r.Month.APIUSD == nil ? "No reliable prices for this month." :
+                    "* Excludes \(r.Month.Unpriced.formatted()) records without a reliable price.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Button("Edit budgets and alerts…") { showSettings = true }
@@ -345,6 +342,9 @@ struct AnalyticsView: View {
                         Task { await store.notifications(flag) }
                     })
             ).disabled(sample)
+            if let issue = store.notificationIssue {
+                Label(issue, systemImage: "bell.slash").font(.callout).foregroundStyle(.orange)
+            }
             ForEach(r.Alerts, id: \.self) { alert in Label(alert, systemImage: "bell.badge").foregroundStyle(.orange) }
         }
         Section {

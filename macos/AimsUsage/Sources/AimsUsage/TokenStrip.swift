@@ -13,6 +13,8 @@ struct TokenStrip: View {
     let values: [Int]
     let dates: [String]
     let tint: Color
+    var pinned: Int?
+    var inspect: ((Int?) -> Void)?
     @State private var selected: Int?
 
     private var gap: CGFloat { values.count > 50 ? 2 : 3 }
@@ -36,9 +38,9 @@ struct TokenStrip: View {
                 ForEach(values.indices, id: \.self) { i in
                     let n = values[i]
                     let tile = RoundedRectangle(cornerRadius: 3)
-                    tile.fill(n == 0 ? Color.secondary.opacity(0.12) : tint.opacity(0.2 + 0.8 * Double(n) / Double(peak)))
+                    tile.fill(n == 0 ? Color.secondary.opacity(0.12) : tint.opacity(0.16 + 0.84 * Double(n) / Double(peak)))
                         .overlay {
-                            if selected == i {
+                            if (pinned ?? selected) == i {
                                 tile.strokeBorder(.primary, lineWidth: 1.5)
                             }
                         }
@@ -56,6 +58,7 @@ struct TokenStrip: View {
             }
         }
         .preference(key: TokenInspectionKey.self, value: selected.flatMap(caption))
+        .onChange(of: selected) { inspect?(selected) }
         .onChange(of: dates) { selected = nil }
     }
 }

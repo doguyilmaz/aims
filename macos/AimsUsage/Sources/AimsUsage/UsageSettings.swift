@@ -202,7 +202,7 @@ struct UsageSettings: View {
     @ViewBuilder private var selectedPage: some View {
         switch page.section {
         case .general: generalSettings
-        case .analytics: AnalyticsView(model: model, page: page)
+        case .analytics: AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) })
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
         case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
         case .accounts:

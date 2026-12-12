@@ -176,3 +176,55 @@ import Testing
     #expect(AnalyticsPalette.rowTint("Unassigned", group: "account", provider: "") == AnalyticsPalette.tint(""))
     #expect(AnalyticsPalette.rowTint("demo", group: "project", provider: "codex") == ProviderStyle.tint("codex"))
 }
+
+@MainActor @Test func retryOnlyUndeliveredCurrentNotifications() async {
+    let store = AnalyticsStore()
+    var report = TokenReport()
+    report.Capacity = [.init(Account: "codex/work", Source: "app-server", State: "limited",
+        Window: "5h", Observed: 101, Reset: 102, Limit: 0, Remaining: 0, Identity: "a")]
+    await store.alert(report) { _ in Issue.record("No recovery yet") }
+    report.Capacity[0].State = "ready"
+    report.Capacity[0].Observed = 103
+    report.Alerts = ["Budget", "Spike"]
+    var results: [String] = []
+    await store.alert(report) { message in
+        if message != "Budget" { throw CocoaError(.fileWriteNoPermission) }
+        results.append(message)
+    }
+    #expect(store.notificationIssue != nil)
+    report.Capacity[0].State = "stale"
+    await store.alert(report) { results.append($0) }
+    #expect(results == ["Budget", "Spike"])
+    report.Capacity[0].State = "ready"
+    await store.alert(report) { results.append($0) }
+    await store.alert(report) { results.append($0) }
+    #expect(results == ["Budget", "Spike", "codex/work has quota again"])
+    #expect(store.notificationIssue == nil)
+    report.Alerts = []
+    await store.alert(report) { results.append($0) }
+    report.Alerts = ["Budget"]
+    await store.alert(report) { results.append($0) }
+    #expect(results.count == 4 && results.last == "Budget")
+}
+
+@MainActor @Test func dayNavigationAndIncompleteCoverage() {
+    #expect(TokenTimeline.shift(nil, by: -1, count: 30) == 29)
+    #expect(TokenTimeline.shift(nil, by: 1, count: 30) == 0)
+    #expect(TokenTimeline.shift(29, by: 1, count: 30) == 29)
+    #expect(TokenTimeline.shift(0, by: -1, count: 30) == 0)
+    #expect(TokenTimeline.shift(0, by: 1, count: 0) == nil)
+    var r = TokenReport()
+    r.Provider = "agy"
+    #expect(r.emptyReason.contains("quota only"))
+    r.Provider = "kiro"
+    r.Stats = .init(LastRecord: 0, Skipped: 0, Unavailable: 0, Duplicates: 0, UnmeasuredKiro: 4)
+    #expect(r.emptyReason.contains("counters empty"))
+    #expect(r.Total.priceHint.contains("No reliable price"))
+    r.Total = .init(Records: 10, Unpriced: 2, APIUSD: 1.2)
+    #expect(r.Total.priceHint.contains("8 of 10"))
+    func meter(_ value: Double?, _ maximum: Double) -> Double? {
+        BudgetMeter(title: "", amount: "", limit: "", value: value, maximum: maximum).fraction
+    }
+    #expect(meter(nil, 10) == nil && meter(100, 0) == nil)
+    #expect(meter(5, 10) == 0.5 && meter(12, 10) == 1)
+}
