@@ -9,6 +9,9 @@ struct AnalyticsView: View {
     @State private var showPlan = false
     @State private var plan = TokenReport.Plan()
     @State private var limit = 10
+    @State private var expandedQuota = false
+    @State private var liveLimit = 4
+    @State private var eventLimit = 5
     private var store: AnalyticsStore { model.analytics }
     private var sample: Bool { model.fixtureURL != nil || model.isDemo }
 
@@ -73,13 +76,17 @@ struct AnalyticsView: View {
                 if page == .capacity || store.report?.Settings.Enabled != true {
                     await store.load(model, cached: store.report != nil, health: page == .capacity)
                 }
-                guard page == .capacity, !sample else { return }
+                guard !sample else { return }
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
                     guard NSApp.isActive, NSApp.keyWindow != nil, store.report?.Settings.Enabled == true,
                           !store.busy else { continue }
-                    let active = store.report?.Live.contains { $0.State == "running" } == true
-                    await store.load(model, cached: !active, health: true)
+                    if page == .capacity {
+                        let active = store.report?.Live.contains { $0.State == "running" } == true
+                        await store.load(model, cached: !active, health: true)
+                    } else if store.report?.Live.contains(where: { $0.State == "running" }) == true {
+                        await store.refreshVisible(model)
+                    }
                 }
             }
             .alert("Clear local analytics?", isPresented: $showClear) {
@@ -186,10 +193,14 @@ struct AnalyticsView: View {
             if (r.Provider.isEmpty || r.Provider == "agy"), (r.Stats?.UnverifiedAgy ?? 0) > 0 {
                 Text("Partial Antigravity history · only timed responses with verified IDs are included.")
             }
+            if (r.Provider.isEmpty || r.Provider == "kiro"), (r.Stats?.UnmeasuredKiro ?? 0) > 0 {
+                Text("Kiro · Some local records have credits or activity without token counts.")
+                    .help("Coverage across all indexed dates. Missing token counts are excluded.")
+            }
             if r.Total.Unpriced > 0 {
                 Text(r.Total.APIUSD == nil ? "API equivalent unavailable for this selection." :
                     "* API estimate covers \((r.Total.Records - r.Total.Unpriced).formatted()) of \(r.Total.Records.formatted()) records.")
-                    .help(r.Total.priceHint)
+                    .help(r.Total.priceHint + " Group by Model to see which entries have no verified price.")
             }
         }
         if !r.Groups.isEmpty {
@@ -287,39 +298,61 @@ struct AnalyticsView: View {
     }
 
     @ViewBuilder private func capacity(_ r: TokenReport) -> some View {
-        let rows = r.Capacity.filter { store.capacityFilter.isEmpty || $0.Account == store.capacityFilter ||
-            $0.Account.hasPrefix(store.capacityFilter + "/") }
+        let filter = store.capacityFilter
+        let rows = r.capacityRows(for: filter)
+        let sessions = r.sessions(for: filter)
+        let events = r.timeline(for: filter)
+        let ready = rows.filter { $0.State == "ready" }.count
         Section {
-            Picker("Quota readings", selection: Binding(get: { store.capacityFilter }, set: { store.capacityFilter = $0 })) {
+            Picker("Provider", selection: Binding(get: { store.capacityFilter }, set: {
+                store.capacityFilter = $0
+                expandedQuota = false
+                liveLimit = 4
+                eventLimit = 5
+            })) {
                 Text("All providers").tag("")
                 ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
                     Text(AnalyticsLabel.provider(id)).tag(id)
                 }
             }
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(rows.prefix(expandedQuota ? rows.count : 4).enumerated()), id: \.offset) { _, row in
                 CapacitySummary(row: row, age: age(row.Observed))
+            }
+            if rows.count > 4 {
+                Button(expandedQuota ? "Show fewer readings" : "Show all \(rows.count) readings") { expandedQuota.toggle() }
+                    .buttonStyle(.link)
             }
             if rows.isEmpty { Text("No cached quota readings").foregroundStyle(.secondary) }
         } header: {
-            Text("\(r.Ready) \(r.Ready == 1 ? "account" : "accounts") ready overall")
+            HStack {
+                Text("Quota readings")
+                Spacer()
+                if filter.isEmpty || filter == "claude" || filter == "codex" {
+                    Text("\(ready) ready").foregroundStyle(.secondary)
+                }
+            }
         } footer: {
             Text(
                 "Tightest measured window per row. Forecasts need three rising samples and never change account routing."
             )
         }
         Section("Live sessions") {
-            if r.Live.isEmpty { Text("No active Aims sessions").foregroundStyle(.secondary) }
-            ForEach(Array(r.Live.enumerated()), id: \.offset) { _, v in
+            if sessions.isEmpty { Text("No active Aims sessions in this selection").foregroundStyle(.secondary) }
+            ForEach(Array(sessions.prefix(liveLimit).enumerated()), id: \.offset) { _, v in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         ProviderMark(id: v.Provider, size: 16)
                         Text(AnalyticsLabel.account("\(v.Provider)/\(v.Account)")).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                            .help("\(v.Provider)/\(v.Account) · PID \(v.PID.map(String.init) ?? "—")")
                         Spacer()
-                        Text("\(v.State.capitalized) · \(age(v.Started))").foregroundStyle(.secondary)
+                        Text("\(v.State.capitalized) · started \(age(v.Started))").foregroundStyle(.secondary)
                     }
-                    HStack {
+                    HStack(spacing: 10) {
+                        if let label = v.tokenLabel {
+                            Text(label).fontWeight(.medium).monospacedDigit().help(v.tokenHelp)
+                        }
                         if v.Window > 0 {
-                            Text("Context ~\(v.Context.formatted()) / \(v.Window.formatted())").help(
+                            Text("Context ~\(v.Context.formatted(.number.notation(.compactName))) / \(v.Window.formatted(.number.notation(.compactName)))").help(
                                 "Last measured request size and reported context window. Context may change after compaction."
                             )
                         }
@@ -327,18 +360,19 @@ struct AnalyticsView: View {
                             Text(String(format: "~%.1f tok/s", rate)).help(
                                 "Output across recent completed records, including pauses.")
                         }
-                        Text("\(v.Agents) agent records")
+                        if v.Agents > 0 { Text("\(v.Agents) agent records") }
                     }.font(.callout).foregroundStyle(.secondary)
                 }
             }
+            if sessions.count > liveLimit { Button("Show more sessions") { liveLimit += 10 } }
         }
         Section("Account timeline") {
-            if r.Events.isEmpty { Text("No observed account changes").foregroundStyle(.secondary) }
-            ForEach(Array(r.Events.prefix(limit).enumerated()), id: \.offset) { _, e in
+            if events.isEmpty { Text("No observed account changes").foregroundStyle(.secondary) }
+            ForEach(Array(events.prefix(eventLimit).enumerated()), id: \.offset) { _, e in
                 LabeledContent("\(AnalyticsLabel.account(e.Provider + "/" + e.Account)) · \(e.Reason)", value: date(e.From))
                     .help("Session \(e.Session.prefix(12)) · end \(date(e.Until))")
             }
-            if r.Events.count > limit { Button("Show more") { limit += 20 } }
+            if events.count > eventLimit { Button("Show more changes") { eventLimit += 20 } }
         }
         Section {
             DisclosureGroup("Integration checks") {
@@ -350,7 +384,7 @@ struct AnalyticsView: View {
 
     @ViewBuilder private func budgets(_ r: TokenReport) -> some View {
         let p = r.Settings
-        Section("All providers") {
+        Section {
             BudgetMeter(title: "Tokens today", amount: r.Today.amount, limit: p.DailyTokens.formatted(.number.notation(.compactName)),
                         value: r.Today.Records > 0 ? Double(r.Today.Tokens) : nil, maximum: Double(p.DailyTokens))
                 .help(r.Today.Records > 0 ? "\(r.Today.Tokens.formatted()) measured tokens today" + (p.DailyTokens > 0 ? " · Budget \(p.DailyTokens.formatted())" : "") : "No measured tokens today")
@@ -362,7 +396,14 @@ struct AnalyticsView: View {
                     "* Excludes \(r.Month.Unpriced.formatted()) records without a reliable price.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Button("Edit budgets and alerts…") { showSettings = true }
+        } header: {
+            HStack {
+                Text("Budgets · All providers")
+                Spacer()
+                Button("Edit budgets and alerts…") { showSettings = true }.buttonStyle(.link)
+            }
+        }
+        Section("Notifications") {
             Toggle(
                 "Notify on alerts and quota recovery",
                 isOn: Binding(
@@ -378,7 +419,8 @@ struct AnalyticsView: View {
         }
         Section {
             ForEach(p.Plans, id: \.Account) { item in
-                HStack {
+                HStack(spacing: 10) {
+                    ProviderMark(id: String(item.Account.prefix { $0 != "/" }), size: 18)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(AnalyticsLabel.account(item.Account)).fontWeight(.medium).help(item.Account)
                         if !item.Renewal.isEmpty { Text("Renews \(item.Renewal)").foregroundStyle(.secondary) }

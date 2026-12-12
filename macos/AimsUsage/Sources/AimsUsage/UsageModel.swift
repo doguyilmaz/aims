@@ -291,6 +291,7 @@ final class UsageModel {
                 history: true)
             try Task.checkCancellation()
             analytics.reset()
+            if selectedHome != self.configHome { sessions = nil }
             self.configHome = selectedHome
             self.additionalPaths = additionalPaths
             self.executablePath = executablePath
@@ -371,10 +372,11 @@ final class UsageModel {
     /// The open sessions the dashboard lists, made on first use.
     func sessionsModel() -> SessionsModel {
         if let sessions { return sessions }
+        let sourceHome = configHome
         let made =
             sessionsFixtureURL.map { SessionsModel.preview(sessions: $0, status: statusFixtureURL) }
             ?? SessionsModel { [weak self] arguments in
-                guard let self else { throw CancellationError() }
+                guard let self, self.configHome == sourceHome else { throw CancellationError() }
                 return try await self.runAims(arguments)
             }
         sessions = made

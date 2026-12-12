@@ -77,3 +77,22 @@ private let statusJSON = #"""
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .unwatched)) == "Auto off")
     #expect(SessionsSection.moveExplanation(.init(pid: 1, tool: "codex", profile: "a", mode: .watched), to: "b").contains("not sent yet is lost"))
 }
+
+@MainActor @Test func moveDoesNotTargetAReplacedOrStaleSession() async throws {
+    var data = Data(sessionsJSON.utf8)
+    var moves = 0
+    let model = SessionsModel { args in
+        if args.first == "move" { moves += 1 }
+        return args.first == "status" ? Data(statusJSON.utf8) : data
+    }
+    await model.load()
+    let previous = try #require(model.sessions.first)
+    data = Data(sessionsJSON.replacingOccurrences(of: "09:00:00", with: "10:00:00").utf8)
+    await model.load()
+    await model.move(previous, to: "work")
+    let current = try #require(model.sessions.first)
+    data = Data("invalid".utf8)
+    await model.load()
+    await model.move(current, to: "work")
+    #expect(moves == 0)
+}

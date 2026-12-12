@@ -190,3 +190,38 @@ import Testing
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"] != nil))
+@MainActor func renderBusySessions() async throws {
+    _ = NSApplication.shared
+    let output = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"]))
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/sessions.json")
+    let data = try Data(contentsOf: url)
+    let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let originals = try #require(json["sessions"] as? [[String: Any]])
+    var rows = originals
+    rows[1]["profile"] = "personal-research-long-account-name"
+    rows[1]["dir"] = "~/projects/long-path/component/another-long-project-name"
+    rows[1]["waiting"] = ["on": "extra-long-secondary-account"]
+    for i in 3..<101 {
+        var another = originals[i % 3]
+        another["pid"] = 41001 + i
+        another["conversation"] = "sample-\(i)"
+        rows.append(another)
+    }
+    let sample = try JSONSerialization.data(withJSONObject: ["sessions": rows, "generatedAt": json["generatedAt"]!])
+    let sessions = SessionsModel(readOnly: true) { $0.first == "sessions" ? sample : Data("[]".utf8) }
+    await sessions.load()
+    #expect(sessions.sessions.count == 101)
+    var report = TokenReport.sample(days: 14, group: "provider", provider: "", preferences: .init(Enabled: true))
+    report.Live[1].Account = sessions.sessions[1].profile
+    report.Live[1].Tokens = 123456789
+    report.Live[1].Partial = true
+    for (appearance, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        for width: CGFloat in [320, 400] {
+            try await render(SessionsSection(sessions: sessions, report: report)
+                .padding(16).frame(width: width).background(.background), width: width, height: { 230 },
+                appearance: appearance, to: output.appending(path: "sessions-\(Int(width))-\(name).png"))
+        }
+    }
+}

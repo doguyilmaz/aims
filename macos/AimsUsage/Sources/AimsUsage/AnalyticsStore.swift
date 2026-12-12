@@ -58,6 +58,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
         var Provider: String, Account: String, Session: String, State: String
         var Started: Int64, Context: Int, Window: Int, Agents: Int
         var Rate: Double?
+        var PID: Int?, Tokens: Int?, LastTokenAt: Int64?, Partial: Bool?
     }
     struct Event: Decodable {
         var Provider: String, Account: String, Session: String, Reason: String
@@ -129,8 +130,23 @@ final class AnalyticsStore {
         busy = false
         report = nil
         measuredAt = nil
+        lastVisibleAttempt = nil
         error = nil
         clearAlerts()
+    }
+
+    // Local scan only. The overview and settings share one throttle, even
+    // after an error. An in-flight scan already covers a second request.
+    private var lastVisibleAttempt: Date?
+    func refreshVisible(_ model: UsageModel, now: Date = .now) async {
+        guard !busy, !Task.isCancelled, !model.isDemo, model.fixtureURL == nil,
+              report?.Settings.Enabled == true else { return }
+        for stamp in [measuredAt, lastVisibleAttempt].compactMap({ $0 }) {
+            let age = now.timeIntervalSince(stamp)
+            if age >= 0 && age < 60 { return }
+        }
+        lastVisibleAttempt = now
+        await load(model)
     }
 
     func monitor(_ model: UsageModel) async {

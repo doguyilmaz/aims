@@ -45,6 +45,8 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }
         refreshTask = Task { await model.run() }
         analyticsTask = Task { await model.analytics.monitor(model) }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         refreshHealth()
         UserDefaults.standard.set(true, forKey: "hasLaunched")
         if model.isDemo {
@@ -105,10 +107,15 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    @objc private func didWake(_ notification: Notification) {
+        Task { await model.analytics.refreshVisible(model) }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         overview.prepareForTermination()
         status.stop()
         dock.shutdown()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         analyticsTask?.cancel()
         refreshTask?.cancel()
         Task {

@@ -16,11 +16,17 @@ struct UsageDashboard: View {
     @State private var contentHeight: CGFloat = 320
 
     var body: some View {
+        ScrollViewReader { proxy in
+            dashboard(scroll: { proxy.scrollTo("sessions", anchor: .bottom) })
+        }
+    }
+
+    private func dashboard(scroll: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
-            header.frame(height: UsageOverviewLayout.headerHeight)
+            header(scroll: scroll).frame(height: UsageOverviewLayout.headerHeight)
                 .overlay(alignment: .bottom) { Divider() }
             ScrollView {
-                content.padding(.horizontal, 16).padding(.vertical, 12)
+                content.id(model.configHome).padding(.horizontal, 16).padding(.vertical, 12)
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: ContentHeightKey.self, value: geometry.size.height)
@@ -55,7 +61,7 @@ struct UsageDashboard: View {
         VStack(alignment: .leading, spacing: 14) {
             if let report = model.analytics.report, report.Settings.Enabled, report.Today.Records > 0, report.coversToday() {
                 Button {
-                    Task { await model.analytics.focus("", in: model) }
+                    Task { await model.analytics.focus("", in: model, period: 1) }
                     model.requestedSettingsSection = .analytics
                     showSettings()
                 } label: {
@@ -99,25 +105,37 @@ struct UsageDashboard: View {
                 .frame(maxWidth: .infinity, minHeight: 96)
             }
             let sessions = model.sessionsModel()
-            if !sessions.sessions.isEmpty {
+            if !sessions.sessions.isEmpty || sessions.error != nil {
                 Divider().opacity(0.7)
-                SessionsSection(sessions: sessions)
+                if let error = sessions.error {
+                    Text(sessions.sessions.isEmpty ? "Sessions unavailable" : "Showing the last session list")
+                        .font(.caption).foregroundStyle(.orange).help(error)
+                }
+                SessionsSection(sessions: sessions, report: model.analytics.report).id("sessions")
             }
         }
         // Read while the dashboard shows, and not otherwise.
         .task(id: model.overviewPresentation.isVisible) {
             guard model.overviewPresentation.isVisible else { return }
-            await model.sessionsModel().watch()
+            await model.sessionsModel().watch { await model.analytics.refreshVisible(model) }
         }
     }
 
-    private var header: some View {
+    private func header(scroll: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             Image(nsImage: AimsBrandMark.menuImage).resizable().scaledToFit()
                 .frame(width: 21, height: 18).accessibilityHidden(true)
             Text("aims").font(.system(size: 17, weight: .bold)).tracking(-0.5)
                 .foregroundStyle(.primary)
             Spacer(minLength: 8)
+            let count = model.sessionsModel().sessions.count
+            if count > 0 && contentHeight > maximumBodyHeight + 1 {
+                Button(action: scroll) {
+                    Label("\(count)", systemImage: "terminal").font(.callout.monospacedDigit())
+                        .padding(.horizontal, 7).frame(height: 24).background(.primary.opacity(0.06), in: Capsule())
+                }.buttonStyle(.plain).help("Jump to sessions")
+                    .accessibilityLabel("Jump to \(count) sessions")
+            }
             UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
                 Task { await model.refresh() }
             }.disabled(model.isRefreshing || model.fixtureURL != nil).help("Refresh quotas without a model prompt")

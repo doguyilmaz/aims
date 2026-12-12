@@ -138,8 +138,15 @@ extension TokenReport {
         }
         report.Live = [
             .init(
-                Provider: "codex", Account: "personal", Session: "s1", State: "running", Started: ms(-17),
-                Context: 41600, Window: 200000, Agents: 3, Rate: 37)
+                Provider: "claude", Account: "personal", Session: Session.conversationKey("0f3c9d2e-5b7a-4c1e-9a8d-2b6f4e1c7a90"),
+                State: "running", Started: ms(-120), Context: 24100, Window: 200000, Agents: 3, Rate: 37,
+                PID: 41001, Tokens: 28500, LastTokenAt: ms(-3)),
+            .init(
+                Provider: "codex", Account: "personal", Session: Session.conversationKey("019a6f2b-8c3d-7e41-a5b6-c7d8e9f01234"),
+                State: "waiting", Started: ms(-225), Context: 41600, Window: 200000, Agents: 0,
+                PID: 41002, Tokens: 73400, LastTokenAt: ms(-40)),
+            .init(Provider: "claude", Account: "work", Session: "", State: "pinned", Started: ms(-30),
+                  Context: 0, Window: 0, Agents: 0, PID: 41003)
         ]
         report.Events = [
             .init(
