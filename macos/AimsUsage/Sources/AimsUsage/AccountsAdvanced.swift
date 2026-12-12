@@ -26,7 +26,12 @@ struct AccountsAdvanced: View {
                         HStack {
                             Text("Account choice")
                             Spacer()
-                            strategyPicker(tool.tool, strategy).labelsHidden()
+                            if accounts.readOnly {
+                                Text(strategy == "reset-first" ? "Soonest reset first" : "In order")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                strategyPicker(tool.tool, strategy).labelsHidden()
+                            }
                         }
                         if capabilities.allows(.order) { Divider() }
                     }
@@ -51,18 +56,25 @@ struct AccountsAdvanced: View {
             Text("In order").tag("order")
             Text("Soonest reset first").tag("reset-first")
         }
-        .controlSize(.small)
+        .controlSize(.regular)
         .help("aims failover strategy \(tool) [order|reset-first]")
     }
 
     private func orderEditor(_ tool: ToolAccounts) -> some View {
         let names = tool.profiles.map(\.name)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Account order · first is the default").font(.callout).foregroundStyle(.secondary)
-            ForEach(Array(names.enumerated()), id: \.element) { index, name in
-                HStack {
-                    Text(name)
-                    Spacer()
+            Text(tool.strategy == "reset-first"
+                ? "If resets match, use this order. The first account is the default."
+                : "Account order · first is the default")
+                .font(.callout).foregroundStyle(.secondary)
+            ForEach(Array(tool.profiles.enumerated()), id: \.element.id) { index, profile in
+                HStack(spacing: 8) {
+                    Text("\(index + 1)").monospacedDigit().font(.callout).foregroundStyle(.secondary)
+                        .frame(minWidth: 14, alignment: .trailing)
+                    Text(profile.name).lineLimit(1).truncationMode(.middle).help(profile.name)
+                    Spacer(minLength: 4)
+                    let status = AccountAvailability(profile)
+                    if status != .ready { AccountStatusLabel(status: status) }
                     moveButton("up", tool: tool.tool, names: names, index: index, destination: index - 1)
                     moveButton("down", tool: tool.tool, names: names, index: index, destination: index + 1)
                 }
@@ -77,7 +89,8 @@ struct AccountsAdvanced: View {
             moved.swapAt(index, destination)
             Task { await accounts.setOrder(tool, moved) }
         } label: {
-            Image(systemName: "chevron.\(direction)").frame(width: 22, height: 20).contentShape(Rectangle())
+            Image(systemName: "chevron.\(direction)").font(.system(size: 11, weight: .medium))
+                .frame(width: 22, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .disabled(!names.indices.contains(destination))

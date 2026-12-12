@@ -37,7 +37,7 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
-            Self(.providers, "Provider order and visibility", "show hide sort move install gizle göster sırala kurulum"),
+            Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum"),
             Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),
             Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
@@ -48,12 +48,13 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.behavior, "Pin Edge Dock", "always visible sabitle görünür", .pin),
             Self(.behavior, "Show used or remaining percentages", "values usage quota kalan yüzde kullanım", .percentages),
             Self(.behavior, "Reset alerts", "yellow red days thresholds reminder uyarı sıfırlama sarı kırmızı gün", .alerts),
+            Self(.profiles, "Filter profiles by name or email", "search needs attention find issues provider mail ara bul hesap sorun", .profileFilter),
             Self(.profiles, "Add account or sign in", "login log in profile hesap ekle giriş oturum"),
             Self(.profiles, "Account menu · default and rotation", "make pause resume switch active varsayılan hesap duraklat"),
             Self(.profiles, "Account menu · verify and limits", "threshold quota clear marks 5h 7d doğrula limit kota"),
             Self(.profiles, "Account menu · log out or remove", "logout delete folder purge çıkış sil kaldır"),
             Self(.switching, "Account choice and order", "failover rotation strategy soonest reset first priority hesap sırası geçiş"),
-            Self(.switching, "Switch accounts at a usage limit", "failover global threshold 5h 7d quota automatic eşik kota otomatik geçiş"),
+            Self(.switching, "Switch accounts at a usage limit", "failover global threshold 5h 7d quota automatic eşik kota otomatik geçiş", .thresholds),
         ]
         if terminal {
             topics += [
@@ -124,7 +125,7 @@ struct SettingsTopic: Identifiable, Equatable {
 }
 
 enum SettingsTarget: Hashable {
-    case login, menuBar, refresh, updates
+    case login, menuBar, refresh, updates, profileFilter, thresholds
     case dock, display, edge, size, position, hide, pin, percentages, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)

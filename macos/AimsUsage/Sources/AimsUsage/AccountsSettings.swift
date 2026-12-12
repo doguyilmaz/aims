@@ -8,9 +8,10 @@ struct AccountsSettings: View {
     @State private var accounts: AccountsModel
     @State private var sheet: Sheet?
     @Environment(\.settingsHighlight) private var highlight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var filter: ProfileFilter
 
-    init(model: UsageModel, switching: Bool) {
+    init(model: UsageModel, switching: Bool, filter: Binding<ProfileFilter>) {
+        _filter = filter
         self.model = model
         self.switching = switching
         _accounts = State(
@@ -21,12 +22,21 @@ struct AccountsSettings: View {
                     run: model.runAims))
     }
 
-    private var singleAccountProviders: [UsageProvider] {
-        let managed = Set(accounts.tools.map(\.tool)).union(["claude", "codex"])
-        return (model.snapshot?.providers ?? []).filter { $0.isDiscovered && !managed.contains($0.id) }
+    var body: some View {
+        let directory = ProfileDirectory(
+            tools: accounts.tools, providers: model.snapshot?.providers ?? [], filter: filter,
+            verification: accounts.verification)
+        VStack(spacing: 0) {
+            if !switching, accounts.loaded, !directory.isEmpty || filter != ProfileFilter() {
+                ProfileFilterBar(filter: $filter, attentionCount: directory.attentionCount)
+                    .settingsTarget(.profileFilter)
+                    .frame(maxWidth: 704).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+            }
+            list(directory)
+        }
     }
 
-    var body: some View {
+    private func list(_ directory: ProfileDirectory) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -39,21 +49,27 @@ struct AccountsSettings: View {
                     if switching {
                         AccountsAdvanced(accounts: accounts)
                     } else {
-                        healthBanner(scroll)
-                        ForEach(accounts.tools) { tool in
-                            managedGroup(tool).settingsTarget(.provider(tool.id))
+                        ForEach(directory.groups) { group in
+                            managedGroup(group).settingsTarget(.provider(group.id))
                         }
-                        ForEach(singleAccountProviders) { provider in
-                            SingleAccountGroup(model: model, provider: provider, readOnly: accounts.readOnly)
-                                .settingsTarget(.provider(provider.id))
+                        if !directory.singles.isEmpty {
+                            SingleAccountGroup(model: model, providers: directory.singles, readOnly: accounts.readOnly)
                         }
-                        if accounts.loaded, accounts.tools.isEmpty, singleAccountProviders.isEmpty, accounts.error == nil {
-                            Text("No accounts yet.").foregroundStyle(.secondary)
+                        if accounts.loaded, directory.isEmpty, accounts.error == nil {
+                            if filter != ProfileFilter() {
+                                ContentUnavailableView {
+                                    Label("No matching profiles", systemImage: "person.crop.circle")
+                                } actions: {
+                                    Button("Clear filters") { filter = ProfileFilter() }
+                                }.padding(.top, 32)
+                            } else {
+                                Text("No accounts yet.").foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
                 .frame(maxWidth: 704)
-                .padding(20)
+                .padding(.horizontal, 20).padding(.bottom, 20).padding(.top, switching ? 20 : 8)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .id(switching)
@@ -84,13 +100,14 @@ struct AccountsSettings: View {
         }
     }
 
-    private func managedGroup(_ tool: ToolAccounts) -> some View {
+    private func managedGroup(_ group: ProfileDirectory.Group) -> some View {
+        let tool = group.tool
         let title = tool.tool == "claude" ? "Claude" : tool.title
         let capabilities = AccountCapabilities(tool)
         return AccountProviderGroup(id: tool.tool, title: title) {
             if capabilities.hasNativeAccount {
                 NativeAccountRow(
-                    model: model, provider: nativeUsage(tool.id), id: tool.id, cli: tool.id, title: title,
+                    model: model, provider: ProfileDirectory.nativeUsage(tool.id, in: model.snapshot?.providers ?? []), id: tool.id, cli: tool.id, title: title,
                     readOnly: accounts.readOnly || accounts.isBusy(tool.id),
                     keepLogin: capabilities.canKeepNativeLogin && tool.installed
                         ? { sheet = .add(tool, title, adopt: true) } : nil)
@@ -103,8 +120,8 @@ struct AccountsSettings: View {
                     .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            ForEach(tool.profiles) { account in
-                if account.id != tool.profiles.first?.id { Divider().padding(.horizontal, 12) }
+            ForEach(group.profiles) { account in
+                if account.id != group.profiles.first?.id { Divider().padding(.horizontal, 12) }
                 AccountRow(tool: tool, account: account, accounts: accounts) {
                     accounts.clearError(tool.tool, account.name)
                     sheet = .remove(tool, title, account)
@@ -112,12 +129,13 @@ struct AccountsSettings: View {
                 .id("\(tool.id)/\(account.id)")
             }
         } headerAction: {
-            if capabilities.allows(.login) {
+            if capabilities.allows(.login), !filter.onlyAttention {
                 Button { sheet = .add(tool, title, adopt: false) } label: {
                     Label("Add account", systemImage: "plus")
                 }
                 .controlSize(.small)
                 .disabled(accounts.readOnly || !tool.installed || accounts.isBusy(tool.id))
+                .accessibilityLabel("Add \(title) account")
                 .help(tool.installed ? "aims login \(tool.id) <profile>" : "Install \(title) to add an account.")
             }
         }
@@ -132,53 +150,6 @@ struct AccountsSettings: View {
             case .add(let tool, _, let adopt): "\(adopt ? "adopt" : "add")/\(tool.id)"
             case .remove(let tool, _, let account): "remove/\(tool.id)/\(account.name)"
             }
-        }
-    }
-
-    private struct Attention {
-        let id: String
-        let name: String
-        let status: AccountAvailability
-    }
-
-    private var attention: [Attention] {
-        let managed = accounts.tools.flatMap { tool in
-            tool.profiles.map {
-                Attention(
-                    id: "\(tool.id)/\($0.id)", name: "\(tool.tool == "claude" ? "Claude" : tool.title) “\($0.name)”",
-                    status: AccountAvailability($0))
-            }
-        }
-        let native = accounts.tools.filter { AccountCapabilities($0).hasNativeAccount }.compactMap { nativeUsage($0.id) }
-        let single = (singleAccountProviders + native).map {
-            Attention(id: $0.id, name: ProviderStyle.title($0), status: AccountAvailability($0))
-        }
-        return (managed + single).filter { $0.status.needsAttention }
-    }
-
-    private func nativeUsage(_ id: String) -> UsageProvider? {
-        model.snapshot?.providers.first { $0.id == id && !$0.rows.contains { $0.profile != nil } }
-    }
-
-    @ViewBuilder private func healthBanner(_ scroll: ScrollViewProxy) -> some View {
-        let allIssues = attention
-        let logins = allIssues.filter { $0.status == .needsLogin }
-        let issues = logins.isEmpty ? allIssues : logins
-        if let first = issues.first {
-            let subject = issues.count == 1 ? "1 account needs" : "\(issues.count) accounts need"
-            let message = logins.isEmpty ? "\(subject) attention" : "\(subject) a new login"
-            HStack(spacing: 8) {
-                Label(issues.count == 1 ? "\(message) · \(first.name)" : message, systemImage: "exclamationmark.circle.fill")
-                    .foregroundStyle(.orange)
-                Spacer()
-                Button(issues.count == 1 ? "Show" : "Show first") {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                        scroll.scrollTo(first.id, anchor: .center)
-                    }
-                }.controlSize(.small)
-            }
-            .padding(10)
-            .background(.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }

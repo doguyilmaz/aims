@@ -7,6 +7,8 @@ struct UsageSettings: View {
     @State private var page: SettingsPage = .general
     @State private var highlight: SettingsTarget?
     @State private var query = ""
+    @State private var profileFilter = ProfileFilter()
+    @State private var reorderingProviders = false
     @State private var selectedMatch = 0
     @State private var searching = false
     @State private var executablePath = ""
@@ -134,11 +136,17 @@ struct UsageSettings: View {
     }
 
     private func reveal(_ topic: SettingsTopic) {
-        open(topic.page)
+        open(topic.page, searchResult: true)
         highlight = topic.target
     }
 
-    private func open(_ destination: SettingsPage) {
+    private func open(_ destination: SettingsPage, searchResult: Bool = false) {
+        // A result can point to a control hidden by a local filter or reorder mode.
+        // Escape, by contrast, should return to the same view with those choices intact.
+        if searchResult || destination != page {
+            profileFilter = ProfileFilter()
+            reorderingProviders = false
+        }
         highlight = nil
         page = destination
         query = ""
@@ -188,9 +196,9 @@ struct UsageSettings: View {
     @ViewBuilder private var selectedPage: some View {
         switch page.section {
         case .general: generalSettings
-        case .providers: ProviderSettings(model: model)
+        case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
         case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
-        case .accounts: AccountsSettings(model: model, switching: page == .switching)
+        case .accounts: AccountsSettings(model: model, switching: page == .switching, filter: $profileFilter)
         case .health: HealthSettings(model: model, page: $page)
         case .terminal:
             Form {

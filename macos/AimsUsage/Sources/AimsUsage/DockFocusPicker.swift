@@ -4,33 +4,30 @@ import UsageCore
 struct DockFocusPicker: View {
     @Bindable var model: UsageModel
     let provider: UsageProvider
-    var title = "Usage window"
-    var showsProviderMark = false
+    let title: String
 
     var body: some View {
         let selected = model.dockFocus(for: provider.id)
-        let reported = DockWindowFocus.options(for: provider)
+        let account = model.dockAccount(for: provider)
+        let reported = DockWindowFocus.options(for: provider, account: account)
         Picker(
             selection: Binding(
                 get: { model.dockFocus(for: provider.id) },
                 set: { model.setDockFocus($0, for: provider.id) })
         ) {
-            ForEach(DockWindowFocus.options(for: provider, including: selected)) { focus in
+            ForEach(DockWindowFocus.options(for: provider, account: account, including: selected)) { focus in
                 let name = focus == .automatic ? "Auto limit" : focus.title
-                Label(name + (reported.contains(focus) ? "" : " · Not reported"), systemImage: "gauge.with.dots.needle.50percent")
+                let available = reported.contains(focus)
+                Label(name, systemImage: available ? "gauge.with.dots.needle.50percent" : "exclamationmark.triangle")
+                    .accessibilityLabel(available ? name : "\(name), not reported")
                     .tag(focus)
             }
         } label: {
-            if showsProviderMark {
-                HStack(spacing: 10) {
-                    ProviderMark(id: provider.id, size: 20)
-                    Text(title)
-                }
-            } else {
-                Text(title)
-            }
+            Text(title)
         }
         .settingsControlSizing(width: 120)
-        .help("Auto limit shows the window closest to its limit.")
+        .help(reported.contains(selected)
+            ? "Auto limit shows the window closest to its limit."
+            : "\(selected.title) is not reported for this selection. Choose Auto limit or another account.")
     }
 }

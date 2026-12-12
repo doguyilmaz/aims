@@ -40,8 +40,10 @@ enum DockWindowFocus: Hashable, Identifiable {
         }
     }
 
-    static func options(for provider: UsageProvider, including selected: Self = .automatic) -> [Self] {
-        let labels = Set(provider.rows.flatMap { $0.windows ?? [] }.map { normalized($0.label) }.filter { !$0.isEmpty })
+    static func options(
+        for provider: UsageProvider, account: DockAccountFocus = .all, including selected: Self = .automatic
+    ) -> [Self] {
+        let labels = Set(account.rows(in: provider).flatMap { $0.windows ?? [] }.map { normalized($0.label) }.filter { !$0.isEmpty })
         let rank = ["5h": 0, "1d": 1, "7d": 2, "month": 3, "budget": 4]
         var choices: [Self] =
             [.automatic]

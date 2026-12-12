@@ -57,6 +57,7 @@ struct GlobalThresholdsSection: View {
                 }
                 .padding(12)
                 .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                .settingsTarget(.thresholds)
                 .disabled(accounts.changing.contains(AccountsModel.global) || accounts.readOnly)
                 .help("aims failover threshold --5h N --7d N: the usage at which an account counts as near its limit.")
                 if let error = accounts.changeErrors[AccountsModel.global] {

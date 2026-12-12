@@ -36,7 +36,7 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 
 | You want to… | Where |
 | --- | --- |
-| Provider order | Settings → Providers |
+| Provider order | Settings → Providers → Reorder |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
 | Screen, edge, size and position | Settings → Edge Dock → Placement |
 | Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
@@ -52,7 +52,11 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Check shared folders and integrations | Settings → Health → Checks |
 | Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
-**Settings → Accounts → Profiles** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
+In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. **Reorder** reveals the arrows. Moving a provider takes effect immediately.
+
+In **Settings → Accounts → Profiles**, filter the list by provider, name or email. For example, type `codex work` to find the work profile under Codex. **Needs attention** narrows the results to sign-in, identity, verification and update issues. Filtering only affects which rows you see.
+
+**Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. **CLI accounts** groups providers that use their own CLI login.
 
 A paused account stays available for an explicit `@profile` start. In **Switching**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
 

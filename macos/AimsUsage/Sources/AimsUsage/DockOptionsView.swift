@@ -107,8 +107,9 @@ struct DockOptionsView: View {
 
     private func focusChoices(for provider: UsageProvider) -> some View {
         let selected = model.dockFocus(for: provider.id)
-        let reported = DockWindowFocus.options(for: provider)
-        return ForEach(DockWindowFocus.options(for: provider, including: selected)) { focus in
+        let account = model.dockAccount(for: provider)
+        let reported = DockWindowFocus.options(for: provider, account: account)
+        return ForEach(DockWindowFocus.options(for: provider, account: account, including: selected)) { focus in
             DockOptionButton(
                 title: focus.title + (reported.contains(focus) ? "" : " · Not reported"), selected: focus == selected
             ) {

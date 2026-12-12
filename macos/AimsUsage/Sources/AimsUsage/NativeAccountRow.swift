@@ -8,6 +8,7 @@ struct NativeAccountRow: View {
     let cli: String
     let title: String
     let readOnly: Bool
+    var showProvider = false
     var keepLogin: (() -> Void)?
     @State private var showsReading = false
 
@@ -15,8 +16,15 @@ struct NativeAccountRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            if showProvider {
+                ProviderMark(id: id, size: 20).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                if let plan {
+                if showProvider {
+                    Text(title).fontWeight(.semibold)
+                    Text([cli, plan].compactMap { $0 }.joined(separator: " · "))
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                } else if let plan {
                     Text(plan).fontWeight(.semibold)
                     Text("Account from \(cli)").font(.callout).foregroundStyle(.secondary)
                 } else {
