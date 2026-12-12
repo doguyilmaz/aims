@@ -127,7 +127,7 @@ struct ProviderSettings: View {
         } footer: {
             Text(reordering
                 ? "Drag a provider onto another row or use the arrows. Changes apply immediately."
-                : "Auto limit shows the most used window in Edge Dock. Hidden providers still refresh.")
+                : "Auto limit shows the quota window closest to its limit in Edge Dock. Hidden providers still refresh.")
                 .font(.callout)
         }
     }
@@ -164,7 +164,7 @@ struct ProviderSettings: View {
                 .labelsHidden()
         }
         .fixedSize(horizontal: false, vertical: true)
-        .controlSize(.small)
+        .controlSize(.regular)
         .opacity(hidden ? 0.8 : 1)
         Divider().frame(height: 20)
         Toggle(

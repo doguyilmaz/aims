@@ -111,6 +111,7 @@ final class AnalyticsStore {
     var days = 30
     var group = "provider"
     var provider = ""
+    var preferTokens = false
     var capacityFilter = ""
     var notify = UserDefaults.standard.bool(forKey: "analyticsAlerts")
     private var recovery = QuotaRecovery()
@@ -125,13 +126,14 @@ final class AnalyticsStore {
         recovery = QuotaRecovery()
     }
     private var revision = 0
-    private var pendingFocus: (id: String, period: Int?)?
+    private var pendingFocus: (id: String, period: Int?, preferTokens: Bool)?
 
-    func focus(_ id: String, in model: UsageModel, period: Int? = nil) async {
-        guard !busy else { pendingFocus = (id, period); return }
+    func focus(_ id: String, in model: UsageModel, period: Int? = nil, preferTokens: Bool = false) async {
+        guard !busy else { pendingFocus = (id, period, preferTokens); return }
         if let period { days = period }
         provider = id
         await load(model, cached: true)
+        if report?.Provider == id && error == nil { self.preferTokens = preferTokens }
     }
     private var preview = TokenReport.Preferences(
         Enabled: true, DailyTokens: 300000, MonthlyUSD: 75,
@@ -140,6 +142,7 @@ final class AnalyticsStore {
     func reset() {
         revision += 1
         pendingFocus = nil
+        preferTokens = false
         capacityFilter = ""
         busy = false
         report = nil
@@ -197,7 +200,10 @@ final class AnalyticsStore {
                 busy = false
                 if let target = pendingFocus {
                     pendingFocus = nil
-                    Task { if revision == tag { await focus(target.id, in: model, period: target.period) } }
+                    Task {
+                        guard revision == tag else { return }
+                        await focus(target.id, in: model, period: target.period, preferTokens: target.preferTokens)
+                    }
                 }
             }
         }

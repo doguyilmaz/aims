@@ -5,6 +5,7 @@ struct SettingsResults: View {
     let selected: Int
     let open: (SettingsTopic) -> Void
     @State private var hovered: String?
+    private enum Anchor { case start }
 
     private var selection: String? {
         matches.indices.contains(selected) ? matches[selected].id : nil
@@ -22,12 +23,13 @@ struct SettingsResults: View {
                         ForEach(matches) { item in
                             result(item, selected: selection == item.id)
                         }
-                    }.padding(.horizontal, 16).padding(.vertical, 10)
+                    }.padding(.horizontal, 16).padding(.vertical, 10).id(Anchor.start)
                 }
-                .onChange(of: selection) { if let selection { scroll.scrollTo(selection) } }
-                .onChange(of: matches) {
-                    if let first = matches.first { scroll.scrollTo(first.id, anchor: .top) }
+                .onChange(of: selection) {
+                    if selected == 0 { scroll.scrollTo(Anchor.start, anchor: .top) }
+                    else if let selection { scroll.scrollTo(selection) }
                 }
+                .onChange(of: matches) { scroll.scrollTo(Anchor.start, anchor: .top) }
             }
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 14) {

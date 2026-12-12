@@ -149,7 +149,14 @@ struct UsageSettings: View {
 
     private func reveal(_ topic: SettingsTopic) {
         open(topic.page, searchResult: true)
-        highlight = topic.target
+        switch (topic.page, topic.target) {
+        case (.activity, .provider(let id)):
+            Task { await model.analytics.focus(id, in: model, preferTokens: topic.prefersTokens) }
+        case (.capacity, .provider(let id)):
+            model.analytics.capacityFilter = id
+        default:
+            highlight = topic.target
+        }
     }
 
     private func open(_ destination: SettingsPage, searchResult: Bool = false) {
@@ -190,13 +197,8 @@ struct UsageSettings: View {
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 11).frame(width: 218, height: 32)
-        .background(.quaternary.opacity(0.65), in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(
-                searching ? Color.accentColor : .primary.opacity(0.12), lineWidth: searching ? 2 : 1)
-        }
-        .contentShape(Capsule())
+        .padding(.horizontal, 11).frame(width: 218, height: SettingsWindowMetrics.toolbarControlHeight)
+        .modifier(SettingsToolbarSurface(shape: Capsule(), focused: searching))
         .onTapGesture { searching = true }
     }
 
@@ -210,7 +212,9 @@ struct UsageSettings: View {
         case .welcome:
             GettingStarted(model: model) { open($0, searchResult: true) }
         case .general: generalSettings
-        case .analytics: AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) }, openActivity: { open(.activity) })
+        case .analytics:
+            AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) },
+                          openActivity: { open(.activity) }, showingSearchResults: hasQuery)
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
         case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
         case .accounts:

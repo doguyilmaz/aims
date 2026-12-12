@@ -44,6 +44,18 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("codex data folder").isEmpty)
 }
 
+@MainActor @Test func settingsSearchScopesAnalyticsToTheRequestedProvider() {
+    #expect(search("Kiro kredi").first?.location == "Analytics → Activity → Kiro")
+    #expect(search("Kiro credits").first?.prefersTokens == false)
+    #expect(search("Kiro tokens").first?.prefersTokens == true)
+    #expect(search("codex tokens").first?.location == "Analytics → Activity → Codex")
+    #expect(search("Claude capacity").first?.location == "Analytics → Capacity → Claude")
+    #expect(search("agy forecast").first?.target == .provider("agy"))
+    #expect(search("Claude credits").allSatisfy { $0.page != .activity })
+    #expect(search("kiro").first?.page == .providers)
+    #expect(search("codex kiro tokens").isEmpty)
+}
+
 @MainActor @Test func sidebarSearchPrioritizesDestinationsAndPreservesSpecificActions() {
     for page in SettingsPage.allCases {
         #expect(search(page.rawValue).first?.page == page)

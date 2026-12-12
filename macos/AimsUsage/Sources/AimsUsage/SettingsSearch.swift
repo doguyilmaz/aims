@@ -6,6 +6,7 @@ struct SettingsTopic: Identifiable, Equatable {
     let title: String
     private let keywords: String
     var target: SettingsTarget?
+    var prefersTokens = false
     var id: String { title }
 
     init(_ page: SettingsPage, _ title: String, _ keywords: String, _ target: SettingsTarget? = nil) {
@@ -38,8 +39,8 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
-            Self(.activity, "Tokens and activity", "analytics usage kiro credits kredi models projects sessions cache API equivalent heatmap calendar takvim year yıllık github maliyet harcama geçmiş gizlilik kaldır privacy"),
-            Self(.capacity, "Account capacity", "analytics quota forecast pace live agents timeline switches hesap geçiş kota hız"),
+            Self(.activity, "Tokens and activity", "analytics usage kullanım günlük daily credits kredi models projects sessions cache API equivalent heatmap calendar takvim year yıllık github maliyet harcama geçmiş gizlilik kaldır privacy"),
+            Self(.capacity, "Account capacity", "analytics quota balance remaining bakiye kalan forecast pace live agents timeline switches hesap geçiş kota hız"),
             Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
             Self(.providers, "Request a provider", "support github issue destek"),
             Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
@@ -113,6 +114,8 @@ struct SettingsTopic: Identifiable, Equatable {
             terms.contains { $0.count >= 3 && (provider.id.hasPrefix($0) || provider.name.lowercased().hasPrefix($0)) }
         }
         let provider = providers.count == 1 ? providers.first : nil
+        let creditQuery = terms.contains { $0.count >= 3 && ("credits".hasPrefix($0) || "kredi".hasPrefix($0)) }
+        let tokenQuery = terms.contains { $0.count >= 3 && "tokens".hasPrefix($0) }
         return catalog.compactMap { item -> (Self, Int)? in
             let title = words(item.title)
             let navigation = words(item.page.path)
@@ -126,6 +129,8 @@ struct SettingsTopic: Identifiable, Equatable {
             } else if terms == words(item.page.rawValue) || terms == navigation {
                 score += 6
             }
+            let analytics = item.page == .activity || item.page == .capacity
+            if item.page == .activity, creditQuery, let provider, provider.id != "kiro" { return nil }
             var matchesProvider = false
             for term in terms {
                 if title.contains(term) { score += 5 }
@@ -135,6 +140,7 @@ struct SettingsTopic: Identifiable, Equatable {
                 else if let provider, term.count >= 3,
                     (provider.id.hasPrefix(term) || provider.name.lowercased().hasPrefix(term)),
                     [.providers, .profiles, .tools, .switching].contains(item.page) || item.target == .refresh
+                        || (analytics && terms.count > 1)
                 {
                     matchesProvider = true
                     score += item.page == .providers ? 2 : 1
@@ -143,6 +149,7 @@ struct SettingsTopic: Identifiable, Equatable {
             var result = item
             if matchesProvider, let provider, item.page != .general {
                 result.target = .provider(provider.id)
+                result.prefersTokens = item.page == .activity && tokenQuery
             }
             return (result, score)
         }.sorted { $0.1 > $1.1 }.map(\.0)

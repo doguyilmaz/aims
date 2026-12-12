@@ -5,13 +5,13 @@ struct AnalyticsView: View {
     let page: SettingsPage
     var openCapacity: (() -> Void)?
     var openActivity: (() -> Void)?
+    var showingSearchResults = false
     @State private var showClear = false
     @State private var showSettings = false
     @State private var showPlan = false
     @State private var plan = TokenReport.Plan()
     @State private var limit = 10
     @State private var creditLimit = 14
-    @State private var preferTokens = false
     @State private var expandedQuota = false
     @State private var liveLimit = 4
     @State private var eventLimit = 5
@@ -71,7 +71,6 @@ struct AnalyticsView: View {
                 }
             }
             .onChange(of: store.days) { creditLimit = 14 }
-            .onChange(of: store.provider) { preferTokens = false }
             .task(id: page) {
                 if page == .capacity || store.report?.Settings.Enabled != true {
                     await store.load(model, cached: store.report != nil, health: page == .capacity)
@@ -104,7 +103,8 @@ struct AnalyticsView: View {
     }
 
     private var refreshButton: some View {
-        Button { run() } label: {
+        let size = SettingsWindowMetrics.toolbarControlHeight
+        return Button { run() } label: {
             ZStack {
                 if store.busy {
                     ProgressView().controlSize(.small)
@@ -112,19 +112,21 @@ struct AnalyticsView: View {
                     Image(systemName: "arrow.clockwise")
                 }
             }
-            .frame(width: 32, height: 32)
-            .background(.quaternary.opacity(0.65), in: Circle())
-            .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
-            .contentShape(Circle())
+            .frame(width: size, height: size)
+            .modifier(SettingsToolbarSurface(shape: Circle(), interactive: true))
         }
         .buttonStyle(.plain)
-        .disabled(store.busy)
+        // Preserve the search field's position while the results cover this page.
+        .disabled(store.busy || showingSearchResults)
+        .opacity(showingSearchResults ? 0 : 1)
+        .accessibilityHidden(showingSearchResults)
         .accessibilityLabel(store.busy ? "Refreshing" : "Refresh")
         .help("Read new local records without contacting providers")
     }
 
     @ViewBuilder private func activity(_ r: TokenReport) -> some View {
-        let credits = r.prefersCredits && (!preferTokens || r.Total.Records == 0)
+        @Bindable var store = store
+        let credits = r.prefersCredits && (!store.preferTokens || r.Total.Records == 0)
         Section {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -133,7 +135,7 @@ struct AnalyticsView: View {
                         selection: Binding(
                             get: { store.provider },
                             set: {
-                                preferTokens = false
+                                store.preferTokens = false
                                 store.provider = $0
                                 run(cached: true)
                             })
@@ -144,7 +146,7 @@ struct AnalyticsView: View {
                         }
                     }.labelsHidden().fixedSize()
                     if r.prefersCredits && r.Total.Records > 0 {
-                        Picker("Measurement", selection: $preferTokens) {
+                        Picker("Measurement", selection: $store.preferTokens) {
                             Text("Credits").tag(false)
                             Text("Tokens").tag(true)
                         }.labelsHidden().fixedSize().help("Choose local credit usage or measured tokens.")
@@ -413,7 +415,6 @@ struct AnalyticsView: View {
                 Spacer()
                 if let openActivity {
                     Button("View activity →") {
-                        preferTokens = false
                         Task { await store.focus("kiro", in: model, period: 14) }
                         openActivity()
                     }.buttonStyle(.link)

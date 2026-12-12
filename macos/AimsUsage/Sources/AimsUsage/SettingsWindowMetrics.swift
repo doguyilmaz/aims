@@ -3,6 +3,7 @@ import Foundation
 enum SettingsWindowMetrics {
     static let content = CGSize(width: 864, height: 638)
     static let sidebar: CGFloat = 184
+    static let toolbarControlHeight: CGFloat = 32
 
     // Allow room for the toolbar and the window edges inside the visible desktop.
     static func size(on desktop: CGSize?) -> CGSize {

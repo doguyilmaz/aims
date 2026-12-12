@@ -98,7 +98,9 @@ import UsageCore
     })
     let store = model.analytics
     store.report = .sample(days: 30, group: "provider", provider: "claude", preferences: .init(Enabled: true))
+    store.preferTokens = true
     await store.focus("codex", in: model, period: 14)
+    #expect(store.preferTokens)
     #expect(received == ["tokens", "--json", "--days", "14", "--group", "provider", "--provider", "codex", "--cached"])
     #expect(store.error != nil)
     #expect(store.days == 30)
