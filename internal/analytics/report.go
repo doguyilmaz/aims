@@ -48,10 +48,40 @@ type prices struct{ input, output, read, write, hour float64 }
 
 // Standard USD per million for reference estimates only.
 var tariff = map[string]prices{
-	"codex/gpt-5.4": {2.5, 15, .25, 0, 0}, "codex/gpt-5.5": {5, 30, .5, 0, 0},
+	"codex/gpt-6-astra":       {10, 50, 1, 0, 0},
+	"codex/gpt-6.2-astra":     {8, 40, .4, 0, 0},
+	"codex/gpt-6.3-astra":     {8, 40, .4, 0, 0},
+	"codex/gpt-6.1-sol":       {2, 10, .1, 0, 0},
+	"codex/gpt-6.2-sol":       {2, 10, .1, 0, 0},
+	"claude/claude-fable-5-2": {8, 40, .2, 10, 16},
+	"claude/claude-haiku-5-5": {.1, .5, .01, .125, .2},
+	"claude/claude-opus-4-8":  {5, 25, .5, 6.25, 10},
+	"codex/gpt-5.4":           {2.5, 15, .25, 0, 0}, "codex/gpt-5.5": {5, 30, .5, 0, 0},
 	"claude/claude-sonnet-4-6": {3, 15, .3, 3.75, 6}, "claude/claude-haiku-4-5": {1, 5, .1, 1.25, 2},
 	"claude/claude-opus-4-6": {5, 25, .5, 6.25, 10}, "claude/claude-opus-4-7": {5, 25, .5, 6.25, 10},
 	"claude/claude-opus-5-5": {4, 20, .2, 5, 8}, "claude/claude-sonnet-5-5": {2, 10, .1, 2.5, 4},
+}
+
+// Thresholds apply per request to the entire input, including cache hits.
+// A Codex write has no retention tier in the current ledger, so it stays unpriced.
+func referenceRates(r record) (prices, bool) {
+	p, ok := tariff[r.Provider+"/"+r.Model]
+	if !ok || r.MissingCache || r.UnknownTTL || r.Write > 0 && p.write == 0 {
+		return prices{}, false
+	}
+	input := r.Input + r.Read + r.Write
+	if r.Provider == "codex" && input > 272000 {
+		if !strings.HasPrefix(r.Model, "gpt-6") {
+			return prices{}, false
+		}
+		p.input *= 2
+		p.read *= 2
+		p.output *= 1.5
+	}
+	if r.Provider == "claude" && r.Model == "claude-haiku-5-5" && input > 100000 {
+		p = prices{.5, 2.5, .05, .625, 1}
+	}
+	return p, true
 }
 
 func (m *Metric) add(r record) {
@@ -69,8 +99,8 @@ func (m *Metric) add(r record) {
 		v := 100 * float64(m.Read) / float64(n)
 		m.Hit = &v
 	}
-	p, ok := tariff[r.Provider+"/"+r.Model]
-	if !ok || r.MissingCache || r.UnknownTTL || r.Write > 0 && p.write == 0 || r.Provider == "codex" && r.Input+r.Read > 272000 {
+	p, ok := referenceRates(r)
+	if !ok {
 		m.Unpriced++
 		return
 	}
@@ -106,6 +136,7 @@ func unique(idx index, stats *Stats) []record {
 			continue
 		}
 		stats.Skipped += s.Skipped
+		stats.UnmeasuredKiro += s.UnmeasuredKiro
 		for i := range s.Rows {
 			r := &s.Rows[i]
 			if r.Kind == "request" {
@@ -355,6 +386,9 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	}
 	if out.Stats.Skipped+out.Stats.Unavailable > 0 {
 		out.Notes = append(out.Notes, "Partial coverage. Some records or sources were unavailable.")
+	}
+	if out.Stats.UnmeasuredKiro > 0 && (q.Provider == "" || q.Provider == "kiro") {
+		out.Notes = append(out.Notes, "Kiro omitted usage for some local turns. Empty counters are excluded.")
 	}
 	if out.Total.MissingCache > 0 {
 		out.Notes = append(out.Notes, "Missing cache breakdown. Hit rate unavailable and input may include cached tokens.")

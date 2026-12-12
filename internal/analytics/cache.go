@@ -134,7 +134,9 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 	q.Cached = false
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
-	for _, x := range []any{q, v, own, open, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
+	// Bump when parser or pricing semantics change, even for unchanged source files.
+	const reportRevision = 2
+	for _, x := range []any{reportRevision, q, v, own, open, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
 		}
@@ -218,9 +220,15 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 			match = fingerprint(q, v, sources, own, open, now)
 		}
 		var prev memo
-		if ok, e := read(summaryFile, &prev); e == nil && ok && cachedMatch != "" && prev.CachedMatch == cachedMatch &&
+		ok, e := read(summaryFile, &prev)
+		sameIndex := e == nil && ok && prev.Activity.Version == out.Version && prev.Shards != "" && prev.Shards == indexStamp()
+		if q.Cached && sameIndex {
+			// Preserve source coverage even when regrouping the last scan.
+			out.Stats.Unavailable = prev.Activity.Stats.Unavailable
+		}
+		if sameIndex && cachedMatch != "" && prev.CachedMatch == cachedMatch &&
 			(q.Cached || match != "" && prev.Match == match) &&
-			prev.At <= now.UnixMilli() && prev.Until > now.UnixMilli() && prev.Activity.Version == out.Version && prev.Shards != "" && prev.Shards == indexStamp() {
+			prev.At <= now.UnixMilli() && prev.Until > now.UnixMilli() {
 			*out = prev.Activity
 			out.Stats.Bytes = 0
 			out.Stats.Changed = 0
@@ -250,6 +258,11 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 				return err
 			}
 		}
+		// A retained source that has disappeared is stable until inventory
+		// changes. Only transient failures need to force another full pass.
+		if out.Stats.Unavailable != 0 {
+			match = ""
+		}
 		if len(idx) > len(sources) {
 			out.Stats.Unavailable += len(idx) - len(sources)
 		}
@@ -267,7 +280,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if match != "" && out.Stats.Unavailable == 0 && len(out.Groups) <= 5000 {
+	if match != "" && len(out.Groups) <= 5000 {
 		// Optional acceleration. A failed memo write cannot invalidate the index.
 		_ = write(summaryFile, memo{Match: match, CachedMatch: cachedMatch, Shards: indexStamp(), At: now.UnixMilli(), Until: expiry(rows, open, v, now), Activity: *out})
 	}

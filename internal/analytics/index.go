@@ -172,6 +172,7 @@ func roots(cfg *config.Config) ([]root, error) {
 
 type index map[string]*stream
 type Stats struct {
+	UnmeasuredKiro                                   int
 	Reused                                           bool
 	LastRecord                                       int64
 	Files, Changed, Skipped, Unavailable, Duplicates int
@@ -191,10 +192,21 @@ func guard(f *os.File, n int64) string {
 	}
 	return hash(string(a) + string(b))
 }
+func parserRevision(provider string) int {
+	switch provider {
+	case "kiro", "opencode", "codex":
+		return 1
+	}
+	return 0
+}
+
 func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide bool, prev *stream, stats *Stats) (*stream, error) {
 	size := fi.Size()
-	s := &stream{}
-	if prev != nil && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && provider != "kiro" && provider != "opencode" {
+	s := &stream{Parser: parserRevision(provider)}
+	// Kiro session headers and OpenCode messages are JSON documents. Splitting
+	// a pretty-printed header at newlines manufactures one failure per line.
+	document := (provider == "kiro" || provider == "opencode") && filepath.Ext(f.Name()) == ".json"
+	if prev != nil && prev.Parser == s.Parser && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && provider != "kiro" && provider != "opencode" {
 		*s = *prev
 	}
 	if _, err := f.Seek(s.Offset, 0); err != nil {
@@ -217,7 +229,7 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 		if !oversize {
 			line = append(line, part...)
 		}
-		if err == bufio.ErrBufferFull {
+		if err == bufio.ErrBufferFull || document && err == nil {
 			continue
 		}
 		if err != nil && err != io.EOF {
@@ -371,7 +383,7 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 			return err
 		}
 		prev := idx[src.id]
-		if prev != nil && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
+		if prev != nil && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
 			continue
 		}
 		if src.provider == "opencode-db" {
@@ -396,7 +408,7 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 			st.Unavailable++
 			continue
 		}
-		if prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 && (next.Skipped > 0 || next.Offset < next.Size || next.Size == 0) {
+		if prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 && (next.Skipped > 0 || next.UnmeasuredKiro > 0 || next.Offset < next.Size || next.Size == 0) {
 			st.Unavailable++
 			continue
 		}

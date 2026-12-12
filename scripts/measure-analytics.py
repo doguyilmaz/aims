@@ -1,9 +1,9 @@
-"""Offline, disposable macOS benchmark. Pass a built aims binary as the only argument."""
+"""Offline, disposable macOS benchmark. Pass a built aims binary and optionally --cycles N."""
 import datetime
 import json
 import statistics
 import subprocess
-import sys
+import argparse
 import tempfile
 import time
 from pathlib import Path
@@ -21,7 +21,7 @@ def generate(folder, start, end):
                                       requestId=f"r{n}", message=message)), file=out)
 
 
-def benchmark(home, cli):
+def benchmark(home, cli, cycles):
     if not cli.is_file():
         raise ValueError("Pass the path to a built aims executable")
     wrapper = home / "energy"
@@ -51,7 +51,12 @@ def benchmark(home, cli):
 
     print("phase wall_ms cpu_ms peak_MiB write_bytes energy_J source_bytes index_bytes")
     print("cold", *measure(100000, "enable"))
-    print("unchanged_median", *map(statistics.median, zip(*(measure(100000) for _ in range(7)))))
+    idle = [measure(100000) for _ in range(cycles)]
+    assert all(row[5] == 0 and row[6] == idle[0][6] for row in idle)
+    print("unchanged_median", *map(statistics.median, zip(*idle)))
+    print("unchanged_p95", *(sorted(col)[(cycles * 95 - 1) // 100] for col in zip(*idle)))
+    print("cycles", cycles, "total_cpu_ms", sum(r[1] for r in idle),
+          "total_estimated_J", sum(r[4] for r in idle))
     generate(folder, 100000, 100001)
     print("new", *measure(100001))
     generate(folder, 100001, 100002)
@@ -60,5 +65,11 @@ def benchmark(home, cli):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--cycles", type=int, default=7)
+    args = parser.parse_args()
+    if args.cycles < 1:
+        parser.error("--cycles must be positive")
     with tempfile.TemporaryDirectory(prefix="aims-offline-") as tmp:
-        benchmark(Path(tmp), Path(sys.argv[1]).resolve())
+        benchmark(Path(tmp), args.cli.resolve(), args.cycles)

@@ -176,3 +176,32 @@ func TestForkTurnAndCounterRestart(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestRetainedSourceSummary(t *testing.T) {
+	h := sandbox(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
+	p := filepath.Join(h, ".claude", "projects", "example", "one.jsonl")
+	put(t, p, message("one")+"\n")
+	if err := Configure(false, func(v *Settings) error { v.Enabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	q := Query{Days: 7, Group: "provider"}
+	check := func(tokens int64, unavailable int, reused bool) {
+		t.Helper()
+		r, err := Read(t.Context(), q)
+		if err != nil || r.Total.Tokens != tokens || r.Stats.Unavailable != unavailable || r.Stats.Reused != reused {
+			t.Fatal(r, err)
+		}
+	}
+	check(46, 0, false)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	check(46, 1, false)
+	check(46, 1, true)
+	q.Cached, q.Group = true, "model"
+	check(46, 1, false)
+	q.Cached = false
+	put(t, p, message("one")+"\n"+message("two")+"\n")
+	check(92, 0, false)
+}

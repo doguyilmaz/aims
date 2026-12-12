@@ -77,6 +77,8 @@ type stream struct {
 	Guard, Identity        string
 	Rows                   []record
 	Skipped                int
+	UnmeasuredKiro         int `json:",omitempty"`
+	Parser                 int `json:",omitempty"`
 }
 
 func timestamp(v gjson.Result) int64 {
@@ -200,6 +202,9 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			}
 			if name := p.Get("model").Str; name != "" {
 				r.Model = name
+			} else if r.Turn != "" && s.Turn != r.Turn {
+				// A response can arrive after the next turn has changed models.
+				r.Model = "Unknown"
 			}
 			id := p.Get("response_id").Str
 			if s.Fork && p.Get("thread_id").Str == "" {
@@ -318,6 +323,10 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		r.Kind = "turn"
 		v.Get("session_state.conversation_metadata.user_turn_metadatas").ForEach(func(_, t gjson.Result) bool {
 			c, ok := numbers(t, "input_token_count", "output_token_count", "cache_read_input_token_count", "cache_write_input_token_count")
+			if ok && c.Total() == 0 {
+				s.UnmeasuredKiro++
+				return true
+			}
 			r.MissingCache = !t.Get("cache_read_input_token_count").Exists() || !t.Get("cache_write_input_token_count").Exists()
 			r.At = timestamp(t.Get("end_timestamp"))
 			r.Counts = c
