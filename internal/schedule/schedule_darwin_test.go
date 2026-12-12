@@ -1,11 +1,102 @@
 package schedule
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestRejectedKeepaliveReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		existing, loaded, disabled bool
+		want                       []string
+	}{
+		{"first install", false, false, false, []string{"bootstrap"}},
+		{"active", true, true, false, []string{"print", "bootout", "bootstrap", "reload"}},
+		{"unloaded", true, false, false, []string{"print", "bootstrap"}},
+		{"disabled", true, false, true, []string{"print", "enable", "bootstrap", "disable"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			j := Job{Name: "keepalive", Command: []string{"/new/aims", "keepalive"}, Every: time.Hour}
+			path := plistPath(j)
+			const old = "existing launch agent"
+			if tc.existing {
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var calls []string
+			run := func(args ...string) error {
+				calls = append(calls, args[0])
+				if args[0] == "print" && !tc.loaded {
+					return errors.New("not loaded")
+				}
+				return nil
+			}
+			rejected := errors.New("bootstrap rejected")
+			load := func(path string) error {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(b) == old {
+					calls = append(calls, "reload")
+					return nil
+				}
+				calls = append(calls, "bootstrap")
+				return rejected
+			}
+			if err := replaceJob(j, tc.disabled, run, load); !errors.Is(err, rejected) {
+				t.Fatalf("lost bootstrap error: %v", err)
+			}
+			if !slices.Equal(calls, tc.want) {
+				t.Fatalf("launchctl calls: %v, want %v", calls, tc.want)
+			}
+			b, err := os.ReadFile(path)
+			if tc.existing && (err != nil || string(b) != old) || !tc.existing && !os.IsNotExist(err) {
+				t.Fatalf("unexpected launch agent after failure: %q, %v", b, err)
+			}
+		})
+	}
+}
+
+func TestKeepaliveLeavesLinkedDefinitionAlone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	j := Job{Name: "keepalive", Command: []string{"/new/aims", "keepalive"}, Every: time.Hour}
+	path := plistPath(j)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "custom.plist")
+	if err := os.WriteFile(target, []byte("custom"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Heal(j); err == nil {
+		t.Fatal("automatic repair accepted a symbolic link")
+	}
+	if _, err := Install(j); err == nil {
+		t.Fatal("install accepted a symbolic link")
+	}
+	if dest, err := os.Readlink(path); err != nil || dest != target {
+		t.Fatalf("changed link: %q, %v", dest, err)
+	}
+	if b, err := os.ReadFile(target); err != nil || string(b) != "custom" {
+		t.Fatalf("changed target: %q, %v", b, err)
+	}
+}
 
 func TestPlist(t *testing.T) {
 	j := Job{Name: "keepalive", Command: []string{"/Applications/aims.app/Contents/MacOS/aims", "keepalive"}, Every: time.Hour, Env: map[string]string{"PATH": "/a:/b"}}

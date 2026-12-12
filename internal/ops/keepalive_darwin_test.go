@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/doguyilmaz/aims/internal/schedule"
+	"github.com/doguyilmaz/aims/internal/testutil"
 )
 
 func TestHealKeepAlive(t *testing.T) {
@@ -55,4 +56,21 @@ func TestHealKeepAliveFromAnOlderAims(t *testing.T) {
 		t.Fatal("a keepalive an older aims turned on is not known as wanted")
 	}
 	_, _, _ = UninstallKeepAlive()
+}
+
+func TestExplicitKeepAliveChangeClearsOldRepairWarning(t *testing.T) {
+	testutil.Sandbox(t)
+	for _, on := range []bool{true, false} {
+		testutil.Write(t, keepAliveFailure(), "failed repair")
+		if on {
+			if _, err := InstallKeepAlive(); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, _, err := UninstallKeepAlive(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(keepAliveFailure()); !os.IsNotExist(err) {
+			t.Fatalf("stale warning after keepalive on=%v: %v", on, err)
+		}
+	}
 }

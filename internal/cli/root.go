@@ -193,7 +193,7 @@ aims               # status and next steps`,
 		// after one sets it up again.
 		if !slices.Contains(noHeal, top.Name()) && ops.OnPath() {
 			if err := ops.HealKeepAlive(); err != nil {
-				ui.Warn("The login keepalive is gone and could not be set up again (%v): aims keepalive on", err)
+				ui.Warn("Could not update the login keepalive (%v). Retry with aims keepalive on", err)
 			}
 		}
 		if !slices.Contains(needAccounts, cmd.Name()) || cmd.Parent() != root || isMeterTarget(args) {
