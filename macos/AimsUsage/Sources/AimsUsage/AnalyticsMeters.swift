@@ -1,5 +1,18 @@
 import SwiftUI
 
+enum AnalyticsLabel {
+    static func provider(_ id: String) -> String {
+        id == "agy" ? "Antigravity" : id == "opencode" ? "OpenCode" : id.capitalized
+    }
+
+    static func account(_ value: String) -> String {
+        guard let slash = value.firstIndex(of: "/") else { return value }
+        let name = String(value[value.index(after: slash)...])
+        let display = ["personal", "work", "credits"].contains(name) ? name.capitalized : name
+        return provider(String(value[..<slash])) + " · " + display
+    }
+}
+
 struct CapacitySummary: View {
     let row: TokenReport.Window
     let age: String
@@ -22,7 +35,7 @@ struct CapacitySummary: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 ProviderMark(id: provider, size: 16)
-                Text(row.Account).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(row.Account)
+                Text(AnalyticsLabel.account(row.Account)).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(row.Account)
                 Spacer(minLength: 4)
                 Circle().fill(stateColor).frame(width: 6, height: 6)
                 Text(row.State.capitalized).foregroundStyle(.secondary)

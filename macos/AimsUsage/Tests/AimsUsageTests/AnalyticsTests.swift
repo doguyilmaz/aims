@@ -26,7 +26,7 @@ import UsageCore
 }
 
 @MainActor @Test func sampleActivityConservesTokensAcrossFilters() {
-    for days in [1, 7, 30, 90] {
+    for days in [1, 7, 14, 30, 90, 365] {
         for group in ["provider", "session", "project", "account", "model"] {
             let r = TokenReport.sample(days: days, group: group, provider: "", preferences: .init(Enabled: true))
             #expect(r.Days.count == days)
@@ -98,9 +98,10 @@ import UsageCore
     })
     let store = model.analytics
     store.report = .sample(days: 30, group: "provider", provider: "claude", preferences: .init(Enabled: true))
-    await store.focus("codex", in: model)
-    #expect(received == ["tokens", "--json", "--days", "30", "--group", "provider", "--provider", "codex", "--cached"])
+    await store.focus("codex", in: model, period: 14)
+    #expect(received == ["tokens", "--json", "--days", "14", "--group", "provider", "--provider", "codex", "--cached"])
     #expect(store.error != nil)
+    #expect(store.days == 30)
     #expect(store.provider == "claude")
     #expect(store.report?.Provider == "claude")
 }
@@ -138,23 +139,26 @@ import UsageCore
     var report = TokenReport.sample(days: 7, group: "provider", provider: "", preferences: .init(Enabled: true))
     #expect(DockTokenSummary(report: report, provider: "codex", visible: false) == nil)
     let agy = try #require(DockTokenSummary(report: report, provider: "agy", visible: true))
-    #expect(agy.today != nil && agy.period(pinned: false) == 7 && agy.period(pinned: true) == 14)
+    #expect(agy.today != nil && agy.period == 14 && agy.title == "Tokens · 14d")
     let credits = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
-    #expect(credits.today == nil && credits.credits != nil && credits.hasReading)
+    #expect(credits.today == nil && credits.credits != nil && credits.showsCredits && credits.period == 1)
     let summary = try #require(DockTokenSummary(report: report, provider: "codex", visible: true))
     #expect(summary.today == report.Dock?["codex"]?.last)
     #expect(summary.dates.last == report.Through)
     #expect(summary.dates.count == 14)
+    let matching = TokenReport.sample(days: 14, group: "provider", provider: "codex", preferences: .init(Enabled: true))
+    #expect(summary.total == matching.Total.Tokens)
+    #expect(summary.hint.contains("Today"))
     report.Dock = ["codex": [100, 0]]
     let missing = try #require(DockTokenSummary(report: report, provider: "codex", visible: true))
-    #expect(missing.today == nil)
+    #expect(missing.today == nil && missing.total == 100 && missing.title == "Tokens · 2d")
     #expect(missing.values == [100, 0])
     let empty = try #require(DockTokenSummary(report: report, provider: "claude", visible: true))
     #expect(empty.today == nil && empty.values.isEmpty)
     report.Through = "2024-03-01"
     report.Dock = ["codex": [1, 2, 3]]
     let stale = try #require(DockTokenSummary(report: report, provider: "codex", visible: true))
-    #expect(stale.today == nil)
+    #expect(stale.today == nil && stale.total == 6 && stale.title.contains(report.Through))
     #expect(stale.dates == ["2024-02-28", "2024-02-29", "2024-03-01"])
     report.Settings.Enabled = false
     #expect(DockTokenSummary(report: report, provider: "codex", visible: true) == nil)
@@ -273,4 +277,32 @@ import UsageCore
     row.Observed = 16
     row.Reset = 120
     #expect(tracker.update([row]).isEmpty)
+}
+
+@MainActor @Test func calendarKeepsLocalDatesAndRejectsOutsideCells() throws {
+    #expect(TokenCalendarLayout(first: "2026-02-29", count: 90) == nil)
+    #expect(TokenCalendarLayout(first: "2026-01-01", count: 0) == nil)
+    let leap = try #require(TokenCalendarLayout(first: "2024-02-29", count: 90))
+    #expect(leap.offset == 3)
+    #expect(leap.index(week: 0, row: 2) == nil)
+    #expect(leap.index(week: 0, row: 3) == 0)
+    #expect(leap.index(week: 1, row: 0) == 4)
+    #expect(leap.index(week: 13, row: 1) == 89)
+    #expect(leap.index(week: 13, row: 2) == nil)
+    for days in [90, 365, 366] {
+        for start in ["2024-01-01", "2024-03-10", "2026-12-12"] {
+            let grid = try #require(TokenCalendarLayout(first: start, count: days))
+            let size = CGSize(width: grid.weeks * 10 - 2, height: 68)
+            var actual: [Int] = []
+            for week in 0..<grid.weeks {
+                for row in 0..<7 {
+                    let point = CGPoint(x: 4 + week * 10, y: 4 + row * 10)
+                    if let i = grid.index(at: point, size: size) { actual.append(i) }
+                }
+            }
+            #expect(actual == Array(0..<days))
+            #expect(grid.index(at: CGPoint(x: -1, y: 6), size: size) == nil)
+            #expect(grid.index(at: CGPoint(x: 3, y: 72), size: size) == nil)
+        }
+    }
 }

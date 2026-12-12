@@ -144,6 +144,7 @@ import Testing
                 to: output.appending(path: "\(variant)-\(appearance.rawValue).png"))
             heights.append(height)
         }
+        #expect(heights[0] == heights[1])
         #expect(heights[1] > heights[2])
         model.showDockTokens = true
         for (id, size) in [("kiro", EdgeDockSize.standard), ("agy", .standard), ("claude", .mini)] {
@@ -174,10 +175,16 @@ import Testing
     let prefs = TokenReport.Preferences(Enabled: true, DailyTokens: 300000, MonthlyUSD: 75,
         Plans: [.init(Account: "claude/work", Monthly: 20, Extra: 5, Renewal: "2027-01-01")])
     for (theme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-        for (page, provider) in [(SettingsPage.activity, ""), (.capacity, ""), (.budgets, ""), (.activity, "agy"), (.activity, "kiro")] {
+        for (page, provider, days) in [
+            (SettingsPage.activity, "", 30), (.capacity, "", 30), (.budgets, "", 30), (.activity, "agy", 30),
+            (.activity, "kiro", 30), (.activity, "", 90), (.activity, "", 365), (.activity, "claude", 365),
+            (.activity, "agy", 14), (.activity, "kiro", 1)
+        ] {
+            model.analytics.days = days
             model.analytics.provider = provider
-            model.analytics.report = .sample(days: 30, group: "provider", provider: provider, preferences: prefs, snapshot: snapshot)
-            let filename = "\(page)-\(provider)-\(name).png"
+            model.analytics.report = .sample(days: days, group: "provider", provider: provider, preferences: prefs, snapshot: snapshot)
+            let prefix = days == 30 ? "" : "\(days)-"
+            let filename = "\(prefix)\(page)-\(provider)-\(name).png"
             try await render(AnalyticsView(model: model, page: page, openCapacity: {}), width: name == "light" ? 500 : 670,
                              height: { 660 }, appearance: theme, to: dir.appending(path: filename))
         }

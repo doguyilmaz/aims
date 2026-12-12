@@ -110,10 +110,11 @@ final class AnalyticsStore {
         recovery = QuotaRecovery()
     }
     private var revision = 0
-    private var pendingProvider: String?
+    private var pendingFocus: (id: String, period: Int?)?
 
-    func focus(_ id: String, in model: UsageModel) async {
-        guard !busy else { pendingProvider = id; return }
+    func focus(_ id: String, in model: UsageModel, period: Int? = nil) async {
+        guard !busy else { pendingFocus = (id, period); return }
+        if let period { days = period }
         provider = id
         await load(model, cached: true)
     }
@@ -123,7 +124,7 @@ final class AnalyticsStore {
 
     func reset() {
         revision += 1
-        pendingProvider = nil
+        pendingFocus = nil
         capacityFilter = ""
         busy = false
         report = nil
@@ -155,9 +156,9 @@ final class AnalyticsStore {
         defer {
             if revision == tag {
                 busy = false
-                if let id = pendingProvider {
-                    pendingProvider = nil
-                    Task { if revision == tag { await focus(id, in: model) } }
+                if let target = pendingFocus {
+                    pendingFocus = nil
+                    Task { if revision == tag { await focus(target.id, in: model, period: target.period) } }
                 }
             }
         }

@@ -9,7 +9,7 @@ extension TokenReport {
         report.Group = group
         report.Provider = provider
         let now = Date.now
-        let calendar = Calendar.current
+        let calendar = Calendar(identifier: .gregorian)
         func date(_ ago: Int) -> String {
             let d = calendar.date(byAdding: .day, value: -ago, to: now) ?? now
             let c = calendar.dateComponents([.year, .month, .day], from: d)
@@ -69,7 +69,11 @@ extension TokenReport {
                         report.Total.KiroCredits = (report.Total.KiroCredits ?? 0) + credits
                     }
                 }
-                let n = (id == "kiro" && ago == 0) ? 0 : (ago * 17 + idx * 31 + (id == "agy" ? 12 : 6)) % 23 * 6200 / (idx + 1)
+                // Vary the fixture's daily intensity, including days with no token readings.
+                // Keep the same day identical across filters, Dock and period changes.
+                let scale = ago == 0 ? 100 : (ago * 73 + ago * ago * 19) % 113
+                let units = (ago * 17 + idx * 31 + (id == "agy" ? 12 : 6)) % 23
+                let n = (id == "kiro" && ago == 0) || scale < 7 ? 0 : units * 62 * scale / (idx + 1)
                 if ago < 14 { report.Dock?[id, default: []].append(n) }
                 guard n > 0 else { continue }
                 let part = metric(n, provider: id)

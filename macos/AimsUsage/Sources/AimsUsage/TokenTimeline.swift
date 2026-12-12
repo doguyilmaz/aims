@@ -11,11 +11,17 @@ struct TokenTimeline: View {
 
     var body: some View {
         let days = report.Days
-        VStack(spacing: 6) {
-            TokenStrip(values: days.map(\.Tokens), dates: days.map(\.Name),
-                       tint: AnalyticsPalette.tint(report.Provider), inspect: { hovered = $0 })
-                .frame(height: 26)
-                .accessibilityHint("Stronger color indicates more tokens.")
+        let tint = AnalyticsPalette.tint(report.Provider)
+        let grid = days.count >= 90 ? TokenCalendarLayout(first: report.From, count: days.count) : nil
+        VStack(spacing: 7) {
+            if let grid {
+                TokenCalendar(days: days, layout: grid, tint: tint, hovered: $hovered)
+            } else {
+                TokenStrip(values: days.map(\.Tokens), dates: days.map(\.Name),
+                           tint: tint, inspect: { hovered = $0 })
+                    .frame(height: 26)
+                    .accessibilityHint("Stronger color indicates more tokens.")
+            }
             HStack(spacing: 6) {
                 if let day {
                     Text(day.Name)
@@ -29,11 +35,22 @@ struct TokenTimeline: View {
                             }.fixedSize()
                             Text("\(day.Tokens.formatted()) tokens")
                         }
+                    } else if let credits = day.creditText {
+                        Text("\(credits) Kiro credits · No token measurements").foregroundStyle(.secondary)
                     } else { Text("No measurements").foregroundStyle(.secondary) }
                 } else {
                     Text(report.From)
                     Spacer(minLength: 0)
-                    Text("Daily tokens")
+                    if grid != nil {
+                        HStack(spacing: 3) {
+                            Text("Less")
+                            ForEach(0..<5, id: \.self) { i in
+                                RoundedRectangle(cornerRadius: 2).fill(tint.opacity(0.18 + Double(i) * 0.205))
+                                    .frame(width: 9, height: 9)
+                            }
+                            Text("More")
+                        }.help("Daily tokens relative to the highest day in this period. Gray means no token measurement.")
+                    } else { Text("Daily tokens") }
                     Spacer(minLength: 0)
                     Text(report.Through)
                 }

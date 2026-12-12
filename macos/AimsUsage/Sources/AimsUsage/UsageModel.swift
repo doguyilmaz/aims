@@ -140,7 +140,7 @@ final class UsageModel {
             if overviewPresentation.isVisible && !oldValue.isVisible { readHistoryIfDue() }
         }
     }
-    /// The overview and pinned Dock details share the last 14 days of each window.
+    /// The overview and standard Dock details share the last 14 days of each window.
     /// Cached reads include history at most every `historyInterval`.
     private(set) var history = UsageHistory.empty
     static let historyInterval: Duration = .seconds(15 * 60)

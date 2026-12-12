@@ -40,7 +40,7 @@ struct EdgeDockSettings: View {
                     Toggle(isOn: $model.showDockTokens) {
                         SettingsRowLabel("Show tokens in Dock details", "chart.bar.xaxis")
                     }.settingsTarget(.dockTokens)
-                        .help("Show today’s usage and seven days on hover, or 14 days when pinned. Mini shows the total only.")
+                        .help("Show 14 days of recorded tokens in both hover and pinned details. Mini shows the total only.")
                 } header: {
                     Text("Usage")
                 } footer: {

@@ -37,7 +37,7 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
-            Self(.activity, "Tokens and activity", "analytics usage models projects sessions cache API equivalent heatmap maliyet harcama geçmiş gizlilik kaldır privacy"),
+            Self(.activity, "Tokens and activity", "analytics usage models projects sessions cache API equivalent heatmap calendar takvim year yıllık github maliyet harcama geçmiş gizlilik kaldır privacy"),
             Self(.capacity, "Account capacity", "analytics quota forecast pace live agents timeline switches hesap geçiş kota hız"),
             Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
             Self(.providers, "Request a provider", "support github issue destek"),

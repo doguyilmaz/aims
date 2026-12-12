@@ -15,11 +15,11 @@ struct ProviderPeekView: View {
     @State private var tokenInspection: String?
     private var size: EdgeDockSize { model.edgeDockSize }
     private var isMini: Bool { size == .mini }
-    private var showsHistory: Bool { model.dockPeekPinned && !isMini }
+    private var showsHistory: Bool { !isMini }
     private var provider: UsageProvider? { model.displayProviders.first { $0.id == providerID } }
 
-    private func showActivity() {
-        Task { await model.analytics.focus(providerID, in: model) }
+    private func showActivity(days: Int?) {
+        Task { await model.analytics.focus(providerID, in: model, period: days) }
         model.requestedSettingsSection = .analytics
         openSettings()
         NSApp.activate(ignoringOtherApps: true)
@@ -68,34 +68,27 @@ struct ProviderPeekView: View {
                         if let tokens = DockTokenSummary(
                             report: model.analytics.report, provider: providerID, visible: model.showDockTokens)
                         {
-                            let count = tokens.period(pinned: showsHistory)
-                            let metric = tokens.today != nil ? "Tokens today" : "Credits today"
-                            let label = account == .all ? metric : metric + " · All accounts"
-                            Button(action: showActivity) {
+                            let label = account == .all || tokens.period == nil ? tokens.title : tokens.title + " · All accounts"
+                            Button(action: { showActivity(days: tokens.period) }) {
                                 HStack(spacing: 7) {
-                                    Text(tokens.hasReading ? label : "Open Analytics")
+                                    Text(label)
                                         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                                     Spacer(minLength: 0)
-                                    if !isMini && count > 0 && (tokens.today != nil || tokens.credits == nil) {
-                                        TokenStrip(values: Array(tokens.values.suffix(count)),
-                                                   dates: Array(tokens.dates.suffix(count)),
-                                                   tint: AnalyticsPalette.tint(providerID))
-                                            .frame(maxWidth: showsHistory ? 185 : 90)
-                                            .frame(height: showsHistory ? 14 : 11)
-                                    }
-                                    if let today = tokens.today {
-                                        Text(today.formatted(.number.notation(.compactName)) + (tokens.partial ? "*" : ""))
-                                            .monospacedDigit().fixedSize()
-                                    } else if let credits = tokens.credits {
+                                    if tokens.showsCredits, let credits = tokens.credits {
                                         Text(credits).monospacedDigit().fixedSize()
+                                    } else if let total = tokens.total {
+                                        if !isMini {
+                                            TokenStrip(values: tokens.values, dates: tokens.dates,
+                                                       tint: AnalyticsPalette.tint(providerID))
+                                                .frame(maxWidth: 176).frame(height: 14)
+                                        }
+                                        Text(total.formatted(.number.notation(.compactName)) + (tokens.partial ? "*" : ""))
+                                            .monospacedDigit().fixedSize()
                                     }
                                     Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
                                 }.font(.callout).contentShape(Rectangle())
                             }.buttonStyle(.plain)
-                                .help(tokens.today.map { "\($0.formatted()) tokens today across all accounts" +
-                                      (tokens.partial ? " · Partial local coverage" : "") + " · Open Analytics" }
-                                      ?? tokens.credits.map { "\($0) Kiro credits used today across all accounts · Open Analytics" }
-                                      ?? "No measurements today · Open Analytics")
+                                .help(tokens.hint)
                         }
                     }
                     .padding(.horizontal, size.peekInset).padding(.vertical, isMini ? 8 : 12)
@@ -132,7 +125,7 @@ struct ProviderPeekView: View {
                 } else {
                     Text("% used")
                     if model.showDockTokens && model.analytics.report?.Settings.Enabled != true {
-                        Button(action: showActivity) {
+                        Button(action: { showActivity(days: nil) }) {
                             Image(systemName: "chart.bar.xaxis")
                         }.buttonStyle(.plain).help("Open Analytics to enable local usage tracking")
                             .accessibilityLabel("Open Analytics")

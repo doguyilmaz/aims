@@ -96,6 +96,26 @@ struct AnalyticsView: View {
             .sheet(isPresented: $showPlan) { PlanEditor(plan: plan) { run($0) } }
     }
 
+    private var periodPicker: some View {
+        Picker(
+            "Period",
+            selection: Binding(
+                get: { store.days },
+                set: {
+                    store.days = $0
+                    run(cached: true)
+                })
+        ) {
+            Text("Today").tag(1)
+            Text("7d").tag(7)
+            Text("14d").tag(14)
+            Text("30d").tag(30)
+            Text("90d").tag(90)
+            Text("1y").tag(365)
+            Text("Month").tag(0)
+        }.labelsHidden()
+    }
+
     @ViewBuilder private func activity(_ r: TokenReport) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
@@ -111,25 +131,16 @@ struct AnalyticsView: View {
                     ) {
                         Text("All providers").tag("")
                         ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
-                            Text(id == "agy" ? "Antigravity" : id == "opencode" ? "OpenCode" : id.capitalized).tag(id)
+                            Text(AnalyticsLabel.provider(id)).tag(id)
                         }
                     }.labelsHidden().fixedSize()
                     Spacer(minLength: 4)
-                    Picker(
-                        "Period",
-                        selection: Binding(
-                            get: { store.days },
-                            set: {
-                                store.days = $0
-                                run(cached: true)
-                            })
-                    ) {
-                        Text("Today").tag(1)
-                        Text("7d").tag(7)
-                        Text("30d").tag(30)
-                        Text("90d").tag(90)
-                        Text("Month").tag(0)
-                    }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 264).help("Month starts on the first day of this calendar month.")
+                    ViewThatFits(in: .horizontal) {
+                        periodPicker.pickerStyle(.segmented).fixedSize()
+                        periodPicker.pickerStyle(.segmented).controlSize(.small).fixedSize()
+                        periodPicker.pickerStyle(.menu)
+                    }
+                    .help("90d and 1y show a daily calendar. 1y covers 365 days. Month starts on the first of this month.")
                 }
                 if r.Total.Records > 0 {
                     HStack(spacing: 12) {
@@ -152,31 +163,42 @@ struct AnalyticsView: View {
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(.vertical, 6)
-            if !r.Provider.isEmpty, let openCapacity {
-                HStack {
-                    if let text = r.Total.creditText {
-                        Text("\(text) Kiro credits used")
-                            .help("Kiro credits recorded during this period, separate from API estimates.")
-                    }
-                    Spacer()
-                    Button("View capacity") {
-                        store.capacityFilter = r.Provider
-                        openCapacity()
-                    }
-                }
-            } else if let text = r.Total.creditText {
-                LabeledContent("Kiro credits used", value: text)
-                    .help("Recorded by the Kiro CLI for this period. Credits are separate from tokens and API estimates.")
-            }
             if r.Total.Records > 0 {
-                DisclosureGroup("Token details · \(r.Total.Records.formatted()) records") {
+                DisclosureGroup {
                     tokenDetails(r.Total)
+                    if r.Provider.isEmpty, let credits = r.Total.creditText {
+                        LabeledContent("Kiro credits used", value: credits)
+                            .help("Kiro credits are separate from tokens and API estimates.")
+                    }
+                } label: {
+                    HStack {
+                        Text("Token details")
+                        Spacer()
+                        Text("\(r.Total.Records.formatted()) records").foregroundStyle(.secondary).monospacedDigit()
+                    }
                 }
+            }
+            if !r.Provider.isEmpty, let credits = r.Total.creditText {
+                LabeledContent("Kiro credits used", value: credits)
+                    .help("Kiro credits recorded during this period, separate from API estimates.")
             }
         } footer: {
-            if let stats = r.Stats, stats.LastRecord > 0 {
-                Text("Last local record \(age(stats.LastRecord))")
-                    .help("\(date(stats.LastRecord)) · \(stats.Duplicates.formatted()) duplicates removed across all local sources.")
+            HStack(spacing: 6) {
+                if let stats = r.Stats, stats.LastRecord > 0 {
+                    Text("Last local record \(age(stats.LastRecord))" + (sample ? " · Preview" : ""))
+                        .lineLimit(1)
+                        .help("\(date(stats.LastRecord)) · \(stats.Duplicates.formatted()) duplicates removed across all local sources.")
+                }
+                if !sample, let time = store.measuredAt {
+                    Text((r.Stats?.LastRecord ?? 0 > 0 ? "· " : "") + "Local scan \(time.formatted(.dateTime.hour().minute()))")
+                }
+                Spacer(minLength: 0)
+                if !r.Provider.isEmpty, let openCapacity {
+                    Button("View capacity →") {
+                        store.capacityFilter = r.Provider
+                        openCapacity()
+                    }.buttonStyle(.link)
+                }
             }
             if let stats = r.Stats, stats.partial {
                 Label("Across all sources · \(stats.Skipped.formatted()) skipped · \(stats.Unavailable.formatted()) unavailable",
@@ -186,8 +208,6 @@ struct AnalyticsView: View {
             if (r.Provider.isEmpty || r.Provider == "agy"), (r.Stats?.UnverifiedAgy ?? 0) > 0 {
                 Text("Partial Antigravity history · only timed responses with verified IDs are included.")
             }
-            if sample { Text("Preview · synthetic usage") }
-            if !sample, let time = store.measuredAt { Text("Local scan \(time.formatted(.dateTime.hour().minute()))") }
             if r.Total.Unpriced > 0 {
                 Text(r.Total.APIUSD == nil ? "API equivalent unavailable for this selection." :
                     "* API estimate covers \((r.Total.Records - r.Total.Unpriced).formatted()) of \(r.Total.Records.formatted()) records.")
@@ -196,19 +216,29 @@ struct AnalyticsView: View {
         }
         if !r.Groups.isEmpty {
             Section {
-                Picker(
-                    "Group by",
-                    selection: Binding(
-                        get: { store.group },
-                        set: {
-                            store.group = $0
-                            limit = 10
-                            run(cached: true)
-                        })
-                ) {
-                    ForEach(["provider", "model", "project", "session", "account"], id: \.self) { id in
-                        Text(id.capitalized).tag(id)
+                HStack(spacing: 10) {
+                    Picker(
+                        "Group by",
+                        selection: Binding(
+                            get: { store.group },
+                            set: {
+                                store.group = $0
+                                limit = 10
+                                run(cached: true)
+                            })
+                    ) {
+                        ForEach(["provider", "model", "project", "session", "account"], id: \.self) { id in
+                            Text(id.capitalized).tag(id)
+                        }
                     }
+                    .labelsHidden().fixedSize().accessibilityLabel("Group by")
+                    Spacer(minLength: 0)
+                    Group {
+                        Text("Share").frame(width: 68)
+                        Text("Tokens").frame(width: 52, alignment: .trailing)
+                        Text("Est. API").frame(width: 65, alignment: .trailing)
+                            .help("Estimated API equivalent in USD. Actual charges depend on your plan.")
+                    }.font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(Array(r.Groups.prefix(limit)), id: \.Name) { item in
                     DisclosureGroup {
@@ -217,8 +247,8 @@ struct AnalyticsView: View {
                         HStack(spacing: 10) {
                             if r.Group == "provider" { ProviderMark(id: item.Name, size: 16) }
                             Text(
-                                r.Group == "provider"
-                                    ? (item.Name == "agy" ? "Antigravity" : item.Name == "opencode" ? "OpenCode" : item.Name.capitalized) : item.Name
+                                r.Group == "provider" ? AnalyticsLabel.provider(item.Name) :
+                                    r.Group == "account" ? AnalyticsLabel.account(item.Name) : item.Name
                             )
                             .lineLimit(1).truncationMode(.middle).help(item.Name)
                             Spacer()
@@ -285,7 +315,7 @@ struct AnalyticsView: View {
             Picker("Quota readings", selection: Binding(get: { store.capacityFilter }, set: { store.capacityFilter = $0 })) {
                 Text("All providers").tag("")
                 ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
-                    Text(id == "agy" ? "Antigravity" : id == "opencode" ? "OpenCode" : id.capitalized).tag(id)
+                    Text(AnalyticsLabel.provider(id)).tag(id)
                 }
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -293,7 +323,7 @@ struct AnalyticsView: View {
             }
             if rows.isEmpty { Text("No cached quota readings").foregroundStyle(.secondary) }
         } header: {
-            Text("\(r.Ready) ready overall · account capacity")
+            Text("\(r.Ready) \(r.Ready == 1 ? "account" : "accounts") ready overall")
         } footer: {
             Text(
                 "Tightest measured window per row. Forecasts need three rising samples and never change account routing."
@@ -305,7 +335,7 @@ struct AnalyticsView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         ProviderMark(id: v.Provider, size: 16)
-                        Text("\(v.Provider)/\(v.Account)").fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                        Text(AnalyticsLabel.account("\(v.Provider)/\(v.Account)")).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Text("\(v.State.capitalized) · \(age(v.Started))").foregroundStyle(.secondary)
                     }
@@ -327,7 +357,7 @@ struct AnalyticsView: View {
         Section("Account timeline") {
             if r.Events.isEmpty { Text("No observed account changes").foregroundStyle(.secondary) }
             ForEach(Array(r.Events.prefix(limit).enumerated()), id: \.offset) { _, e in
-                LabeledContent("\(e.Provider)/\(e.Account) · \(e.Reason)", value: date(e.From))
+                LabeledContent("\(AnalyticsLabel.account(e.Provider + "/" + e.Account)) · \(e.Reason)", value: date(e.From))
                     .help("Session \(e.Session.prefix(12)) · end \(date(e.Until))")
             }
             if r.Events.count > limit { Button("Show more") { limit += 20 } }
@@ -372,7 +402,7 @@ struct AnalyticsView: View {
             ForEach(p.Plans, id: \.Account) { item in
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.Account).fontWeight(.medium)
+                        Text(AnalyticsLabel.account(item.Account)).fontWeight(.medium).help(item.Account)
                         if !item.Renewal.isEmpty { Text("Renews \(item.Renewal)").foregroundStyle(.secondary) }
                         if r.Idle.contains(item.Account) {
                             Text("No attributed activity in 30 days").foregroundStyle(.secondary)
