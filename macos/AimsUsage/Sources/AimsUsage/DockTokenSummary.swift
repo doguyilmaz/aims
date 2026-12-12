@@ -14,10 +14,18 @@ struct DockTokenSummary {
     let values: [Int]
     let dates: [String]
     let today: Int?
+    let credits: String?
+    let partial: Bool
+
+    var hasReading: Bool { today != nil || credits != nil }
+    func period(pinned: Bool) -> Int { min(pinned ? 14 : 7, values.count) }
 
     init?(report: TokenReport?, provider: String, visible: Bool, now: Date = .now) {
-        guard visible, let report, report.Settings.Enabled, provider != "agy" else { return nil }
+        guard visible, let report, report.Settings.Enabled else { return nil }
         let days = report.Dock?[provider] ?? []
+        credits = provider == "kiro" && report.coversToday(at: now) ? report.Today.creditText : nil
+        partial = provider == "agy" && (report.Stats?.UnverifiedAgy ?? 0) > 0 ||
+            provider == "kiro" && (report.Stats?.UnmeasuredKiro ?? 0) > 0
         let style = Date.ISO8601FormatStyle().year().month().day()
         let end = try? style.parse(report.Through)
         today = report.coversToday(at: now) ? days.last.flatMap { $0 > 0 ? $0 : nil } : nil

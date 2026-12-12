@@ -9,11 +9,12 @@ import UsageCore
     var tracker = QuotaRecovery()
     var row = TokenReport.Window(
         Account: "codex/work", Source: "app-server", State: "limited", Window: "5h",
-        Observed: 101, Reset: 102, Limit: 0, Remaining: 0, Identity: "a")
+        Observed: 101, Reset: 102, Limit: 0, Remaining: 0, Identity: "a", WindowSet: "hours")
     #expect(tracker.update([row]).isEmpty)
     row.State = "ready"
     #expect(tracker.update([row]).isEmpty)
     row.Observed = 104
+    row.Reset = 120
     row.Identity = "b"
     #expect(tracker.update([row]).isEmpty)
     row.Identity = "a"
@@ -35,7 +36,8 @@ import UsageCore
             #expect(r.Total.Tokens == r.Total.Input + r.Total.Read + r.Total.Write + r.Total.Output)
         }
     }
-    let empty = TokenReport.sample(days: 1, group: "provider", provider: "agy", preferences: .init(Enabled: true))
+    let empty = TokenReport.sample(days: 1, group: "provider", provider: "kiro", preferences: .init(Enabled: true))
+    #expect(empty.Total.KiroCredits == 0.75)
     #expect(empty.Total.amount == "—")
     #expect(empty.Total.price == "—")
 }
@@ -135,7 +137,10 @@ import UsageCore
 @MainActor @Test func dockHandlesMissingDaysAndStaleReports() throws {
     var report = TokenReport.sample(days: 7, group: "provider", provider: "", preferences: .init(Enabled: true))
     #expect(DockTokenSummary(report: report, provider: "codex", visible: false) == nil)
-    #expect(DockTokenSummary(report: report, provider: "agy", visible: true) == nil)
+    let agy = try #require(DockTokenSummary(report: report, provider: "agy", visible: true))
+    #expect(agy.today != nil && agy.period(pinned: false) == 7 && agy.period(pinned: true) == 14)
+    let credits = try #require(DockTokenSummary(report: report, provider: "kiro", visible: true))
+    #expect(credits.today == nil && credits.credits != nil && credits.hasReading)
     let summary = try #require(DockTokenSummary(report: report, provider: "codex", visible: true))
     #expect(summary.today == report.Dock?["codex"]?.last)
     #expect(summary.dates.last == report.Through)
@@ -185,10 +190,11 @@ import UsageCore
     let store = AnalyticsStore()
     var report = TokenReport()
     report.Capacity = [.init(Account: "codex/work", Source: "app-server", State: "limited",
-        Window: "5h", Observed: 101, Reset: 102, Limit: 0, Remaining: 0, Identity: "a")]
+        Window: "5h", Observed: 101, Reset: 102, Limit: 0, Remaining: 0, Identity: "a", WindowSet: "hours")]
     await store.alert(report) { _ in Issue.record("No recovery yet") }
     report.Capacity[0].State = "ready"
     report.Capacity[0].Observed = 103
+    report.Capacity[0].Reset = 120
     report.Alerts = ["Budget", "Spike"]
     var results: [String] = []
     await store.alert(report) { message in
@@ -214,7 +220,7 @@ import UsageCore
 @MainActor @Test func incompleteCoverageAndBudgetMeters() {
     var r = TokenReport()
     r.Provider = "agy"
-    #expect(r.emptyReason.contains("quota only"))
+    #expect(r.emptyReason.contains("timed Antigravity"))
     r.Provider = "kiro"
     r.Stats = .init(LastRecord: 0, Skipped: 0, Unavailable: 0, Duplicates: 0, UnmeasuredKiro: 4)
     #expect(r.emptyReason.contains("counters empty"))
@@ -237,5 +243,34 @@ import UsageCore
     #expect(report.Capacity.first { $0.Account == "codex/personal" }?.Remaining == 12)
     #expect(report.Capacity.first { $0.Account == "agy/gemini" }?.Remaining == 46)
     #expect(report.Capacity.first { $0.Account == "kiro/credits" }?.Balance == "2,150 of 5,000 credits")
-    #expect(report.Total.Records == 0)
+    #expect(report.Total.Records > 0 && report.Total.APIUSD == nil)
+}
+
+@Test func recoveryRequiresCompleteWindowsAndNewCodexEvidence() {
+    var tracker = QuotaRecovery()
+    var row = TokenReport.Window(Account: "codex/work", Source: "app-server", State: "limited", Window: "5h",
+        Observed: 10, Reset: 100, Limit: 0, Remaining: 0, Identity: "a", WindowSet: "both")
+    #expect(tracker.update([row]).isEmpty)
+    row.State = "ready"
+    row.Observed = 11
+    row.WindowSet = "weekly"
+    #expect(tracker.update([row]).isEmpty)
+    row.Observed = 12
+    #expect(tracker.update([row]).isEmpty)
+    row.State = "limited"
+    row.Observed = 13
+    #expect(tracker.update([row]).isEmpty)
+    row.State = "ready"
+    row.Observed = 14
+    #expect(tracker.update([row]).isEmpty)
+    #expect(tracker.update([row]).isEmpty)
+    row.Observed = 15
+    #expect(tracker.update([row]) == ["codex/work has quota again"])
+    row.State = "limited"
+    row.Observed = 10
+    #expect(tracker.update([row]).isEmpty)
+    row.State = "ready"
+    row.Observed = 16
+    row.Reset = 120
+    #expect(tracker.update([row]).isEmpty)
 }

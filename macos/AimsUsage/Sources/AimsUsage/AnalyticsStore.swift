@@ -10,6 +10,11 @@ nonisolated struct TokenReport: Decodable, Sendable {
         var Records = 0, Unpriced = 0, Agents = 0
         var APIUSD: Double?, Hit: Double?
         var MissingCache: Int?
+        var KiroCredits: Double?
+        var creditText: String? {
+            guard let amount = KiroCredits, amount > 0 else { return nil }
+            return amount < 0.001 ? "<" + 0.001.formatted() : amount.formatted(.number.precision(.fractionLength(0...3)))
+        }
         var amount: String { Records == 0 ? "—" : Tokens.formatted(.number.notation(.compactName)) }
         var hitText: String? { Hit.map { ($0 / 100).formatted(.percent.precision(.fractionLength(1))) } }
         var priceHint: String {
@@ -24,7 +29,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
     struct Quality: Decodable {
         var LastRecord: Int64
         var Skipped: Int, Unavailable: Int, Duplicates: Int
-        var UnmeasuredKiro: Int?
+        var UnmeasuredKiro: Int?, UnverifiedAgy: Int?
         var partial: Bool { Skipped > 0 || Unavailable > 0 }
     }
     var Stats: Quality?
@@ -47,7 +52,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
         var Account: String, Source: String, State: String, Window: String
         var Observed: Int64, Reset: Int64, Limit: Int64
         var Remaining: Double?, Pace: Double?
-        var Balance: String?, Identity: String?
+        var Balance: String?, Identity: String?, WindowSet: String?
     }
     struct Session: Decodable {
         var Provider: String, Account: String, Session: String, State: String
@@ -68,7 +73,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
     var From = "", Through = "", Group = "", Provider = ""
 
     var emptyReason: String {
-        if Provider == "agy" { return "Antigravity reports quota only." }
+        if Provider == "agy" { return "No timed Antigravity responses found. Only verified local CLI records are counted." }
         if Provider == "kiro", (Stats?.UnmeasuredKiro ?? 0) > 0 {
             return "No measured turns in this period. Kiro left some local token counters empty."
         }
@@ -265,7 +270,16 @@ final class AnalyticsStore {
 }
 
 nonisolated struct QuotaRecovery {
-    private var limited: [String: Int64] = [:]
+    private struct Depletion {
+        let observed: Int64
+        let windows: String
+        let label: String
+        let reset: Int64
+        var firstPositive: Int64?
+        var confirmed = false
+    }
+    private var limited: [String: Depletion] = [:]
+    private var latest: [String: Int64] = [:]
 
     private var attempts: [String: String] = [:]
 
@@ -285,12 +299,40 @@ nonisolated struct QuotaRecovery {
         for row in rows {
             guard let id = row.Identity, !id.isEmpty, row.Observed > 0 else { continue }
             let key = row.Account + "/" + id
-            if row.State == "limited" { limited[key] = max(limited[key] ?? 0, row.Observed) }
-            if row.State == "ready", let last = limited[key], row.Observed > last {
-                let message = "\(row.Account) has quota again"
-                attempts[message] = key
-                messages.insert(message)
+            guard row.State == "limited" || row.State == "ready",
+                  row.Observed >= latest[key, default: 0] else { continue }
+            latest[key] = row.Observed
+            // A narrower set can look healthy because the depleted pool disappeared.
+            guard let windows = row.WindowSet, !windows.isEmpty else {
+                limited.removeValue(forKey: key)
+                continue
             }
+            if row.State == "limited" {
+                limited[key] = Depletion(observed: row.Observed, windows: windows, label: row.Window, reset: row.Reset)
+                continue
+            }
+            guard var previous = limited[key], row.Observed > previous.observed else { continue }
+            guard previous.windows == windows else {
+                limited.removeValue(forKey: key)
+                continue
+            }
+            let advanced = row.Window == previous.label && previous.reset > 0 &&
+                row.Reset > previous.reset && row.Reset > row.Observed
+            if row.Account.hasPrefix("codex/"), !previous.confirmed, !advanced {
+                // A cached sample repeated twice is still one observation.
+                if let first = previous.firstPositive {
+                    guard row.Observed > first else { continue }
+                } else {
+                    previous.firstPositive = row.Observed
+                    limited[key] = previous
+                    continue
+                }
+            }
+            previous.confirmed = true
+            limited[key] = previous
+            let message = "\(row.Account) has quota again"
+            attempts[message] = key
+            messages.insert(message)
         }
         return messages
     }

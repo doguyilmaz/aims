@@ -18,6 +18,13 @@ struct ProviderPeekView: View {
     private var showsHistory: Bool { model.dockPeekPinned && !isMini }
     private var provider: UsageProvider? { model.displayProviders.first { $0.id == providerID } }
 
+    private func showActivity() {
+        Task { await model.analytics.focus(providerID, in: model) }
+        model.requestedSettingsSection = .analytics
+        openSettings()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: isMini ? 6 : 8) {
@@ -61,26 +68,33 @@ struct ProviderPeekView: View {
                         if let tokens = DockTokenSummary(
                             report: model.analytics.report, provider: providerID, visible: model.showDockTokens)
                         {
-                            Button {
-                                Task { await model.analytics.focus(providerID, in: model) }
-                                model.requestedSettingsSection = .analytics
-                                openSettings()
-                                NSApp.activate(ignoringOtherApps: true)
-                            } label: {
-                                HStack {
-                                    Text(tokens.today == nil ? "Open Analytics" : (account == .all ? "Tokens today" : "Tokens today · All accounts"))
-                                        .foregroundStyle(.secondary).fixedSize()
-                                    if showsHistory && !tokens.values.isEmpty {
-                                        TokenStrip(values: tokens.values, dates: tokens.dates, tint: AnalyticsPalette.tint(providerID))
-                                            .frame(height: 14)
-                                    } else { Spacer() }
-                                    if let today = tokens.today {
-                                        Text(today.formatted(.number.notation(.compactName))).monospacedDigit().fixedSize()
+                            let count = tokens.period(pinned: showsHistory)
+                            let metric = tokens.today != nil ? "Tokens today" : "Credits today"
+                            let label = account == .all ? metric : metric + " · All accounts"
+                            Button(action: showActivity) {
+                                HStack(spacing: 7) {
+                                    Text(tokens.hasReading ? label : "Open Analytics")
+                                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                                    Spacer(minLength: 0)
+                                    if !isMini && count > 0 && (tokens.today != nil || tokens.credits == nil) {
+                                        TokenStrip(values: Array(tokens.values.suffix(count)),
+                                                   dates: Array(tokens.dates.suffix(count)),
+                                                   tint: AnalyticsPalette.tint(providerID))
+                                            .frame(maxWidth: showsHistory ? 185 : 90)
+                                            .frame(height: showsHistory ? 14 : 11)
                                     }
-                                    Image(systemName: "arrow.up.right").font(.caption)
+                                    if let today = tokens.today {
+                                        Text(today.formatted(.number.notation(.compactName)) + (tokens.partial ? "*" : ""))
+                                            .monospacedDigit().fixedSize()
+                                    } else if let credits = tokens.credits {
+                                        Text(credits).monospacedDigit().fixedSize()
+                                    }
+                                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
                                 }.font(.callout).contentShape(Rectangle())
                             }.buttonStyle(.plain)
-                                .help(tokens.today.map { "\($0.formatted()) tokens today across all accounts · Open Analytics" }
+                                .help(tokens.today.map { "\($0.formatted()) tokens today across all accounts" +
+                                      (tokens.partial ? " · Partial local coverage" : "") + " · Open Analytics" }
+                                      ?? tokens.credits.map { "\($0) Kiro credits used today across all accounts · Open Analytics" }
                                       ?? "No measurements today · Open Analytics")
                         }
                     }
@@ -97,11 +111,13 @@ struct ProviderPeekView: View {
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
             .onPreferenceChange(TokenInspectionKey.self) { tokenInspection = $0 }
             .onPreferenceChange(TrendInspectionKey.self) { inspection = $0 }
+            .onChange(of: providerID) { tokenInspection = nil }
             .onChange(of: showsHistory, initial: true) {
+                tokenInspection = nil
                 if showsHistory { model.readHistoryIfDue() }
             }
             HStack(spacing: 4) {
-                if showsHistory, let tokenInspection {
+                if !isMini, let tokenInspection {
                     Image(systemName: "chart.bar.xaxis").accessibilityHidden(true)
                     Text(tokenInspection).monospacedDigit().foregroundStyle(.primary).lineLimit(1)
                     Spacer(minLength: 0)
@@ -115,6 +131,12 @@ struct ProviderPeekView: View {
                         .fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary)
                 } else {
                     Text("% used")
+                    if model.showDockTokens && model.analytics.report?.Settings.Enabled != true {
+                        Button(action: showActivity) {
+                            Image(systemName: "chart.bar.xaxis")
+                        }.buttonStyle(.plain).help("Open Analytics to enable local usage tracking")
+                            .accessibilityLabel("Open Analytics")
+                    }
                     Spacer(minLength: 4)
                     if model.isRefreshing {
                         Text("Refreshing…")

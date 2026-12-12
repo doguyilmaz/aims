@@ -145,6 +145,17 @@ import Testing
             heights.append(height)
         }
         #expect(heights[1] > heights[2])
+        model.showDockTokens = true
+        for (id, size) in [("kiro", EdgeDockSize.standard), ("agy", .standard), ("claude", .mini)] {
+            model.edgeDockSize = size
+            var height: CGFloat = 0
+            try await render(
+                ProviderPeekView(model: model, providerID: id, width: size.peekWidth, maximumBodyHeight: 720,
+                                 close: {}, togglePin: {}, heightDidChange: { height = $0 }),
+                width: size.peekWidth, height: { height }, appearance: appearance,
+                to: output.appending(path: "\(id)-\(appearance.rawValue).png"))
+        }
+        model.edgeDockSize = .standard
     }
 }
 

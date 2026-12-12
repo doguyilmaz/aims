@@ -53,14 +53,23 @@ extension TokenReport {
             let n = total.Input + total.Read + total.Write
             if n > 0 { total.Hit = Double(total.Read) * 100 / Double(n) }
         }
-        let ids = ["claude", "codex", "grok", "kiro", "opencode"]
+        let ids = ["claude", "codex", "grok", "kiro", "opencode", "agy"]
         var totals = [String: Metric]()
         report.Dock = [:]
         let monthDays = calendar.component(.day, from: now)
         for ago in (0..<max(days, 31)).reversed() {
             var day = Metric(Name: date(ago))
             for (idx, id) in ids.enumerated() {
-                let n = (ago * 17 + idx * 31 + 6) % 23 * 6200 / (idx + 1)
+                if id == "kiro" {
+                    let credits = 0.75 + Double(ago % 5) * 0.25
+                    if ago == 0 { report.Today.KiroCredits = credits }
+                    if ago < monthDays { report.Month.KiroCredits = (report.Month.KiroCredits ?? 0) + credits }
+                    if ago < days && (provider.isEmpty || provider == id) {
+                        day.KiroCredits = credits
+                        report.Total.KiroCredits = (report.Total.KiroCredits ?? 0) + credits
+                    }
+                }
+                let n = (id == "kiro" && ago == 0) ? 0 : (ago * 17 + idx * 31 + (id == "agy" ? 12 : 6)) % 23 * 6200 / (idx + 1)
                 if ago < 14 { report.Dock?[id, default: []].append(n) }
                 guard n > 0 else { continue }
                 let part = metric(n, provider: id)
@@ -71,9 +80,9 @@ extension TokenReport {
                 switch group {
                 case "model":
                     name =
-                        ["claude/claude-sonnet-4-6", "codex/gpt-5.4", "grok/grok", "kiro/Unknown", "opencode/Unknown"][
+                        ["claude/claude-sonnet-4-6", "codex/gpt-5.4", "grok/grok", "kiro/Unknown", "opencode/Unknown", "agy/Unknown"][
                             idx]
-                case "account": name = ["claude/work", "codex/personal", "Unassigned", "Unassigned", "Unassigned"][idx]
+                case "account": name = ["claude/work", "codex/personal", "Unassigned", "Unassigned", "Unassigned", "Unassigned"][idx]
                 case "session": name = id + "/a51be92f" + String(idx)
                 case "project":
                     name = preferences.HideProjects ? "Hidden or unknown" : ["aims", "studio", "mobile"][idx % 3]
@@ -138,7 +147,7 @@ extension TokenReport {
         report.Health = [
             "T3 · 3 linked", "Claude · CLI found · 0 cached access issues", "codex/work · aims MCP entry present",
         ]
-        report.Stats = .init(LastRecord: report.Total.Records > 0 ? ms(-4) : 0, Skipped: 0, Unavailable: 0, Duplicates: 15)
+        report.Stats = .init(LastRecord: report.Total.Records > 0 ? ms(-4) : 0, Skipped: 0, Unavailable: 0, Duplicates: 15, UnmeasuredKiro: 1)
         report.Notes = ["Example data · changes stay in this preview."]
         return report
     }

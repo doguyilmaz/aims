@@ -148,19 +148,26 @@ struct AnalyticsView: View {
                         TokenTimeline(report: r)
                     }
                 } else {
-                    HStack {
-                        Label(r.emptyReason, systemImage: "chart.bar.xaxis")
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if r.Provider == "agy", let openCapacity {
-                            Spacer()
-                            Button("View capacity") {
-                                store.capacityFilter = r.Provider
-                                openCapacity()
-                            }
-                        }
-                    }
+                    Label(r.emptyReason, systemImage: "chart.bar.xaxis")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(.vertical, 6)
+            if !r.Provider.isEmpty, let openCapacity {
+                HStack {
+                    if let text = r.Total.creditText {
+                        Text("\(text) Kiro credits used")
+                            .help("Kiro credits recorded during this period, separate from API estimates.")
+                    }
+                    Spacer()
+                    Button("View capacity") {
+                        store.capacityFilter = r.Provider
+                        openCapacity()
+                    }
+                }
+            } else if let text = r.Total.creditText {
+                LabeledContent("Kiro credits used", value: text)
+                    .help("Recorded by the Kiro CLI for this period. Credits are separate from tokens and API estimates.")
+            }
             if r.Total.Records > 0 {
                 DisclosureGroup("Token details · \(r.Total.Records.formatted()) records") {
                     tokenDetails(r.Total)
@@ -175,6 +182,9 @@ struct AnalyticsView: View {
                 Label("Across all sources · \(stats.Skipped.formatted()) skipped · \(stats.Unavailable.formatted()) unavailable",
                       systemImage: "exclamationmark.triangle")
                     .help("Some measurements are missing or retained from an earlier scan. These counts cover all sources and dates.")
+            }
+            if (r.Provider.isEmpty || r.Provider == "agy"), (r.Stats?.UnverifiedAgy ?? 0) > 0 {
+                Text("Partial Antigravity history · only timed responses with verified IDs are included.")
             }
             if sample { Text("Preview · synthetic usage") }
             if !sample, let time = store.measuredAt { Text("Local scan \(time.formatted(.dateTime.hour().minute()))") }
@@ -208,7 +218,7 @@ struct AnalyticsView: View {
                             if r.Group == "provider" { ProviderMark(id: item.Name, size: 16) }
                             Text(
                                 r.Group == "provider"
-                                    ? (item.Name == "opencode" ? "OpenCode" : item.Name.capitalized) : item.Name
+                                    ? (item.Name == "agy" ? "Antigravity" : item.Name == "opencode" ? "OpenCode" : item.Name.capitalized) : item.Name
                             )
                             .lineLimit(1).truncationMode(.middle).help(item.Name)
                             Spacer()

@@ -105,11 +105,9 @@ final class UsageModel {
             dockConfigurationDidChange?()
         }
     }
-    var edgeDockSize =
-        EdgeDockSize(rawValue: UserDefaults.standard.string(forKey: "edgeDockSize") ?? "") ?? .standard
-    {
+    var edgeDockSize: EdgeDockSize {
         didSet {
-            UserDefaults.standard.set(edgeDockSize.rawValue, forKey: "edgeDockSize")
+            pathDefaults.set(edgeDockSize.rawValue, forKey: "edgeDockSize")
             dockConfigurationDidChange?()
         }
     }
@@ -218,6 +216,7 @@ final class UsageModel {
         commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
         showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true
         setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
         let skippedSteps = pathDefaults.stringArray(forKey: "skippedSetupSteps") ?? []
