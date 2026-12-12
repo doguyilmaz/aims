@@ -14,6 +14,18 @@ public struct UsageAmount: Decodable, Sendable {
         return isOverLimit ? "Over by \(amount)" : "\(amount) left"
     }
 
+    /// The card names the credit unit on its own row. Keep currency symbols
+    /// on both sides and avoid displaying unnecessary cents on a whole limit.
+    public func usageRatio(locale: Locale) -> String {
+        let maximum: String
+        if isCurrency && limit.exponent >= 0 {
+            maximum = limit.formatted(.currency(code: unit).locale(locale).precision(.fractionLength(0)))
+        } else {
+            maximum = formatted(limit, locale: locale)
+        }
+        return "\(formatted(used, locale: locale)) / \(maximum)"
+    }
+
     public func usedLabel(locale: Locale) -> String {
         let usage = "\(formatted(used, locale: locale)) of \(formatted(limit, locale: locale))"
         return isCurrency ? usage : "\(usage) \(unit)"

@@ -23,10 +23,12 @@ struct CompactProviderCard: View {
     }
 
     private func balance(_ amount: UsageAmount) -> some View {
-        Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
+        let usage = amount.usedLabel(locale: locale) + " used"
+        return Text(amount.usageRatio(locale: locale)).fontWeight(.medium)
             .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
             .monospacedDigit().lineLimit(1).allowsTightening(true).minimumScaleFactor(0.8)
-            .help(amount.usedLabel(locale: locale))
+            .accessibilityLabel(usage)
+            .help(usage + " · " + amount.remainingLabel(locale: locale))
     }
 
     var body: some View {
