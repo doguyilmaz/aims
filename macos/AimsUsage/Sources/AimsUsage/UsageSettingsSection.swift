@@ -3,9 +3,9 @@ import SwiftUI
 enum UsageSettingsSection: String, CaseIterable, Identifiable {
     case general
     case providers
+    case terminal
     case dock
     case accounts
-    case terminal
     case health
 
     var id: Self { self }
@@ -58,11 +58,11 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
 enum SettingsPage: String, CaseIterable {
     case general = "General"
     case providers = "Providers"
+    case terminal = "Terminal"
     case placement = "Placement"
     case behavior = "Behavior"
     case profiles = "Profiles"
     case switching = "Switching"
-    case terminal = "Terminal"
     case tools = "CLI updates"
     case checks = "Checks"
 
@@ -74,6 +74,18 @@ enum SettingsPage: String, CaseIterable {
         case .profiles, .switching: .accounts
         case .terminal: .terminal
         case .tools, .checks: .health
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general, .providers, .terminal: section.symbol
+        case .placement: "display"
+        case .behavior: "switch.2"
+        case .profiles: "person.2"
+        case .switching: "arrow.triangle.swap"
+        case .tools: "arrow.down.circle"
+        case .checks: "heart.text.square"
         }
     }
 

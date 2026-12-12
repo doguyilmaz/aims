@@ -24,7 +24,7 @@ With no managed accounts, the overview shows a **Setup** card. It lists the tool
 
 ## Find a setting
 
-Open Settings from the gear in the overview. Press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Use **↑** and **↓** to select a result, then press **Return** to open it. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
+Open Settings from the gear in the overview. The sidebar lists every page, including the options under **Edge Dock**, **Accounts** and **Health**. Select a page directly or press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Use **↑** and **↓** to select a result, then press **Return** to open it. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
 
 ## Open at login
 
@@ -52,7 +52,7 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Check shared folders and integrations | Settings → Health → Checks |
 | Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
-**Settings → Accounts** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
+**Settings → Accounts → Profiles** shows each account’s status. **Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. Kiro, Grok, Antigravity and OpenCode show the account already signed in to their CLI.
 
 A paused account stays available for an explicit `@profile` start. In **Switching**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
 
@@ -62,7 +62,7 @@ Choose **Follow primary** or select a specific display in **Edge Dock → Placem
 
 ## Health
 
-**Settings → Health** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on provider sign-in renewal directly. Actions that need input open in Terminal.
+**Settings → Health → Checks** shows `aims doctor` checks and available fixes. A warning or failure puts a dot on the menu bar icon and in **More**. The app can repair shared links, enable shell integration and turn on provider sign-in renewal directly. Actions that need input open in Terminal.
 
 Choose **Check sign-ins** to inspect local provider logins. This can access the keychain. The checks that run when you open the app or the overview leave login inspection off.
 
@@ -131,7 +131,7 @@ AIMS_USAGE_PREVIEW=1 scripts/build-macos-app.sh
 open 'dist/Aims Usage Preview.app'
 ```
 
-The preview uses separate preferences and sample accounts. It shifts the bundled dates to the present so the example limits stay visible. Close the regular app first if its Dock overlaps the preview.
+The preview uses separate preferences and sample accounts. Its Health pages show sample reports with live checks and changes disabled. It shifts the bundled dates to the present so the example limits stay visible. Close the regular app first if its Dock overlaps the preview.
 
 ## Try the setup and health demo
 

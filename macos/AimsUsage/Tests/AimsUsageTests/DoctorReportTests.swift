@@ -3,6 +3,16 @@ import Testing
 import UsageCore
 @testable import AimsUsage
 
+@MainActor @Test func previewReportPopulatesBothHealthPages() throws {
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let report = try JSONDecoder().decode(DoctorReport.self, from: Data(contentsOf: url))
+    #expect(Set(report.providers.map(\.id)) == Set(ProviderInstallation.supported.map(\.id)))
+    #expect(report.providers.contains { $0.update?.isAvailable == true })
+    #expect(!report.diagnostics.isEmpty)
+    #expect(report.integrations.map(\.id) == ["shell", "keepalive"])
+    #expect(report.updatesPending != true)
+}
+
 @MainActor @Test func groupsDoctorChecksIntoProvidersSetupAndDiagnostics() throws {
     let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
         {"schemaVersion":"1.0.0","aimsVersion":"0.22.2+local.b062fcd88268","profileCount":3,"repairs":[],"checks":[

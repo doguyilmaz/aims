@@ -47,7 +47,7 @@ struct SettingsResults: View {
     private func result(_ item: SettingsTopic, selected: Bool) -> some View {
         Button { open(item) } label: {
             HStack(spacing: 12) {
-                SettingsGlyph(section: item.page.section)
+                SettingsGlyph(page: item.page)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).fontWeight(.medium)
                     Text(item.location).font(.callout).foregroundStyle(.secondary)

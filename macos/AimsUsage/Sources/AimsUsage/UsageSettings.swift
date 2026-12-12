@@ -22,12 +22,13 @@ struct UsageSettings: View {
     private var matches: [SettingsTopic] {
         guard hasQuery else { return [] }
         return SettingsTopic.matches(query, in: SettingsTopic.catalog(
-            loginItem: showsLoginItem, terminal: !model.isDemo, health: model.fixtureURL == nil,
+            loginItem: showsLoginItem, terminal: !model.isDemo,
+            health: model.fixtureURL == nil || HealthSettings.previewReport != nil,
             updates: model.updater.isConfigured))
     }
 
-    private var selection: Binding<UsageSettingsSection?> {
-        Binding(get: { hasQuery ? nil : page.section }, set: { if let section = $0 { open(defaultPage(for: section)) } })
+    private var selection: Binding<SettingsPage?> {
+        Binding(get: { hasQuery ? nil : page }, set: { if let destination = $0 { open(destination) } })
     }
 
     private var version: String {
@@ -38,9 +39,18 @@ struct UsageSettings: View {
         NavigationSplitView {
             List(selection: selection) {
                 ForEach(UsageSettingsSection.allCases.filter { !model.isDemo || $0 != .terminal }) { section in
-                    NavigationLink(value: section) {
-                        SettingsNavigationLabel(
-                            section: section, needsAttention: section == .health && model.health.needsAttention)
+                    if section.pages.count > 1 {
+                        Text(section.title)
+                            .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.top, 8)
+                            .accessibilityAddTraits(.isHeader)
+                            .selectionDisabled()
+                    }
+                    ForEach(section.pages, id: \.self) { destination in
+                        NavigationLink(value: destination) {
+                            SettingsNavigationLabel(
+                                page: destination, needsAttention: destination == .checks && model.health.needsAttention)
+                        }
                     }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
@@ -89,16 +99,14 @@ struct UsageSettings: View {
             }
             // Scroll views extend into the transparent title bar during keyboard navigation.
             .clipped()
-            .navigationTitle(hasQuery ? "Search results" : page.section.title)
+            .navigationTitle(hasQuery ? "Search results" : page.path)
             .toolbar {
-                if !hasQuery && page.section.pages.count > 1 {
-                    ToolbarItem(placement: .principal) {
-                        Picker(page.section.title, selection: $page) {
-                            ForEach(page.section.pages, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                    }
+                if #available(macOS 26, *) {
+                    ToolbarItem(placement: .primaryAction) { searchField }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .primaryAction) { searchField }
                 }
-                ToolbarItem(placement: .primaryAction) { searchField }
             }
         }
         .background(UsageScrollStyle())
@@ -164,9 +172,14 @@ struct UsageSettings: View {
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 9).frame(width: 170, height: 28)
-        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(searching ? Color.accentColor : .clear, lineWidth: 2))
+        .padding(.horizontal, 11).frame(width: 218, height: 32)
+        .background(.quaternary.opacity(0.65), in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(
+                searching ? Color.accentColor : .primary.opacity(0.12), lineWidth: searching ? 2 : 1)
+        }
+        .contentShape(Capsule())
+        .onTapGesture { searching = true }
     }
 
     private var sourceRevision: String {

@@ -93,6 +93,14 @@ struct SettingsTopic: Identifiable, Equatable {
             let navigation = words(item.page.path)
             let aliases = words(item.keywords)
             var score = 0
+            // Prefer the sidebar destination when a query names a group or page.
+            // Otherwise "Providers" opens General and "Dock" opens Providers.
+            let section = words(item.page.section.title)
+            if terms == section || (terms.count == 1 && section.last == terms.first) {
+                score += item.page == item.page.section.pages.first ? 6 : 3
+            } else if terms == words(item.page.rawValue) || terms == navigation {
+                score += 6
+            }
             var matchesProvider = false
             for term in terms {
                 if title.contains(term) { score += 5 }

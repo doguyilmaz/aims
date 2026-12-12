@@ -7,60 +7,70 @@ struct HealthSettings: View {
     private var health: HealthModel { model.health }
     private var isPreview: Bool { model.fixtureURL != nil }
 
+    static let previewReport: DoctorReport? = {
+        guard Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true,
+            let url = Bundle.main.url(forResource: "doctor-preview", withExtension: "json"),
+            let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(DoctorReport.self, from: data)
+    }()
+
     var body: some View {
         Form {
             if isPreview {
-                Text("Health checks are unavailable in preview.").foregroundStyle(.secondary)
+                Text(Self.previewReport == nil ? "Health checks are unavailable in preview." :
+                    "Preview data · Live checks and changes are disabled.")
+                    .font(.callout).foregroundStyle(.secondary)
             } else {
                 controls
                 if let error = health.error {
                     Label("Health check couldn’t finish", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange).help(error)
                 }
-                if let report = health.report {
-                    if page == .tools {
-                        providersSection(report.providers)
-                    } else {
-                        let diagnostics = report.diagnostics
-                        setupSection(report, showsVersion: diagnostics.isEmpty)
-                        if !diagnostics.isEmpty {
-                            let byTitle = Dictionary(grouping: diagnostics, by: \.diagnosticTitle)
-                            Section {
-                                ForEach(Array(diagnostics.enumerated()), id: \.offset) { _, check in
-                                    HStack {
-                                        Label {
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(check.diagnosticTitle)
-                                                if (byTitle[check.diagnosticTitle]?.count ?? 0) > 1 {
-                                                    Text(check.message)
-                                                        .font(.caption).foregroundStyle(.secondary)
-                                                        .lineLimit(2).truncationMode(.middle)
-                                                }
+            }
+            if let report = isPreview ? Self.previewReport : health.report {
+                if page == .tools {
+                    providersSection(report.providers)
+                } else {
+                    let diagnostics = report.diagnostics
+                    setupSection(report, showsVersion: diagnostics.isEmpty)
+                    if !diagnostics.isEmpty {
+                        let byTitle = Dictionary(grouping: diagnostics, by: \.diagnosticTitle)
+                        Section {
+                            ForEach(Array(diagnostics.enumerated()), id: \.offset) { _, check in
+                                HStack {
+                                    Label {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(check.diagnosticTitle)
+                                            if (byTitle[check.diagnosticTitle]?.count ?? 0) > 1 {
+                                                Text(check.message)
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                                    .lineLimit(2).truncationMode(.middle)
                                             }
-                                        } icon: {
-                                            HealthStatusIcon(status: check.status)
                                         }
-                                        .help(check.message)
-                                        Spacer(minLength: 8)
-                                        HealthActionButton(check: check, health: health)
+                                    } icon: {
+                                        HealthStatusIcon(status: check.status)
                                     }
+                                    .help(check.message)
+                                    Spacer(minLength: 8)
+                                    HealthActionButton(check: check, health: health)
                                 }
-                            } header: {
-                                Text("Check details")
-                            } footer: {
-                                versionFooter(report)
                             }
+                        } header: {
+                            Text("Check details")
+                        } footer: {
+                            versionFooter(report)
                         }
                     }
                 }
             }
         }
         .formStyle(.grouped)
+        .disabled(isPreview)
         .task {
             if !isPreview { await health.refresh() }
         }
         .task(id: health.report?.updatesPending) {
-            if health.report?.updatesPending == true {
+            if !isPreview, health.report?.updatesPending == true {
                 guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
                 await health.recheckAfterChange()
             }

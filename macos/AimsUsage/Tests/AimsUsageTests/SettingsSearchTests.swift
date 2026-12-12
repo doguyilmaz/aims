@@ -34,6 +34,17 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("codex data folder").isEmpty)
 }
 
+@MainActor @Test func sidebarSearchPrioritizesDestinationsAndPreservesSpecificActions() {
+    for page in SettingsPage.allCases {
+        #expect(search(page.rawValue).first?.page == page)
+        #expect(search(page.path).first?.page == page)
+    }
+    #expect(search("Dock").first?.target == .dock)
+    #expect(search("Accounts").first?.page == .profiles)
+    #expect(search("Dock account").first?.page == .providers)
+    #expect(search("refresh providers").first?.target == .refresh)
+}
+
 @MainActor @Test func settingsFieldRoutesNavigationAndLeavesTextEditingToAppKit() {
     var events: [String] = []
     var query = "kota"
