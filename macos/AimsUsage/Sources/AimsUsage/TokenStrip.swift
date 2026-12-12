@@ -13,7 +13,6 @@ struct TokenStrip: View {
     let values: [Int]
     let dates: [String]
     let tint: Color
-    var pinned: Int?
     var inspect: ((Int?) -> Void)?
     @State private var selected: Int?
 
@@ -23,6 +22,11 @@ struct TokenStrip: View {
         guard count > 0, width > 0, x >= 0, x <= width else { return nil }
         let pitch = (width + gap) / CGFloat(count)
         return min(count - 1, Int((x + gap / 2) / pitch))
+    }
+
+    func hoveredIndex(_ phase: HoverPhase, width: CGFloat) -> Int? {
+        guard case .active(let point) = phase else { return nil }
+        return Self.index(at: point.x, width: width, gap: gap, count: values.count)
     }
 
     func caption(_ i: Int) -> String? {
@@ -39,9 +43,14 @@ struct TokenStrip: View {
                     let n = values[i]
                     let tile = RoundedRectangle(cornerRadius: 3)
                     tile.fill(n == 0 ? Color.secondary.opacity(0.12) : tint.opacity(0.16 + 0.84 * Double(n) / Double(peak)))
-                        .overlay {
-                            if (pinned ?? selected) == i {
-                                tile.strokeBorder(.primary, lineWidth: 1.5)
+                        .overlay(alignment: .bottom) {
+                            if selected == i {
+                                if inspect == nil {
+                                    tile.strokeBorder(.primary, lineWidth: 1.5)
+                                } else {
+                                    Capsule().fill(.primary).frame(maxWidth: 10, maxHeight: 2)
+                                        .offset(y: 4).accessibilityHidden(true)
+                                }
                             }
                         }
                         .accessibilityLabel(caption(i) ?? "")
@@ -49,16 +58,13 @@ struct TokenStrip: View {
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                switch phase {
-                case .active(let point):
-                    let next = Self.index(at: point.x, width: geometry.size.width, gap: gap, count: values.count)
-                    if selected != next { selected = next }
-                case .ended: selected = nil
-                }
+                let next = hoveredIndex(phase, width: geometry.size.width)
+                if selected != next { selected = next }
             }
         }
         .preference(key: TokenInspectionKey.self, value: selected.flatMap(caption))
         .onChange(of: selected) { inspect?(selected) }
         .onChange(of: dates) { selected = nil }
+        .onChange(of: tint) { selected = nil }
     }
 }

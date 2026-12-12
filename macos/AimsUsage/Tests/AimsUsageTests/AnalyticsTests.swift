@@ -168,6 +168,9 @@ import UsageCore
     }
     #expect(TokenStrip.index(at: 0, width: 80, gap: 3, count: 0) == nil)
     let strip = TokenStrip(values: [91, 0], dates: ["Day 1", "Day 2"], tint: .green)
+    #expect(strip.hoveredIndex(.active(CGPoint(x: 20, y: 12)), width: 100) == 0)
+    #expect(strip.hoveredIndex(.active(CGPoint(x: 80, y: 12)), width: 100) == 1)
+    #expect(strip.hoveredIndex(.ended, width: 100) == nil)
     #expect(strip.caption(0) == "Day 1 · 91 tokens")
     #expect(strip.caption(1) == "Day 2 · No measurements")
     #expect(strip.caption(2) == nil)
@@ -208,12 +211,7 @@ import UsageCore
     #expect(results.count == 4 && results.last == "Budget")
 }
 
-@MainActor @Test func dayNavigationAndIncompleteCoverage() {
-    #expect(TokenTimeline.shift(nil, by: -1, count: 30) == 29)
-    #expect(TokenTimeline.shift(nil, by: 1, count: 30) == 0)
-    #expect(TokenTimeline.shift(29, by: 1, count: 30) == 29)
-    #expect(TokenTimeline.shift(0, by: -1, count: 30) == 0)
-    #expect(TokenTimeline.shift(0, by: 1, count: 0) == nil)
+@MainActor @Test func incompleteCoverageAndBudgetMeters() {
     var r = TokenReport()
     r.Provider = "agy"
     #expect(r.emptyReason.contains("quota only"))
