@@ -31,7 +31,7 @@ struct DockDisplayPicker: View {
                         Text("Disconnected").tag(model.edgeDockDisplay)
                     }
                 }
-                .labelsHidden().settingsPickerSizing(width: 190)
+                .labelsHidden().settingsControlSizing(width: 190)
             }
         }
     }

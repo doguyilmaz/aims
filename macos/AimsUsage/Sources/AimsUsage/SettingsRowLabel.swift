@@ -1,13 +1,16 @@
 import SwiftUI
 
-/// Reserve the same leading space even for narrow symbols, such as a scrollbar.
+/// Keep the leading symbol centered against either one or two lines of copy.
 struct SettingsRowLabel: View {
     let title: String
     let symbol: String
 
-    init(_ title: String, _ symbol: String) {
+    let detail: String?
+
+    init(_ title: String, _ symbol: String, detail: String? = nil) {
         self.title = title
         self.symbol = symbol
+        self.detail = detail
     }
 
     var body: some View {
@@ -16,7 +19,10 @@ struct SettingsRowLabel: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 18).accessibilityHidden(true)
-            Text(title)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+            }
         }.accessibilityElement(children: .combine)
     }
 }

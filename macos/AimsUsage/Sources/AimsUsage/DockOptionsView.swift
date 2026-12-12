@@ -131,7 +131,7 @@ struct DockResetControls: View {
     var body: some View {
         let thresholds = model.edgeDockResetThresholds
         resetThresholdStepper(
-            title: "Yellow",
+            title: "Yellow", color: .yellow,
             days: Binding {
                 thresholds.yellowDays
             } set: {
@@ -141,7 +141,7 @@ struct DockResetControls: View {
             range: thresholds.redDays...DockResetThresholds.days.upperBound)
             .settingsTarget(.alerts)
         resetThresholdStepper(
-            title: "Red",
+            title: "Red", color: .red,
             days: Binding {
                 thresholds.redDays
             } set: {
@@ -151,9 +151,12 @@ struct DockResetControls: View {
             range: DockResetThresholds.days.lowerBound...thresholds.yellowDays)
     }
 
-    private func resetThresholdStepper(title: String, days: Binding<Int>, range: ClosedRange<Int>) -> some View {
+    private func resetThresholdStepper(title: String, color: Color, days: Binding<Int>, range: ClosedRange<Int>) -> some View {
         Stepper(value: days, in: range) {
-            Text("\(title) under \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")")
+            HStack(spacing: 8) {
+                Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+                Text("\(title) under \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")").monospacedDigit()
+            }
         }
         .help("Flag a banked reset or reminder on the Dock once it is this close")
     }

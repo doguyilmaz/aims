@@ -52,6 +52,7 @@ struct AccountsSettings: View {
                         }
                     }
                 }
+                .frame(maxWidth: 704)
                 .padding(20)
             }
             .id(switching)

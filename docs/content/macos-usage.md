@@ -74,14 +74,14 @@ Each row's menu can **Reveal Folder**, **Copy Resume Command** (`aims claude --r
 
 ## Understand the readings
 
-<figure class="usage-detail-preview"><img class="hx:block hx:dark:hidden" src="/images/aims-usage-hover.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"><img class="hx:hidden hx:dark:block" src="/images/aims-usage-hover-dark.png" width="400" height="250" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
+<figure class="usage-detail-preview"><img class="hx:block hx:dark:hidden" src="/images/aims-usage-hover.png" width="400" height="240" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"><img class="hx:hidden hx:dark:block" src="/images/aims-usage-hover-dark.png" width="400" height="240" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
 
 - **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
 - **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset or reminder that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock flags them on the indicator once they are close.
-- **Trend lines** under each window in the overview show its usage over the last 14 days, from the [local usage history](../usage-data#usage-history) aims keeps; they appear once a window has two readings.
+- **Trend lines** in the overview show each window’s usage over the last 14 days. They appear beside the percentage or below it in narrow columns once the [local usage history](../usage-data#usage-history) has two readings.
 
 With automatic refresh on, the app reloads the local cache every minute and asks aims to check providers that are due. Aims checks Codex, Kiro, Grok and OpenCode at most every 2 minutes, each Claude account every 5 minutes, and Antigravity every 15 minutes. Live Claude sessions also update the cache as you work. Failed bulk refreshes back off up to 10 minutes. Settings shows the intervals for installed providers and lets you switch to manual refresh only.
 

@@ -34,7 +34,9 @@ import Testing
     try #require(model.edgeDockPinned)
     try #require(model.edgeDockSize == .standard && model.edgeDockSide == .right)
     try #require(model.edgeDockValueMode == .used && model.providerOrder.isEmpty && model.hiddenProviders.isEmpty)
-    model.snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixturePath), now: .now.addingTimeInterval(30))
+    let snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixturePath), now: .now.addingTimeInterval(30))
+    model.snapshot = snapshot
+    model.keepHistory(of: snapshot)
     try #require(model.displayProviders.count == 6)
 
     let output = repository.appending(path: "docs/static/images")

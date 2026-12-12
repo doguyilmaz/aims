@@ -30,7 +30,7 @@ struct DockFocusPicker: View {
                 Text(title)
             }
         }
-        .frame(maxWidth: 142, alignment: .trailing)
+        .settingsControlSizing(width: 120)
         .help("Auto limit shows the window closest to its limit.")
     }
 }

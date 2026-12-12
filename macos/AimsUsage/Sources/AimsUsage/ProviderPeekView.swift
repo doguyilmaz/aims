@@ -31,12 +31,13 @@ struct ProviderPeekView: View {
                 }
                 UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
                     Task { await model.refresh(provider: providerID) }
-                }.disabled(model.isRefreshing).help("Refresh this provider's quotas without a model prompt")
+                }.disabled(model.isRefreshing || model.fixtureURL != nil).help("Refresh this provider's quotas without a model prompt")
                 UsageIconButton(
                     title: model.dockPeekPinned ? "Unpin provider details" : "Pin provider details",
                     icon: model.dockPeekPinned ? .pinned : .pin, selected: model.dockPeekPinned, action: togglePin)
                 UsageIconButton(title: "Close provider details", icon: .close, action: close)
             }.padding(.horizontal, size.peekInset).frame(height: size.peekHeaderHeight)
+                .overlay(alignment: .bottom) { Divider() }
             ScrollView {
                 if let provider {
                     VStack(alignment: .leading, spacing: isMini ? 8 : 12) {
@@ -52,7 +53,7 @@ struct ProviderPeekView: View {
                             },
                             resetThresholds: model.edgeDockResetThresholds)
                     }
-                    .padding(size.peekInset)
+                    .padding(.horizontal, size.peekInset).padding(.vertical, isMini ? 8 : 12)
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: ContentHeightKey.self, value: geometry.size.height)
@@ -64,19 +65,21 @@ struct ProviderPeekView: View {
             .scrollDisabled(contentHeight <= maximumBodyHeight + 1)
             .scrollIndicators(contentHeight > maximumBodyHeight + 1 ? .automatic : .hidden)
             HStack(spacing: 4) {
-                Text("% used ·")
+                Text("% used")
+                Spacer(minLength: 4)
                 if model.isRefreshing {
                     Text("Refreshing…")
                 } else if let oldest = provider?.rows.compactMap(\.observedAt).min() {
+                    Image(systemName: "clock").accessibilityHidden(true)
                     Text("Data age")
                     Text(oldest, style: .relative)
                         .help("Oldest reported update: \(oldest.formatted(date: .abbreviated, time: .shortened))")
                 } else {
                     Text("Update time unavailable")
                 }
-                Spacer(minLength: 0)
-            }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
+            }.font(.system(size: isMini ? 11 : 12)).foregroundStyle(.secondary)
                 .padding(.horizontal, size.peekInset).frame(height: size.peekFooterHeight)
+                .overlay(alignment: .top) { Divider() }
         }
         .frame(width: width)
         .tint(ProviderStyle.tint(providerID))

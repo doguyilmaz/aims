@@ -30,24 +30,24 @@ struct SettingsTopic: Identifiable, Equatable {
             topics.append(Self(.general, "Open Aims Usage at login", "startup launch boot restart açılış başlangıç oturum otomatik başlat", .login))
         }
         topics += [
-            Self(.general, "Show usage in the menu bar", "percent icon percentage menubar menü çubuğu kullanım", .menuBar),
-            Self(.general, "Refresh providers automatically", "quota check quotas rate frequency intervals cache manual sync dakika kota otomatik yenileme sıklığı", .refresh),
+            Self(.general, "Show usage in the menu bar", "percent icon percentage menubar highest current visible menü çubuğu kullanım yüzde", .menuBar),
+            Self(.general, "Refresh providers automatically", "quota checks quotas rate frequency intervals minimum time between cache manual sync minutes dakika kota otomatik yenileme sıklığı süre", .refresh),
         ]
         if updates {
             topics.append(Self(.general, "Check for app updates", "automatically sparkle upgrade sürüm uygulama güncelleme", .updates))
         }
         topics += [
             Self(.providers, "Provider order and visibility", "show hide sort move install gizle göster sırala kurulum"),
-            Self(.providers, "Dock account and usage window", "limit percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
+            Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),
-            Self(.placement, "Follow primary display", "monitor main screen ekran takip", .display),
+            Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
             Self(.placement, "Screen edge", "left right sağ sol kenar", .edge),
             Self(.placement, "Dock size", "mini standard boyut küçük", .size),
             Self(.placement, "Vertical position", "center height konum yukarı aşağı hizala", .position),
             Self(.behavior, "Automatically hide Edge Dock", "hidden marker hover gizle işaretçi", .hide),
             Self(.behavior, "Pin Edge Dock", "always visible sabitle görünür", .pin),
             Self(.behavior, "Show used or remaining percentages", "values usage quota kalan yüzde kullanım", .percentages),
-            Self(.behavior, "Reset alerts", "yellow red days thresholds reminder uyarı sıfırlama sarı kırmızı", .alerts),
+            Self(.behavior, "Reset alerts", "yellow red days thresholds reminder uyarı sıfırlama sarı kırmızı gün", .alerts),
             Self(.profiles, "Add account or sign in", "login log in profile hesap ekle giriş oturum"),
             Self(.profiles, "Account menu · default and rotation", "make pause resume switch active varsayılan hesap duraklat"),
             Self(.profiles, "Account menu · verify and limits", "threshold quota clear marks 5h 7d doğrula limit kota"),
@@ -136,14 +136,18 @@ extension EnvironmentValues {
 
 private struct SettingsHighlight: ViewModifier {
     @Environment(\.settingsHighlight) var highlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let target: SettingsTarget
 
     func body(content: Content) -> some View {
         content.overlay {
-            if highlight == target {
-                RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2)
-                    .padding(-3).allowsHitTesting(false)
-            }
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.accentColor.opacity(0.07))
+                .stroke(Color.accentColor, lineWidth: 1.5)
+                .padding(-3)
+                .opacity(highlight == target ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: highlight == target)
+                .allowsHitTesting(false).accessibilityHidden(true)
         }.id(target)
     }
 }

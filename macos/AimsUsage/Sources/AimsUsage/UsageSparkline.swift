@@ -7,7 +7,7 @@ extension EnvironmentValues {
     @Entry var usageHistory = UsageHistory.empty
 }
 
-/// A window's last 14 days as a faint line under its reading. Hidden until there are two points.
+/// A window's last 14 days as a compact line next to its reading. Hidden until there are two points.
 struct UsageSparkline: View {
     let trend: UsageTrend
     let tint: Color
@@ -22,7 +22,7 @@ struct UsageSparkline: View {
                 LineMark(x: .value("Time", point.date), y: .value("Used", point.percent))
                     .interpolationMethod(.linear)
                     .lineStyle(StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(tint.opacity(0.55))
+                    .foregroundStyle(tint.opacity(0.72))
             }
             .chartXScale(domain: trend.start...trend.end)
             .chartYScale(domain: 0...max(100, trend.peak ?? 0))

@@ -58,11 +58,11 @@ struct UsageDashboard: View {
             } else if model.snapshot != nil && model.displayProviders.isEmpty {
                 NoVisibleProvidersView(model: model)
             } else if model.snapshot != nil {
-                VStack(spacing: maximumBodyHeight < 850 ? 6 : 12) {
+                VStack(spacing: maximumBodyHeight < 850 ? 7 : 10) {
                     ForEach(model.displayProviders) { provider in
                         CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
                         if provider.id != model.displayProviders.last?.id {
-                            Divider().opacity(0.4)
+                            Divider().opacity(0.7)
                         }
                     }
                 }
@@ -73,15 +73,15 @@ struct UsageDashboard: View {
                 )
                 .frame(maxWidth: .infinity).padding(.vertical, 30)
             } else {
-                ContentUnavailableView(
-                    "Reading your limits", systemImage: "gauge.with.dots.needle.50percent",
-                    description: Text("Loading the aims usage cache…")
-                )
-                .frame(maxWidth: .infinity).padding(.vertical, 30)
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading usage…").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 96)
             }
             let sessions = model.sessionsModel()
             if !sessions.sessions.isEmpty {
-                Divider().opacity(0.4)
+                Divider().opacity(0.7)
                 SessionsSection(sessions: sessions)
             }
         }
@@ -101,7 +101,7 @@ struct UsageDashboard: View {
             Spacer(minLength: 8)
             UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
                 Task { await model.refresh() }
-            }.disabled(model.isRefreshing).help("Refresh quotas without a model prompt")
+            }.disabled(model.isRefreshing || model.fixtureURL != nil).help("Refresh quotas without a model prompt")
             UsageIconButton(
                 title: model.overviewPresentation.isPinned ? "Unpin overview" : "Pin overview",
                 icon: model.overviewPresentation.isPinned ? .pinned : .pin,
@@ -184,7 +184,7 @@ struct UsageDashboard: View {
                 Label("Settings", systemImage: "gearshape")
             }.buttonStyle(.borderless).help("Open settings")
         }
-        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 16)
+        .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
     }
 
     private func showSettings() {

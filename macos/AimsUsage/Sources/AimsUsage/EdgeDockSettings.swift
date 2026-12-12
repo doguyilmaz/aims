@@ -22,27 +22,25 @@ struct EdgeDockSettings: View {
                         SettingsRowLabel("Pin Edge Dock", "pin")
                     }.settingsTarget(.pin)
                 } header: {
-                    Text("Behavior")
+                    Text("Visibility")
                 } footer: {
                     Text(
-                        model.edgeDockPinned
-                            ? "Pinned: the Dock stays visible."
+                        model.edgeDockPinned && model.edgeDockAutoHide
+                            ? "Unpin the Dock to let it hide automatically."
                             : model.edgeDockAutoHide
                                 ? "Hover over its edge marker to reveal the Dock." : "The Dock stays visible."
-                    )
+                    ).font(.callout)
                 }
                 Section {
                     LabeledContent("Show percentages as") {
                         Picker("Show percentages as", selection: $model.edgeDockValueMode) {
                             ForEach(DockValueMode.allCases) { Text($0.title).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().settingsPickerSizing(width: 220)
+                        }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 220)
                     }.settingsTarget(.percentages)
                 } header: {
-                    Text("Values")
+                    Text("Usage")
                 } footer: {
-                    Text(
-                        "Choose the account and limit window in Providers."
-                    )
+                    Text("Choose the account and usage window in Providers.").font(.callout)
                 }
                 Section("Reset alerts") {
                     DockResetControls(model: model)
@@ -62,14 +60,14 @@ struct EdgeDockSettings: View {
                     LabeledContent("Screen edge") {
                         Picker("Screen edge", selection: $model.edgeDockSide) {
                             ForEach(EdgeDockSide.allCases) { Text($0.title).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().settingsPickerSizing(width: 220)
+                        }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 220)
                     }.settingsTarget(.edge)
                     LabeledContent("Dock size") {
                         Picker("Dock size", selection: $model.edgeDockSize) {
                             ForEach(EdgeDockSize.allCases) { Text($0.title).tag($0) }
-                        }.pickerStyle(.segmented).labelsHidden().settingsPickerSizing(width: 220)
+                        }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 220)
                     }.settingsTarget(.size)
-                    LabeledContent("Vertical position") {
+                    LabeledContent {
                         HStack(spacing: 10) {
                             Slider(value: $model.edgeDockPosition, in: 0...1) {
                                 Text("Vertical position")
@@ -81,11 +79,17 @@ struct EdgeDockSettings: View {
                             .labelsHidden()
                             .accessibilityValue("\(Int(model.edgeDockPosition * 100)) percent from top")
                             Button("Center") { model.edgeDockPosition = 0.5 }
-                                .buttonStyle(.borderless).accessibilityLabel("Center Edge Dock")
-                        }.frame(width: 260)
+                                .disabled(model.edgeDockPosition == 0.5).accessibilityLabel("Center Edge Dock")
+                        }.frame(width: 220)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("Vertical position")
+                            Text(model.edgeDockPosition.formatted(.percent.precision(.fractionLength(0))))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
                     }.settingsTarget(.position)
                 } header: {
-                    Text("Placement")
+                    Text("Position and size")
                 }
             }
         }.formStyle(.grouped).toggleStyle(.switch)

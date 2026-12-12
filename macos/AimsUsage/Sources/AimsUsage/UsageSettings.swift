@@ -60,7 +60,7 @@ struct UsageSettings: View {
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Aims Usage").font(.callout.weight(.semibold))
-                            Text(version + " · " + sourceRevision).font(.caption).foregroundStyle(.secondary)
+                            Text(version + " · " + sourceRevision).font(.callout).foregroundStyle(.secondary)
                                 .help(Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "")
                             HStack(spacing: 10) {
                                 if let website = URL(string: "https://aims.doguyilmaz.com") {
@@ -163,7 +163,7 @@ struct UsageSettings: View {
                 if hasQuery { highlight = nil }
             }
             if !searching && query.isEmpty {
-                Text("⌘F").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text("⌘F").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
             } else if !query.isEmpty {
                 Button { query = ""; searching = true } label: { Image(systemName: "xmark.circle.fill") }
                     .accessibilityLabel("Clear search")
@@ -201,53 +201,39 @@ struct UsageSettings: View {
     }
 
     private var generalSettings: some View {
-        let groups = (model.snapshot?.providers ?? []).reduce(into: [Int: [UsageProvider]]()) { groups, provider in
-            if provider.installed, let interval = provider.refreshInterval, interval > 0 {
-                groups[interval, default: []].append(provider)
-            }
-        }
-        return Form {
+        Form {
             Section {
                 if showsLoginItem { LoginItemSettings() }
-                Toggle(isOn: $model.showMenuPercent) {
-                    SettingsRowLabel("Show usage in the menu bar", "menubar.rectangle")
+                HStack(spacing: 12) {
+                    SettingsRowLabel("Show usage in the menu bar", "menubar.rectangle",
+                        detail: "Highest current usage among visible providers.")
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        Image(nsImage: model.health.needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage)
+                        if let value = model.menuSummary { Text(value).monospacedDigit() }
+                    }
+                    .fixedSize().padding(.horizontal, 9).frame(height: 26)
+                    .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(model.menuSummary.map { "Menu bar preview, \($0)" } ?? "Menu bar icon only")
+                    Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent).labelsHidden()
                 }.settingsTarget(.menuBar)
             }
             Section {
                 Toggle(isOn: $model.automaticRefresh) {
                     SettingsRowLabel("Refresh providers automatically", "arrow.triangle.2.circlepath")
                 }.settingsTarget(.refresh)
-                if !groups.isEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(groups.keys.sorted(), id: \.self) { interval in
-                            let providers = groups[interval] ?? []
-                            let duration = interval.isMultiple(of: 60) ? "\(interval / 60) min" : "\(interval) sec"
-                            let reasons = Set(providers.map { provider in
-                                switch provider.id {
-                                case "claude": "Claude limits how often usage can be read."
-                                case "agy": "Antigravity asks for Google verification when read often."
-                                default: "Each check starts the tool briefly."
-                                }
-                            })
-                            HStack(spacing: 9) {
-                                ForEach(providers) { provider in
-                                    HStack(spacing: 5) {
-                                        ProviderMark(id: provider.id, size: 15).accessibilityHidden(true)
-                                        Text(ProviderStyle.title(provider)).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer(minLength: 6)
-                                Text("\(duration)").monospacedDigit().fixedSize()
-                            }
-                                .opacity(model.automaticRefresh ? 1 : 0.5)
-                                .help(reasons.sorted().joined(separator: " "))
-                        }
-                    }.font(.callout)
+                if model.automaticRefresh {
+                    ProviderRefreshSchedule(providers: model.orderedProviders)
                 }
+            } header: {
+                Text("Usage checks")
             } footer: {
-                Text(model.automaticRefresh
-                    ? "Minimum time between checks. Live Claude sessions also update as you work."
-                    : "Manual refresh only.")
+                if !model.automaticRefresh {
+                    Text("Use Refresh in the overview to check quotas.").font(.callout)
+                } else if model.orderedProviders.contains(where: { $0.id == "claude" && $0.installed }) {
+                    Text("Live Claude sessions also update usage as you work.").font(.callout)
+                }
             }
             Section("Updates") { AppUpdateSettings(updater: model.updater) }
         }.formStyle(.grouped)
@@ -259,8 +245,8 @@ struct UsageSettings: View {
             HStack {
                 TextField("aims executable", text: $executablePath, prompt: Text("Bundled aims"))
                     .labelsHidden().textFieldStyle(.roundedBorder)
-                Button("Choose file…") { chooseExecutable() }.frame(width: 112)
-                Button("Use bundled") { executablePath = "" }.frame(width: 100)
+                Button("Choose file…") { chooseExecutable() }.settingsControlSizing(width: 112)
+                Button("Use bundled") { executablePath = "" }.settingsControlSizing(width: 100)
             }
             .settingsTarget(.executable)
             .help("The executable must support aims usage --json.")
@@ -270,19 +256,22 @@ struct UsageSettings: View {
             HStack {
                 TextField("aims data folder", text: $configHome, prompt: Text("~/.aims"))
                     .labelsHidden().textFieldStyle(.roundedBorder)
-                Button("Choose folder…") { chooseDataFolder() }.frame(width: 112)
-                Button("Use default") { configHome = "" }.frame(width: 100)
+                Button("Choose folder…") { chooseDataFolder() }.settingsControlSizing(width: 112)
+                Button("Use default") { configHome = "" }.settingsControlSizing(width: 100)
             }.settingsTarget(.dataFolder)
             Text("Choose the AIMS_HOME folder you use in Terminal. No files are moved.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondary)
         }
         VStack(alignment: .leading, spacing: 5) {
             Text("Additional CLI folders").font(.headline)
-            TextEditor(text: $additionalPaths).font(.system(.caption, design: .monospaced)).frame(height: 48)
+            TextEditor(text: $additionalPaths).font(.system(.callout, design: .monospaced))
+                .scrollContentBackground(.hidden).padding(4).frame(height: 58)
+                .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary).allowsHitTesting(false))
                 .accessibilityLabel("Additional CLI folders").settingsTarget(.additionalPaths)
             HStack {
                 Text("One folder per line, starting with / or ~/. Searched first.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Apply paths") {
                     Task {

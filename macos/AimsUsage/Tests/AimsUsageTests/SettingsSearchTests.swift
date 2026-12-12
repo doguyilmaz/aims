@@ -30,6 +30,10 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("Kiro login").first?.page == .profiles)
     #expect(search("agy upgrade").first?.location == "Health → CLI updates → Antigravity")
     #expect(search("Claude interval").first?.target == .refresh)
+    #expect(search("minimum time between checks").first?.target == .refresh)
+    #expect(search("Codex Auto limit").first?.target == .provider("codex"))
+    #expect(search("Auto limit").first?.page == .providers)
+    #expect(search("highest usage").first?.target == .menuBar)
     #expect(search("opencode guncelleme").first?.target == .provider("opencode"))
     #expect(search("codex data folder").isEmpty)
 }

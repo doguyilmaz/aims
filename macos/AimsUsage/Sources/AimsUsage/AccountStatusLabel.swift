@@ -37,7 +37,8 @@ struct AccountStatusLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
-            Text(label).multilineTextAlignment(.trailing).foregroundStyle(.secondary)
+            Text(label).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.trailing).foregroundStyle(.secondary)
         }
         .font(.callout)
         .accessibilityElement(children: .ignore)

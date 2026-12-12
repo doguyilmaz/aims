@@ -79,7 +79,8 @@ struct ProviderSettings: View {
         } header: {
             Text("Menu bar & Edge Dock")
         } footer: {
-            Text("Arrows change the order. The Dock menus select an account and usage window. Hidden providers still refresh.")
+            Text("Choose which account and limit to show in Edge Dock. Auto limit picks the window closest to its limit. Hidden providers still refresh.")
+                .font(.callout)
         }
     }
 
@@ -93,6 +94,7 @@ struct ProviderSettings: View {
             Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 15)
         }
         .buttonStyle(.borderless).disabled(disabled)
+        .help("Move \(ProviderStyle.title(provider)) \(symbol == "chevron.up" ? "up" : "down")")
         .accessibilityLabel("Move \(ProviderStyle.title(provider)) \(symbol == "chevron.up" ? "up" : "down")")
     }
 
@@ -107,6 +109,6 @@ struct ProviderSettings: View {
             ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
                 Label(account == .all ? "All accounts" : account.title(in: provider), systemImage: "person").tag(account)
             }
-        }.labelsHidden().help("Account shown in Edge Dock").frame(maxWidth: 128, alignment: .trailing)
+        }.labelsHidden().help("Account shown in Edge Dock").settingsControlSizing(width: 132)
     }
 }

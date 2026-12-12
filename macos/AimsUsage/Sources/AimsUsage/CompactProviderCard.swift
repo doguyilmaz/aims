@@ -18,7 +18,7 @@ struct CompactProviderCard: View {
                 if showHeading {
                     HStack(spacing: 8) {
                         ProviderMark(id: provider.id, size: 20)
-                        Text(ProviderStyle.title(provider)).font(.system(size: 13, weight: .semibold))
+                        Text(ProviderStyle.title(provider)).font(.system(size: 14, weight: .semibold))
                         Spacer()
                         if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
                             let detail = row.detail, !detail.isEmpty
@@ -44,9 +44,9 @@ struct CompactProviderCard: View {
                             VStack(alignment: .leading, spacing: isMini ? 2 : 4) {
                                 HStack(spacing: 4) {
                                     Text(ProviderStyle.accountName(row)).font(
-                                        .system(size: isMini ? 11 : 12, weight: .medium)
+                                        .system(size: isMini ? 12 : 13, weight: .medium)
                                     )
-                                    .lineLimit(1).truncationMode(.middle).help(row.name)
+                                    .lineLimit(row.amount == nil ? 1 : 2).truncationMode(.middle).help(row.name)
                                     UsageReadingDetails(provider: provider, row: row, now: context.date)
                                 }
                                 HStack(spacing: 4) {
@@ -86,8 +86,7 @@ struct CompactProviderCard: View {
                                     {
                                         ResetAlertDetails(provider: provider, row: row, alert: alert, now: context.date)
                                     }
-                                }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1).frame(
-                                    height: 14)
+                                }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1)
                             }.frame(width: isMini ? 96 : 124, alignment: .leading)
                             if let windows = row.windows, !windows.isEmpty {
                                 LazyVGrid(
@@ -97,16 +96,12 @@ struct CompactProviderCard: View {
                                     spacing: isMini ? 6 : 10
                                 ) {
                                     ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                                        VStack(spacing: 2) {
-                                            UsageMetricView(
-                                                reading: WindowReading(window: window, state: state, now: context.date),
-                                                tint: ProviderStyle.tint(provider.id), now: context.date)
-                                            UsageSparkline(
-                                                trend: history.trend(
-                                                    provider: provider.id, row: row.id, window: window,
-                                                    now: context.date),
-                                                tint: ProviderStyle.tint(provider.id), label: WindowText.label(window))
-                                        }
+                                        UsageMetricView(
+                                            reading: WindowReading(window: window, state: state, now: context.date),
+                                            tint: ProviderStyle.tint(provider.id), now: context.date,
+                                            trend: history.trend(
+                                                provider: provider.id, row: row.id, window: window,
+                                                now: context.date))
                                     }
                                 }.frame(maxWidth: .infinity)
                             } else {

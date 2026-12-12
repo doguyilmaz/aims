@@ -15,8 +15,8 @@ struct AppUpdateSettings: View {
                 CheckForUpdatesButton(updater: updater)
             }
         } else {
-            Text("This development build has no automatic update channel. Install a newer build manually.")
-                .font(.caption).foregroundStyle(.secondary)
+            SettingsRowLabel("Automatic updates unavailable", "arrow.down.circle",
+                detail: "Install a newer build manually to update this version.")
         }
     }
 }

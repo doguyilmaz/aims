@@ -16,8 +16,12 @@ struct NativeAccountRow: View {
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(plan ?? "CLI account").fontWeight(.semibold)
-                Text("Account from \(cli)").font(.callout).foregroundStyle(.secondary)
+                if let plan {
+                    Text(plan).fontWeight(.semibold)
+                    Text("Account from \(cli)").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("Account from \(cli)").fontWeight(.medium)
+                }
             }
             Spacer(minLength: 4)
             AccountStatusLabel(status: provider.map { AccountAvailability($0) } ?? .readingUnavailable(nil))

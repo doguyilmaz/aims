@@ -421,7 +421,7 @@ final class UsageModel {
         Task { await reloadCached() }
     }
 
-    private func keepHistory(of reading: UsageSnapshot) {
+    func keepHistory(of reading: UsageSnapshot) {
         var history = reading.history ?? .empty
         history.asOf = reading.generatedAt
         self.history = history

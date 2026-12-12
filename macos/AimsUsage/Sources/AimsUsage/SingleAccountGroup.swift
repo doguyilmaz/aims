@@ -13,7 +13,7 @@ struct SingleAccountGroup: View {
             NativeAccountRow(
                 model: model, provider: provider, id: provider.id, cli: cli, title: title, readOnly: readOnly)
         } headerAction: {
-            Text("Single account · \(cli)").font(.callout).foregroundStyle(.secondary)
+            Text("Single account").font(.callout).foregroundStyle(.secondary)
         }
     }
 }

@@ -23,7 +23,12 @@ struct AccountsAdvanced: View {
             AccountProviderGroup(id: tool.id, title: tool.tool == "claude" ? "Claude" : tool.title) {
                 VStack(alignment: .leading, spacing: 10) {
                     if capabilities.allows(.strategy), let strategy = tool.strategy {
-                        strategyPicker(tool.tool, strategy)
+                        HStack {
+                            Text("Account choice")
+                            Spacer()
+                            strategyPicker(tool.tool, strategy).labelsHidden()
+                        }
+                        if capabilities.allows(.order) { Divider() }
                     }
                     if capabilities.allows(.order) { orderEditor(tool) }
                     if let error = accounts.changeErrors[tool.tool] {
@@ -72,10 +77,11 @@ struct AccountsAdvanced: View {
             moved.swapAt(index, destination)
             Task { await accounts.setOrder(tool, moved) }
         } label: {
-            Image(systemName: "chevron.\(direction)").frame(width: 18)
+            Image(systemName: "chevron.\(direction)").frame(width: 22, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .disabled(!names.indices.contains(destination))
+        .help("Move \(names[index]) \(direction)")
         .accessibilityLabel("Move \(names[index]) \(direction)")
     }
 }

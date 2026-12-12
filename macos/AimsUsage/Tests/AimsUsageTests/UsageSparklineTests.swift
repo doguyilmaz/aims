@@ -5,6 +5,22 @@ import UsageCore
 
 @testable import AimsUsage
 
+@MainActor @Test func trendFitsBesideTheReadingAndWrapsOnlyWhenNecessary() throws {
+    let now = Date()
+    let window = try JSONDecoder().decode(UsageWindow.self, from: Data(#"{"label":"5h","pct":72}"#.utf8))
+    let reading = WindowReading(window: window, state: .current, now: now)
+    let points = [UsagePoint(date: now.addingTimeInterval(-300), percent: 66), UsagePoint(date: now, percent: 72)]
+    func height(_ width: CGFloat, history: [UsagePoint]) -> CGFloat {
+        NSHostingView(rootView: UsageMetricView(
+            reading: reading, tint: .orange, now: now, trend: UsageTrend(points: history, end: now)
+        ).frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+    }
+    let plain = height(110, history: [])
+    #expect(plain > 0)
+    #expect(height(110, history: points) == plain)
+    #expect(height(80, history: points) > height(80, history: []))
+}
+
 @MainActor @Test func sparklineIsHiddenBelowTwoPoints() {
     let end = Date(timeIntervalSince1970: 1_796_515_200)
     let one = [UsagePoint(date: end.addingTimeInterval(-3_600), percent: 30)]
