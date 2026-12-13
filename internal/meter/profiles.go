@@ -105,9 +105,10 @@ type Profile struct {
 	// Existing profiles use the login the tool already had, in its own home.
 	Existing bool `json:"existing,omitempty"`
 	// Env holds an existing profile's HomeVars as they were adopted; "" is unset.
-	Env        map[string]string `json:"env,omitempty"`
-	Generation string            `json:"generation"`
-	CreatedAt  time.Time         `json:"createdAt"`
+	Env          map[string]string `json:"env,omitempty"`
+	Generation   string            `json:"generation"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	GenerationAt time.Time         `json:"generationAt,omitzero"`
 	// Held keeps the profile out of automatic choices.
 	Held bool `json:"held,omitempty"`
 }
@@ -298,6 +299,7 @@ func AddProfile(m Profiled, name string, existing bool) (AddResult, error) {
 	}
 	id := m.ID()
 	p := &Profile{Existing: existing, Generation: rand.Text(), CreatedAt: config.Now().UTC()}
+	p.GenerationAt = p.CreatedAt
 	if existing {
 		p.Env = map[string]string{}
 		for _, k := range m.HomeVars() {
@@ -443,6 +445,7 @@ func rotate(m Profiled, name string) error {
 		}
 		p = a.Profiles[name]
 		p.Generation = rand.Text()
+		p.GenerationAt = config.Now().UTC()
 		return nil
 	})
 	if err != nil {

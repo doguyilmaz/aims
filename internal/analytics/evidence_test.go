@@ -87,7 +87,7 @@ func TestKiroCreditsIndependentOfTokens(t *testing.T) {
 	s.parse([]byte(doc), "kiro", true)
 	r := Report{}
 	rows := unique(index{"a": &s, "copy": &s}, &r.Stats)
-	r.aggregate(rows, nil, Query{Days: 1, Provider: "kiro"}, now)
+	r.aggregate(rows, nil, nil, Query{Days: 1, Provider: "kiro"}, now)
 	if r.Stats.LastRecord != now.UnixMilli() || len(r.DockKiroCredits) != 14 || r.DockKiroCredits[13] != .75 {
 		t.Fatal(r)
 	}
@@ -158,7 +158,7 @@ func TestKiroDockUsesLocalDaysAcrossFilters(t *testing.T) {
 	}
 	for _, provider := range []string{"kiro", "claude"} {
 		var r Report
-		r.aggregate(rows, nil, Query{Days: 2, Provider: provider, Group: "provider"}, now)
+		r.aggregate(rows, nil, nil, Query{Days: 2, Provider: provider, Group: "provider"}, now)
 		if len(r.DockKiroCredits) != 14 || r.DockKiroCredits[0] != 0.0001 || r.DockKiroCredits[12] != 1.25 || r.DockKiroCredits[13] != .75 || r.Dock["kiro"][12] != 80 {
 			t.Fatal(r)
 		}
@@ -189,7 +189,7 @@ func TestKiroMeteringWithoutCountersAndOverlappingExports(t *testing.T) {
 			rows[0], rows[1] = rows[1], rows[0]
 		}
 		var r Report
-		r.aggregate(unique(index{"a": {Rows: rows}}, &r.Stats), nil, Query{Provider: "kiro", Days: 1, Group: "provider"}, now)
+		r.aggregate(unique(index{"a": {Rows: rows}}, &r.Stats), nil, nil, Query{Provider: "kiro", Days: 1, Group: "provider"}, now)
 		if r.Total.KiroCredits != .25 || r.Total.Tokens != 20 || r.Groups[0].KiroCredits != .25 || r.Stats.Duplicates != 1 {
 			t.Fatal(r)
 		}

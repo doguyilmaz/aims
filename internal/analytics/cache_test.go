@@ -129,7 +129,7 @@ func TestReportExpiry(t *testing.T) {
 		t.Fatal("live window")
 	}
 	proof := func(account string) string {
-		return fingerprint(Query{}, v, nil, ownership{"key": {{Event: Event{Account: account}}}}, nil, now)
+		return fingerprint(Query{}, v, nil, ownership{"key": {{Event: Event{Account: account}}}}, nil, now, nil)
 	}
 	if proof("work") == proof("") {
 		t.Fatal("account revision not invalidated")
@@ -186,10 +186,10 @@ func TestRetainedSourceSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := Query{Days: 7, Group: "provider"}
-	check := func(tokens int64, unavailable int, reused bool) {
+	check := func(tokens int64, retained int, reused bool) {
 		t.Helper()
 		r, err := Read(t.Context(), q)
-		if err != nil || r.Total.Tokens != tokens || r.Stats.Unavailable != unavailable || r.Stats.Reused != reused {
+		if err != nil || r.Total.Tokens != tokens || r.Stats.Unavailable != 0 || r.Stats.Retained != retained || r.Stats.Reused != reused {
 			t.Fatal(r, err)
 		}
 	}

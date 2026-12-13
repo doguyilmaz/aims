@@ -13,19 +13,21 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/profiles"
 )
 
 const (
 	legacyIndex = "index-v1.json"
 	summaryFile = "summary-v2.json"
+	pendingFile = "import-pending.json"
 	shardCount  = 64
 )
 
 func part(n int) string { return fmt.Sprintf("index-v2-%02x.json", n) }
 func dropIndex() error {
 	// Only remove known cache names. Leave other Aims and user files alone.
-	names := []string{summaryFile, legacyIndex}
+	names := []string{summaryFile, legacyIndex, anchorsFile, pendingFile}
 	for i := range shardCount {
 		names = append(names, part(i))
 	}
@@ -84,6 +86,20 @@ func saveChanges(ctx context.Context, idx, before index, migrate bool, now time.
 		}
 		chunks[i][id] = s
 	}
+	for id := range before {
+		if idx[id] != nil {
+			continue
+		}
+		first, err := hex.DecodeString(id[:2])
+		if err != nil {
+			return err
+		}
+		i := int(first[0]) % shardCount
+		dirty[i] = true
+		if chunks[i] == nil {
+			chunks[i] = index{}
+		}
+	}
 	for i, changed := range dirty {
 		if !changed {
 			continue
@@ -128,21 +144,21 @@ func indexStamp() string {
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
-func fingerprint(q Query, v Settings, src []source, own ownership, open []profiles.OpenSession, now time.Time) string {
+func fingerprint(q Query, v Settings, src []source, own ownership, open []profiles.OpenSession, now time.Time, reg registrations) string {
 	sum := sha256.New()
 	q.Health = false
 	q.Cached = false
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
 	// Bump when parser or pricing semantics change, even for unchanged source files.
-	const reportRevision = 5
-	for _, x := range []any{reportRevision, q, v, own, open, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
+	const reportRevision = 6
+	for _, x := range []any{reportRevision, q, v, own, open, reg, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
 		}
 	}
 	for _, s := range src {
-		fmt.Fprintf(sum, "%s %s %t %d %d\n", s.id, identity(s.info), s.pending, s.info.Size(), s.info.ModTime().UnixNano())
+		fmt.Fprintf(sum, "%s %s %t %d %d\n", s.id+s.registration, identity(s.info), s.pending, s.info.Size(), s.info.ModTime().UnixNano())
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
@@ -202,22 +218,37 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		events = nil
 	}
 	own := owners(events, open, cfg, state, now.UnixMilli())
+	store, storeErr := meter.LoadStore()
+	var reg registrations
+	if storeErr == nil {
+		reg, storeErr = managedRegistrations(store, now, q.Cached)
+	}
+	if storeErr != nil {
+		out.Stats.Unavailable++
+		out.Notes = append(out.Notes, "Profile evidence unavailable")
+	}
+	if q.Cached {
+		if _, e := os.Lstat(path(pendingFile)); !os.IsNotExist(e) {
+			out.Stats.Unavailable++
+			out.Notes = append(out.Notes, "Import incomplete. Refresh to continue.")
+		}
+	}
 	var sources []source
 	match, cachedMatch := "", ""
 	if !q.Cached {
-		dirs, bad := roots(cfg)
-		if bad != nil {
-			out.Stats.Unavailable++
-		}
+		dirs := roots(cfg, store)
 		sources, err = inventory(ctx, dirs, &out.Stats)
+		for i := range sources {
+			sources[i].registration = reg.match(sources[i])
+		}
 		if err != nil {
 			return err
 		}
 	}
 	if out.Stats.Unavailable == 0 && len(out.Notes) == 0 {
-		cachedMatch = fingerprint(q, v, nil, own, open, now)
+		cachedMatch = fingerprint(q, v, nil, own, open, now, reg)
 		if !q.Cached {
-			match = fingerprint(q, v, sources, own, open, now)
+			match = fingerprint(q, v, sources, own, open, now, reg)
 		}
 		var prev memo
 		ok, e := read(summaryFile, &prev)
@@ -225,6 +256,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		if q.Cached && sameIndex {
 			// Preserve source coverage even when regrouping the last scan.
 			out.Stats.Unavailable = prev.Activity.Stats.Unavailable
+			out.Stats.Retained = prev.Activity.Stats.Retained
 		}
 		if sameIndex && cachedMatch != "" && prev.CachedMatch == cachedMatch &&
 			(q.Cached || match != "" && prev.Match == match) &&
@@ -246,20 +278,9 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 	if q.Cached {
 		out.Notes = append(out.Notes, cachedNote)
 	} else {
-		before := maps.Clone(idx)
-		if err := refresh(ctx, sources, idx, v.HideProjects, &out.Stats); err != nil {
+		if err := importSources(ctx, sources, idx, v.HideProjects, &out.Stats, migrate, now, 10*time.Second); err != nil {
 			return err
 		}
-		if out.Stats.Changed > 0 || migrate {
-			if e := os.Remove(path(summaryFile)); e != nil && !os.IsNotExist(e) {
-				return e
-			}
-			if err := saveChanges(ctx, idx, before, migrate, now); err != nil {
-				return err
-			}
-		}
-		// A retained source that has disappeared is stable until inventory
-		// changes. Only transient failures need to force another full pass.
 		// A pending SQLite journal is in the fingerprint. Reuse the
 		// incomplete summary only while the journal is still present.
 		pending := 0
@@ -271,19 +292,13 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		if out.Stats.Unavailable != pending {
 			match = ""
 		}
-		if len(idx) > len(sources) {
-			out.Stats.Unavailable += len(idx) - len(sources)
-		}
 	}
-	for _, i := range events {
-		out.Events = append(out.Events, i.Event)
-	}
-	slices.Reverse(out.Events)
+	out.timeline(events, q, now)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	rows := unique(idx, &out.Stats)
-	out.aggregate(rows, own, q, now)
+	rows := uniqueRegistered(idx, &out.Stats, reg)
+	out.aggregate(rows, own, reg, q, now)
 	out.live(open, rows, own, now)
 	if err = ctx.Err(); err != nil {
 		return err
@@ -293,4 +308,88 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		_ = write(summaryFile, memo{Match: match, CachedMatch: cachedMatch, Shards: indexStamp(), At: now.UnixMilli(), Until: expiry(rows, open, v, now), Activity: *out})
 	}
 	return nil
+}
+
+// Persist progress after complete sources or guarded JSONL record boundaries.
+// A cancelled import leaves a marker so cached reads cannot imply completeness.
+func importSources(ctx context.Context, sources []source, idx index, hide bool, st *Stats, migrate bool, now time.Time, interval time.Duration) error {
+	before := maps.Clone(idx)
+	present := make(map[string]bool, len(sources))
+	for _, src := range sources {
+		present[src.id] = true
+	}
+	cutoff := now.AddDate(0, 0, -367).UnixMilli()
+	dirty := migrate
+	for id, s := range idx {
+		if present[id] {
+			continue
+		}
+		if !slices.ContainsFunc(s.Rows, func(r record) bool { return r.At >= cutoff }) {
+			delete(idx, id)
+			dirty = true
+			continue
+		}
+		st.Retained++
+		if s.Incomplete {
+			st.Unavailable++
+		}
+		if slices.ContainsFunc(s.Rows, func(r record) bool { return r.At < cutoff }) {
+			dirty = true
+		}
+	}
+	marked := false
+	save := func() error {
+		if !dirty {
+			return nil
+		}
+		if !marked {
+			if err := os.Remove(path(summaryFile)); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if err := write(pendingFile, true); err != nil {
+				return err
+			}
+			marked = true
+		}
+		if err := saveChanges(ctx, idx, before, migrate, now); err != nil {
+			return err
+		}
+		migrate = false
+		dirty = false
+		return nil
+	}
+	next := time.Now().Add(interval)
+	for i, src := range sources {
+		for {
+			changes, failures := st.Changed, st.Unavailable
+			if err := refresh(ctx, sources[i:i+1], idx, hide, st); err != nil {
+				return err
+			}
+			s := idx[src.id]
+			if st.Unavailable == failures && s != nil && s.Registration != src.registration {
+				cp := *s
+				cp.Registration = src.registration
+				idx[src.id] = &cp
+				dirty = true
+			}
+			dirty = dirty || changes != st.Changed
+			if dirty && !time.Now().Before(next) {
+				if err := save(); err != nil {
+					return err
+				}
+				before = maps.Clone(idx)
+				next = time.Now().Add(interval)
+			}
+			if s == nil || !s.Incomplete || changes == st.Changed {
+				break
+			}
+		}
+	}
+	if err := save(); err != nil {
+		return err
+	}
+	if err := os.Remove(path(pendingFile)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return ctx.Err()
 }

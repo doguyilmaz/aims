@@ -246,7 +246,11 @@ struct AnalyticsView: View {
             if let stats = r.Stats, stats.partial {
                 Label("Across all sources · \(stats.Skipped.formatted()) skipped · \(stats.Unavailable.formatted()) unavailable",
                       systemImage: "exclamationmark.triangle")
-                    .help("Some measurements are missing or retained from an earlier scan. These counts cover all sources and dates.")
+                    .help("Some measurements could not be read. These counts cover all sources and dates.")
+            }
+            if let retained = r.Stats?.Retained, retained > 0 {
+                Text("History kept from \(retained.formatted()) removed source files.")
+                    .help("These files disappeared after import. Their measured usage stays in totals until it expires.")
             }
             if (r.Provider.isEmpty || r.Provider == "agy"), (r.Stats?.UnverifiedAgy ?? 0) > 0 {
                 Text("Partial Antigravity history · only timed responses with verified IDs are included.")
@@ -312,9 +316,8 @@ struct AnalyticsView: View {
                 if tokenGroups.count > limit { Button("Show more") { limit += 20 } }
             } footer: {
                 if r.Group == "account" {
-                    Text(
-                        "Unassigned means there is no unique, verified account interval. Shared folders are never used to guess ownership."
-                    )
+                    Text(r.assignmentSummary ?? "Only activity with verified profile evidence is attributed.")
+                        .help("Claude and Codex use supervised session times. Grok and OpenCode use isolated profile stores and login dates. Shared or ambiguous records stay unassigned.")
                 }
             }
         }
@@ -481,7 +484,14 @@ struct AnalyticsView: View {
                     LabeledContent("\(AnalyticsLabel.account(e.Provider + "/" + e.Account)) · \(e.Reason)", value: date(e.From))
                         .help("Session \(e.Session.prefix(12)) · end \(date(e.Until))")
                 }
-                if events.count > eventLimit { Button("Show more changes") { eventLimit += 20 } }
+                if events.count > eventLimit {
+                    Button("Show more changes") { eventLimit += 20 }
+                } else if (r.EventsOmitted ?? 0) > 0 {
+                    Button("Load earlier changes") {
+                        eventLimit += 20
+                        run(["--event-limit", String(r.Events.count + 200)], cached: true)
+                    }
+                }
             }
         }
         Section {
@@ -501,10 +511,8 @@ struct AnalyticsView: View {
             BudgetMeter(title: "Monthly API equivalent", amount: r.Month.price, limit: p.MonthlyUSD.formatted(.currency(code: "USD")),
                         value: r.Month.APIUSD, maximum: p.MonthlyUSD)
                 .help(r.Month.priceHint)
-            if r.Month.Unpriced > 0 {
-                Text(r.Month.APIUSD == nil ? "No reliable prices for this month." :
-                    "* Excludes \(r.Month.Unpriced.formatted()) records without a reliable price.")
-                    .font(.callout).foregroundStyle(.secondary)
+            if let coverage = r.monthlyCoverage {
+                Text(coverage).font(.callout).foregroundStyle(.secondary)
             }
         } header: {
             HStack {
@@ -534,7 +542,10 @@ struct AnalyticsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(AnalyticsLabel.account(item.Account)).fontWeight(.medium).help(item.Account)
                         if !item.Renewal.isEmpty { Text("Renews \(item.Renewal)").foregroundStyle(.secondary) }
-                        if r.Idle.contains(item.Account) {
+                        if r.UncertainPlans?.contains(item.Account) == true {
+                            Text("Activity unverified").foregroundStyle(.secondary)
+                                .help("Local usage may belong to this plan. It is excluded from inactivity checks.")
+                        } else if r.Idle.contains(item.Account) {
                             Text("No attributed activity in 30 days").foregroundStyle(.secondary)
                         }
                     }

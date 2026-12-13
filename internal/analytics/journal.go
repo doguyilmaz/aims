@@ -119,6 +119,9 @@ func (o ownership) owner(r record) (interval, bool) {
 }
 
 func (o ownership) account(r record) string {
+	if r.profile != "" {
+		return r.profile
+	}
 	if i, ok := o.owner(r); ok {
 		return r.Provider + "/" + i.Account
 	}

@@ -298,7 +298,7 @@ func TestWindowsAlertsAttributionAndAgentRate(t *testing.T) {
 		rows = append(rows, makeRow(time.Duration(30-i*10)*time.Second, 20000, 0))
 	}
 	own := ownership{"claude" + key("test"): {{Event: Event{From: now.Add(-2 * time.Hour).UnixMilli(), Until: now.UnixMilli(), Account: "work"}}}}
-	out.aggregate(rows, own, Query{Group: "account", Days: 30}, now)
+	out.aggregate(rows, own, nil, Query{Group: "account", Days: 30}, now)
 	if len(out.Alerts) != 4 || len(out.Idle) != 1 || out.Idle[0] != "claude/idle" || out.Groups[0].Name != "claude/work" || out.Total.Tokens != out.Today.Tokens || out.Month.Tokens != out.Total.Tokens || out.Dock["claude"][13] != out.Today.Tokens {
 		t.Fatal(out.Alerts, out.Idle, out.Groups)
 	}

@@ -15,6 +15,7 @@ import (
 
 type Query struct {
 	Days            int
+	EventLimit      int
 	Group, Provider string
 	Cached, Health  bool
 }
@@ -44,6 +45,9 @@ type Report struct {
 	Dock                           map[string][]int64
 	DockKiroCredits                []float64 `json:",omitempty"`
 	Events                         []Event
+	EventsOmitted                  int
+	UnassignedTokens               int64
+	UncertainPlans                 []string `json:",omitempty"`
 	Live                           []Live
 	Capacity                       []Capacity
 	Ready                          int
@@ -71,6 +75,11 @@ var tariff = map[string]prices{
 // Thresholds apply per request to the entire input, including cache hits.
 // A Codex write has no retention tier in the current ledger, so it stays unpriced.
 func referenceRates(r record) (prices, bool) {
+	// Only verified snapshot aliases share a tariff. Unknown revisions
+	// must not inherit a price solely because their IDs end in a date.
+	if r.Provider == "claude" && r.Model == "claude-haiku-4-5-20251001" {
+		r.Model = "claude-haiku-4-5"
+	}
 	p, ok := tariff[r.Provider+"/"+r.Model]
 	if !ok || r.MissingCache || r.UnknownTTL || r.Write > 0 && p.write == 0 {
 		return prices{}, false
@@ -119,7 +128,8 @@ func (m *Metric) add(r record) {
 	}
 	*m.APIUSD += (float64(r.Input)*p.input + float64(r.Output)*p.output + float64(r.Read)*p.read + float64(r.Write-r.Hour)*p.write + float64(r.Hour)*p.hour) / 1e6
 }
-func unique(idx index, stats *Stats) []record {
+func unique(idx index, stats *Stats) []record { return uniqueRegistered(idx, stats, nil) }
+func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 	byID := map[string]*record{}
 	creditConflict := map[string]bool{}
 	ledger := map[string]bool{}
@@ -146,11 +156,17 @@ func unique(idx index, stats *Stats) []record {
 			stats.Unavailable++
 			continue
 		}
+		proof := reg[s.Registration]
 		stats.Skipped += s.Skipped
 		stats.UnmeasuredKiro += s.UnmeasuredKiro
 		stats.UnverifiedAgy += s.UnverifiedAgy
 		for i := range s.Rows {
 			r := &s.Rows[i]
+			if proof.Account != "" && r.At > proof.Since && strings.HasPrefix(proof.Account, r.Provider+"/") {
+				copy := *r
+				copy.profile = proof.Account
+				r = &copy
+			}
 			if r.Kind == "request" {
 				ledger[r.Session+r.Turn] = true
 			}
@@ -166,12 +182,13 @@ func unique(idx index, stats *Stats) []record {
 			if ok {
 				stats.Duplicates++
 				// Repeated content blocks may have partial counters. Never add them.
-				if r.Session != old.Session || r.At != old.At && r.Kind == "request" {
+				if r.Session != old.Session || r.At != old.At && r.Kind == "request" || r.profile != old.profile {
 					left, right := *r, *old
 					r = &left
 					old = &right
 					r.Session = ""
 					old.Session = ""
+					r.profile, old.profile = "", ""
 				}
 				// Duplicate Kiro exports may carry disjoint measurements.
 				// A conflicting positive amount has no reliable winner.
@@ -236,7 +253,7 @@ func group(r record, account, by string) string {
 	}
 	return r.Provider
 }
-func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Time) {
+func (out *Report) aggregate(rows []record, own ownership, reg registrations, q Query, now time.Time) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	from := today.AddDate(0, 0, 1-q.Days)
 	out.From = from.Format(time.DateOnly)
@@ -246,6 +263,7 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 	buckets := map[string]*Metric{}
 	days := map[string]*Metric{}
 	active := map[string]bool{}
+	uncertain := map[string]bool{"kiro": true, "agy": true}
 	month := today.AddDate(0, 0, 1-today.Day()).UnixMilli()
 	for date := from; !date.After(today); date = date.AddDate(0, 0, 1) {
 		k := date.Format(time.DateOnly)
@@ -280,6 +298,9 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 		account := own.account(r)
 		if r.At >= today.AddDate(0, 0, -29).UnixMilli() {
 			active[account] = true
+			if account == "Unassigned" {
+				uncertain[r.Provider] = true
+			}
 		}
 		if r.At >= today.UnixMilli() {
 			out.Today.add(r)
@@ -296,6 +317,9 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 			continue
 		}
 
+		if account == "Unassigned" {
+			out.UnassignedTokens += r.Total()
+		}
 		name := group(r, account, q.Group)
 		if buckets[name] == nil {
 			buckets[name] = &Metric{Name: name}
@@ -321,7 +345,14 @@ func (out *Report) aggregate(rows []record, own ownership, q Query, now time.Tim
 		return 1
 	})
 	for _, p := range out.Settings.Plans {
-		if !active[p.Account] {
+		if active[p.Account] {
+			continue
+		}
+		provider, _, _ := strings.Cut(p.Account, "/")
+		missing := (provider == "grok" || provider == "opencode") && !reg.covers(p.Account, today.AddDate(0, 0, -29).UnixMilli())
+		if uncertain[provider] || missing || out.Stats.Unavailable > 0 || out.Stats.Skipped > 0 {
+			out.UncertainPlans = append(out.UncertainPlans, p.Account)
+		} else {
 			out.Idle = append(out.Idle, p.Account)
 		}
 	}
@@ -429,7 +460,27 @@ func (out *Report) live(open []profiles.OpenSession, rows []record, own ownershi
 		}
 	}
 }
+
+// Never truncate the journal used for ownership. Bound only its display copy.
+func (out *Report) timeline(events []interval, q Query, now time.Time) {
+	start := time.Date(now.Year(), now.Month(), now.Day()+1-q.Days, 0, 0, 0, 0, now.Location()).UnixMilli()
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i].Event
+		if q.EventLimit != -1 && (ev.From < start || ev.From > now.UnixMilli()) {
+			continue
+		}
+		if q.EventLimit > 0 && len(out.Events) >= q.EventLimit {
+			out.EventsOmitted++
+			continue
+		}
+		out.Events = append(out.Events, ev)
+	}
+}
+
 func (q Query) Validate() error {
+	if q.EventLimit < -1 || q.EventLimit > 10000 {
+		return errors.New("event limit must be -1 or 0–10000")
+	}
 	if q.Days < 1 || q.Days > 366 || !slices.Contains([]string{"provider", "model", "project", "session", "account"}, q.Group) {
 		return errors.New("choose 1–366 days and a supported grouping")
 	}
@@ -474,6 +525,15 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	}
 	if out.Total.MissingCache > 0 {
 		out.Notes = append(out.Notes, "Missing cache breakdown. Hit rate unavailable and input may include cached tokens.")
+	}
+	if out.Stats.Retained > 0 {
+		out.Notes = append(out.Notes, fmt.Sprintf("History retained for %d sources no longer present.", out.Stats.Retained))
+	}
+	if out.EventsOmitted > 0 {
+		out.Notes = append(out.Notes, fmt.Sprintf("%d earlier changes omitted. Use --event-limit 0 for the full period.", out.EventsOmitted))
+	}
+	if out.Month.Unpriced > 0 && out.Settings.MonthlyUSD > 0 {
+		out.Notes = append(out.Notes, fmt.Sprintf("Monthly budget covers %d of %d records with known prices. The alert may be late.", out.Month.Records-out.Month.Unpriced, out.Month.Records))
 	}
 	if out.Total.Unpriced > 0 {
 		out.Notes = append(out.Notes, "Unpriced requests excluded from API equivalent.")

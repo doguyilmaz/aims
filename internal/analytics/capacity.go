@@ -102,11 +102,14 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 					c.Reset = ms(w.ResetsAt)
 					c.Window = w.Label
 				}
-				if w.PercentUnknown || w.Percent < 0 || w.Percent > 100 {
+				// A known Console overage consumes all remaining capacity. Keep the
+				// provider's raw usage and the dollar overage intact elsewhere.
+				overBudget := p.ID == "opencode" && r.Amount != nil && r.Amount.Unit == "USD" && r.Amount.Limit > 0 && r.Amount.Used >= r.Amount.Limit
+				if w.PercentUnknown || w.Percent < 0 || w.Percent > 100 && !overBudget {
 					unknown = true
 					continue
 				}
-				left := 100 - w.Percent
+				left := max(0, 100-w.Percent)
 				if c.Remaining == nil || left < *c.Remaining {
 					c.Remaining = &left
 					c.Window = w.Label
@@ -199,6 +202,9 @@ func (out *Report) health(s usage.Snapshot, cfg *config.Config) {
 				continue
 			}
 			label := string(id) + "/" + name
+			if w := profiles.BackendWarning(id, p); w != "" {
+				note(label + " · " + w)
+			}
 			trouble := 0
 			for _, rep := range profiles.CheckSharing(cfg, a, name) {
 				if rep.Action == links.Missing || rep.Action == links.Conflict {

@@ -358,3 +358,21 @@ import UsageCore
         }
     }
 }
+
+@Test func coverageSignalsDoNotConfuseRetentionWithMissingUsage() {
+    var report = TokenReport()
+    report.Stats = .init(LastRecord: 1, Skipped: 0, Unavailable: 0, Duplicates: 0, Retained: 1)
+    #expect(report.Stats?.partial == false)
+    report.Stats?.Unavailable = 1
+    #expect(report.Stats?.partial == true)
+    report.Month = .init(Records: 5, Unpriced: 5)
+    #expect(report.monthlyCoverage?.contains("No reliable prices") == true)
+    report.Month.Unpriced = 2
+    report.Month.APIUSD = 12
+    #expect(report.monthlyCoverage?.contains("3 of 5") == true)
+    report.UnassignedTokens = 100
+    report.Group = "account"
+    #expect(report.assignmentSummary?.contains("100 unassigned") == true)
+    report.Group = "model"
+    #expect(report.assignmentSummary == nil)
+}

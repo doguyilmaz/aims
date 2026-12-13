@@ -100,6 +100,7 @@ func newTokensCmd() *cobra.Command {
 	f := c.Flags()
 	f.BoolVar(&today, "today", false, "Show this calendar day")
 	f.IntVar(&q.Days, "days", 7, "Last N calendar days, including today (1–366)")
+	f.IntVar(&q.EventLimit, "event-limit", 200, "Newest account changes in the period (0 for all in range, -1 for the full journal)")
 	f.StringVar(&q.Group, "group", "provider", "provider, model, project, session or account")
 	f.StringVar(&q.Provider, "provider", "", "Filter token activity by provider")
 	f.BoolVar(&q.Cached, "cached", false, "Use only the existing index")
@@ -196,6 +197,12 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 	}
 	for _, v := range report.Settings.Plans {
 		fmt.Fprintf(w, "%s · $%.2f/month + $%.2f extra · renewal %s\n", v.Account, v.Monthly, v.Extra, v.Renewal)
+	}
+	if report.UnassignedTokens > 0 {
+		fmt.Fprintf(w, "%d tokens included in totals without verified account ownership\n", report.UnassignedTokens)
+	}
+	for _, v := range report.UncertainPlans {
+		fmt.Fprintln(w, v, "· activity cannot be verified")
 	}
 	for _, v := range report.Idle {
 		fmt.Fprintln(w, v, "· no attributed activity in 30 days")

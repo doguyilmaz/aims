@@ -30,7 +30,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
     struct Quality: Decodable {
         var LastRecord: Int64
         var Skipped: Int, Unavailable: Int, Duplicates: Int
-        var UnmeasuredKiro: Int?, UnverifiedAgy: Int?
+        var UnmeasuredKiro: Int?, UnverifiedAgy: Int?, Retained: Int?
         var partial: Bool { Skipped > 0 || Unavailable > 0 }
     }
     var Stats: Quality?
@@ -73,6 +73,16 @@ nonisolated struct TokenReport: Decodable, Sendable {
     var Groups: [Metric] = [], Days: [Metric] = []
     var Capacity: [Window] = [], Events: [Event] = [], Live: [Session] = []
     var Health: [String] = [], Alerts: [String] = [], Notes: [String] = [], Idle: [String] = []
+    var EventsOmitted: Int?, UnassignedTokens: Int?, UncertainPlans: [String]?
+    var assignmentSummary: String? {
+        guard Group == "account", let missing = UnassignedTokens, missing > 0 else { return nil }
+        return "\(missing.formatted()) unassigned tokens included in the total."
+    }
+    var monthlyCoverage: String? {
+        guard Month.Unpriced > 0 else { return nil }
+        guard Month.APIUSD != nil else { return "No reliable prices this month. Budget alerts cannot be calculated." }
+        return "* Priced \((Month.Records - Month.Unpriced).formatted()) of \(Month.Records.formatted()) records. Alerts use priced activity only."
+    }
     var Dock: [String: [Int]]?
     var DockKiroCredits: [Double]?
 

@@ -88,7 +88,7 @@ extension TokenReport {
                     name =
                         ["claude/claude-sonnet-4-6", "codex/gpt-5.4", "grok/grok", "kiro/Unknown", "opencode/Unknown", "agy/Unknown"][
                             idx]
-                case "account": name = ["claude/work", "codex/personal", "Unassigned", "Unassigned", "Unassigned", "Unassigned"][idx]
+                case "account": name = ["claude/work", "codex/personal", "Unassigned", "Unassigned", "opencode/personal", "Unassigned"][idx]
                 case "session": name = id + "/a51be92f" + String(idx)
                 case "project":
                     name = preferences.HideProjects ? "Hidden or unknown" : ["aims", "studio", "mobile"][idx % 3]
@@ -100,6 +100,7 @@ extension TokenReport {
             }
             if ago < days { report.Days.append(day) }
         }
+        report.UnassignedTokens = totals["Unassigned"]?.Tokens
         report.Groups = totals.values.sorted { $0.Tokens > $1.Tokens }
         report.From = date(days - 1)
         report.Through = date(0)

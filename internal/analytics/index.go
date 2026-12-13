@@ -125,7 +125,7 @@ func Configure(clear bool, change func(*Settings) error) error {
 
 type root struct{ provider, dir string }
 
-func roots(cfg *config.Config) ([]root, error) {
+func roots(cfg *config.Config, store meter.Store) []root {
 	var result []root
 	add := func(id string, base string) {
 		if base == "" {
@@ -153,7 +153,6 @@ func roots(cfg *config.Config) ([]root, error) {
 	}
 	add("kiro", filepath.Join(fsx.Home(), ".kiro"))
 	result = append(result, root{"agy-db", filepath.Join(fsx.Home(), ".gemini", "antigravity-cli", "conversations")})
-	store, err := meter.LoadStore()
 	for _, id := range []string{"grok", "opencode"} {
 		if m, ok := meter.ProfiledMeter(id); ok {
 			add(id, m.NativeHome(os.Environ()))
@@ -168,7 +167,7 @@ func roots(cfg *config.Config) ([]root, error) {
 			}
 		}
 	}
-	return result, err
+	return result
 }
 
 type index map[string]*stream
@@ -177,6 +176,7 @@ type Stats struct {
 	Reused                                           bool
 	LastRecord                                       int64
 	Files, Changed, Skipped, Unavailable, Duplicates int
+	Retained                                         int
 	Bytes                                            int64
 }
 
@@ -219,6 +219,9 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	var line []byte
 	oversize := false
 	pos := s.Offset
+	start := pos
+	chunked := (prev == nil || s.Incomplete) && provider != "opencode" && provider != "kiro" && identity(fi) != ""
+	s.Incomplete = false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -247,6 +250,11 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			s.parse(line, provider, hide)
 		}
 		s.Offset = pos
+		if chunked && pos-start >= 32<<20 && pos < size {
+			size = pos
+			s.Incomplete = true
+			break
+		}
 		oversize = false
 		line = line[:0]
 		if err == io.EOF {
@@ -262,6 +270,7 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 
 type source struct {
 	provider, name, id string
+	registration       string
 	info               fs.FileInfo
 	pending            bool
 }

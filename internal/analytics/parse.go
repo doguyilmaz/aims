@@ -56,6 +56,7 @@ func (c Counts) valid() bool {
 }
 
 type record struct {
+	profile     string  // resolved at report time, never stored in the source index
 	KiroCredits float64 `json:",omitempty"`
 	Counts
 	Request                                                   string `json:",omitempty"`
@@ -73,6 +74,8 @@ type cursor struct {
 	Have, Agent, Fork, Ledger             bool
 }
 type stream struct {
+	Incomplete   bool   `json:",omitempty"`
+	Registration string `json:",omitempty"`
 	cursor
 	Offset, Size, Modified int64
 	Guard, Identity        string
