@@ -57,6 +57,7 @@ func (c Counts) valid() bool {
 
 type record struct {
 	profile     string  // resolved at report time, never stored in the source index
+	Began       int64   `json:",omitempty"`
 	KiroCredits float64 `json:",omitempty"`
 	Counts
 	Request                                                   string `json:",omitempty"`
@@ -376,8 +377,12 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		r.Kind = "message"
 		r.Session = key(v.Get("sessionID").Str)
 		r.At = timestamp(v.Get("time.completed"))
+		r.Began = r.At
+		if created := v.Get("time.created"); created.Exists() && created.Type != gjson.Null {
+			r.Began = timestamp(created)
+		}
 		if r.At == 0 {
-			r.At = timestamp(v.Get("time.created"))
+			r.At = r.Began
 		}
 		r.Model = v.Get("modelID").Str
 		r.Project = project(v.Get("path.cwd").Str, hide)

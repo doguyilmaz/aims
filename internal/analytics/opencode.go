@@ -27,7 +27,8 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	}
 	k := hash("opencode|" + db)
 	prev := idx[k]
-	if prev != nil && prev.Identity == identity(fi) && prev.Modified == fi.ModTime().UnixNano() && prev.Size == fi.Size() {
+	revision := parserRevision("opencode-db")
+	if prev != nil && prev.Parser == revision && prev.Identity == identity(fi) && prev.Modified == fi.ModTime().UnixNano() && prev.Size == fi.Size() {
 		return
 	}
 	bin := "/usr/bin/sqlite3"
@@ -48,10 +49,12 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 		st.Unavailable++
 		return
 	}
-	s := &stream{Identity: identity(fi), Modified: fi.ModTime().UnixNano(), Size: fi.Size(), Guard: hash(string(tables))}
+	s := &stream{Parser: revision, Identity: identity(fi), Modified: fi.ModTime().UnixNano(), Size: fi.Size(), Guard: hash(string(tables))}
 	if prev != nil && prev.Identity == s.Identity && prev.Guard == s.Guard && prev.Size <= s.Size {
 		s.Rows = append(s.Rows, prev.Rows...)
-		s.Offset = prev.Offset
+		if prev.Parser == revision {
+			s.Offset = prev.Offset
+		}
 	}
 	var queries []string
 	for _, table := range strings.Fields(string(tables)) {
@@ -64,7 +67,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 		// No message content, tool output or credentials cross the process boundary.
 		queries = append(queries, fmt.Sprintf(`SELECT json_object('role','assistant','id',coalesce(json_extract(data,'$.id'),id),
  'sessionID',session_id,'modelID',coalesce(json_extract(data,'$.modelID'),json_extract(data,'$.model.id')),
- 'time',json_object('completed',coalesce(json_extract(data,'$.time.completed'),json_extract(data,'$.time.created'))),
+ 'time',json_object('created',json_extract(data,'$.time.created'),'completed',coalesce(json_extract(data,'$.time.completed'),json_extract(data,'$.time.created'))),
  'tokens',json_extract(data,'$.tokens'),'updated',time_updated)
  FROM %s WHERE time_updated >= %d AND %s='assistant' AND json_valid(data)`, table, s.Offset, role))
 	}

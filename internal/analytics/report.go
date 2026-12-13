@@ -162,7 +162,13 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 		stats.UnverifiedAgy += s.UnverifiedAgy
 		for i := range s.Rows {
 			r := &s.Rows[i]
-			if proof.Account != "" && r.At > proof.Since && strings.HasPrefix(proof.Account, r.Provider+"/") {
+			// A request can straddle a login. Its completion alone must
+			// not override evidence that it started under another profile.
+			inPeriod := r.At > proof.Since
+			if r.Provider == "opencode" {
+				inPeriod = inPeriod && r.Began > proof.Since && r.Began <= r.At
+			}
+			if proof.Account != "" && inPeriod && strings.HasPrefix(proof.Account, r.Provider+"/") {
 				copy := *r
 				copy.profile = proof.Account
 				r = &copy

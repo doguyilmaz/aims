@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,7 +121,7 @@ func TestManagedAttributionAcrossScansAndRotation(t *testing.T) {
 	}
 }
 func TestConflictingProofNeverChangesTotal(t *testing.T) {
-	row := record{ID: "a", Provider: "opencode", Session: "s", At: 1234, Counts: Counts{Input: 6}}
+	row := record{ID: "a", Provider: "opencode", Session: "s", At: 1234, Began: 1230, Counts: Counts{Input: 6}}
 	idx := index{"a": {Registration: "a", Rows: []record{row}}, "b": {Registration: "b", Rows: []record{row}}}
 	reg := registrations{"a": {Account: "opencode/work", Since: 1}, "b": {Account: "opencode/home", Since: 2}}
 	for range 20 {
@@ -217,4 +218,43 @@ func TestIdleRequiresEvidenceForTheWholeWindow(t *testing.T) {
 	if len(out.Idle) != 1 || out.Idle[0] != "grok/work" || len(out.UncertainPlans) != 2 {
 		t.Fatal(out)
 	}
+}
+
+func TestOpenCodeRequestSpanningLogin(t *testing.T) {
+	home := sandbox(t)
+	const msg = `{"role":"assistant","sessionID":"s","id":"m","time":{"created":1700000000100,"completed":1700000000200},"tokens":{"input":10,"output":7,"cache":{"read":2,"write":1}}}`
+	check := func(idx index) {
+		t.Helper()
+		for _, s := range idx {
+			s.Registration = "token"
+		}
+		for _, tc := range []struct {
+			since int64
+			want  string
+		}{
+			{1700000000099, "opencode/work"}, {1700000000100, ""}, {1700000000150, ""},
+		} {
+			rows := uniqueRegistered(idx, &Stats{}, registrations{"token": {Account: "opencode/work", Since: tc.since}})
+			if len(rows) != 1 || rows[0].profile != tc.want || rows[0].Total() != 20 {
+				t.Fatal(tc, rows)
+			}
+		}
+	}
+	var s stream
+	s.parse([]byte(msg), "opencode", true)
+	check(index{"json": &s})
+	t.Run("sqlite", func(t *testing.T) {
+		if _, err := os.Stat("/usr/bin/sqlite3"); err != nil {
+			t.Skip("no system SQLite")
+		}
+		db := filepath.Join(home, "opencode.db")
+		sql := `CREATE TABLE message(id TEXT,session_id TEXT,time_updated INTEGER,data TEXT);
+INSERT INTO message VALUES('m','s',1,'` + msg + `');`
+		if out, err := exec.Command("/usr/bin/sqlite3", "-init", os.DevNull, db, sql).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		idx := index{}
+		scanDB(t.Context(), db, idx, true, &Stats{})
+		check(idx)
+	})
 }
