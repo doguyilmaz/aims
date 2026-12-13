@@ -280,10 +280,23 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "error_details": "429 Too Many Requests"}
 	}
 	payload["hook_event_name"], payload["session_id"] = event, session
-	if os.Getenv("FAKE_CLAUDE_SAVE_TRANSCRIPT") == "1" {
-		transcript := filepath.Join(os.Getenv("HOME"), session+".jsonl")
-		_ = os.WriteFile(transcript, []byte("{}\n"), 0o600)
-		payload["transcript_path"] = transcript
+	if has("WRONG_RESUME") && flag(args, "--resume") != "" {
+		session = "unexpected"
+		payload["session_id"] = session
+	}
+	dir, _ := home("CLAUDE_CONFIG_DIR", ".claude")
+	transcript := filepath.Join(dir, "projects", "test", session+".jsonl")
+	payload["transcript_path"] = transcript
+	if !has("NO_TRANSCRIPT") {
+		if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
+			panic(err)
+		}
+		if !exists(transcript) {
+			line, _ := json.Marshal(map[string]string{"type": "user", "sessionId": session})
+			if err := os.WriteFile(transcript, append(line, '\n'), 0600); err != nil {
+				panic(err)
+			}
+		}
 	}
 	in, _ := json.Marshal(payload)
 	var cfg struct {
@@ -308,11 +321,6 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		return out.String()
 	}
 	if os.Getenv("FAKE_TOKEN_USAGE") == "1" {
-		dir, _ := home("CLAUDE_CONFIG_DIR", ".claude")
-		transcript := filepath.Join(dir, "projects", "test", session+".jsonl")
-		if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
-			panic(err)
-		}
 		f, err := os.OpenFile(transcript, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
 		if err != nil {
 			panic(err)
@@ -321,7 +329,6 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		f.Close()
 	}
 	if has("GRACE") {
-		transcript := filepath.Join(os.Getenv("HOME"), session+".jsonl")
 		start, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": session, "transcript_path": transcript, "prompt": "go on"})
 		run("UserPromptSubmit", start)
 		time.Sleep(1500 * time.Millisecond)

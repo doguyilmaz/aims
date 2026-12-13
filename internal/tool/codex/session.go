@@ -240,7 +240,7 @@ func workDir(w tool.Watch) string {
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
-	return filepath.Clean(sessionDir(dir, w.Args))
+	return filepath.Clean(SessionDir(dir, w.Args))
 }
 
 // follower reads the rollout of a supervised conversation.
@@ -317,11 +317,30 @@ type rollout struct {
 	user bool
 }
 
+// Rollout resolves an explicit resume ID only when a single user rollout
+// agrees with it. Treat the home as a literal path, even if it contains '['.
+func Rollout(root, id string) string {
+	if !tool.ValidSessionID(id) {
+		return ""
+	}
+	matches, err := fs.Glob(os.DirFS(root), "*/*/*/rollout-*-"+id+".jsonl")
+	if err != nil || len(matches) != 1 {
+		return ""
+	}
+	path := filepath.Join(root, matches[0])
+	if fi := fsx.Lstat(path); fi == nil || !fi.Mode().IsRegular() || !fsx.Within(fsx.Real(path), fsx.Real(root)) {
+		return ""
+	}
+	if meta := readMeta(path); !meta.user || meta.id != id {
+		return ""
+	}
+	return path
+}
+
 // find follows the rollout of conversation id, from its current end.
 func (f *follower) find(id string) {
-	matches, _ := filepath.Glob(filepath.Join(f.sessions, "*", "*", "*", "rollout-*-"+id+".jsonl"))
-	if len(matches) == 1 {
-		f.path, f.id, f.byID = matches[0], id, true
+	if path := Rollout(f.sessions, id); path != "" {
+		f.path, f.id, f.byID = path, id, true
 		if fi, err := os.Stat(f.path); err == nil {
 			f.at = tool.Cursor{Offset: fi.Size()}
 		}
@@ -350,7 +369,7 @@ func (f *follower) poll() []tool.SessionEvent {
 		}
 		// A forked conversation starts with its parent's turns.
 		if at.IsZero() || !at.Before(f.since.Truncate(time.Second)) {
-			ev.Session = f.id
+			ev.Session, ev.Transcript = f.id, f.path
 			out = append(out, ev)
 		}
 	}
@@ -419,9 +438,17 @@ func (f *follower) track() []tool.SessionEvent {
 			}
 		}
 	}
-	if pick == "" || same(pick, f.path) {
+	if pick == "" {
 		return nil
 	}
+	if same(pick, f.path) {
+		if f.byID {
+			f.byID = false
+			return []tool.SessionEvent{{Session: f.id, Transcript: pick, Opened: true}}
+		}
+		return nil
+	}
+	f.byID = false
 	if fi, err := os.Stat(f.path); current && err == nil && !pickAt.After(fi.ModTime()) {
 		return nil
 	}
@@ -440,7 +467,7 @@ func (f *follower) track() []tool.SessionEvent {
 	if last.After(f.since) {
 		f.since = last
 	}
-	return []tool.SessionEvent{{Session: f.id, Opened: true}}
+	return []tool.SessionEvent{{Session: f.id, Transcript: f.path, Opened: true}}
 }
 
 func (f *follower) inHome(path string) bool {
@@ -545,13 +572,18 @@ func readMeta(path string) rollout {
 		return rollout{}
 	}
 	defer file.Close()
-	line, err := bufio.NewReader(file).ReadString('\n')
-	if err != nil || gjson.Get(line, "type").String() != "session_meta" {
+	line, err := bufio.NewReader(io.LimitReader(file, lineLimit)).ReadString('\n')
+	if err != nil || !gjson.Valid(line) || gjson.Get(line, "type").String() != "session_meta" {
 		return rollout{}
 	}
 	p := gjson.Get(line, "payload")
 	started, _ := time.Parse(time.RFC3339Nano, p.Get("timestamp").String())
-	user := p.Get("originator").String() == "codex-tui" && p.Get("thread_source").String() == "user"
+	// Older terminal rollouts omit the optional thread classification.
+	// Require an explicit CLI source in that case. Never infer a user
+	// conversation from the originator alone or override a subagent marker.
+	thread := p.Get("thread_source")
+	legacy := !thread.Exists() && p.Get("source").String() == "cli" && !p.Get("parent_thread_id").Exists()
+	user := p.Get("originator").String() == "codex-tui" && (thread.String() == "user" || legacy)
 	return rollout{id: p.Get("id").String(), cwd: p.Get("cwd").String(), started: started, user: user}
 }
 

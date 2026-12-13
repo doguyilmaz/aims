@@ -47,7 +47,7 @@ func probeToolVersion(ctx context.Context, id, bin string, timeout time.Duration
 }
 
 func newDoctorCmd(version string) *cobra.Command {
-	var fix, check, asJSON, logins, refreshVersions, bridgeOnly bool
+	var fix, check, asJSON, logins, refreshVersions, bridgeOnly, handoff bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that every account and shared folder is in order",
@@ -59,6 +59,12 @@ func newDoctorCmd(version string) *cobra.Command {
 			"installed CLIs for login status and may read the keychain.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if handoff {
+				if fix || bridgeOnly || refreshVersions || check && logins {
+					return fmt.Errorf("--handoff is read-only; use it with --check or --logins separately")
+				}
+				return runHandoffCheck(cmd, version, asJSON, logins)
+			}
 			if refreshVersions {
 				refreshProviderVersions(cmd.Context(), doctorProviderBinaries(), lookUpProviderVersion)
 				return nil
@@ -248,6 +254,7 @@ func newDoctorCmd(version string) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&handoff, "handoff", false, "compare local session, MCP and trust settings between profiles for this folder")
 	cmd.Flags().BoolVar(&fix, "fix", false, "repair missing links and explicit sharing-policy changes; keep independent content")
 	cmd.Flags().BoolVar(&check, "check", false, "check local health and installed CLI versions without checking sign-ins (default)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print a versioned check/repair report")

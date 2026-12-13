@@ -140,7 +140,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	name := preferred
 	if auto {
 		var apart []string
-		if headless && continues(a, o.Args) {
+		if continues(a, o.Args) {
 			apart = profiles.Apart(cfg, a.ID(), preferred)
 		}
 		if name, err = choose(ctx, o, cfg, preferred, apart); err != nil {

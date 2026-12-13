@@ -436,3 +436,24 @@ func TestContinues(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeLegacyCLIClassification(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sessions[literal]")
+	path := filepath.Join(root, "2026", "03", "01", "rollout-test-saved.jsonl")
+	for _, c := range []struct {
+		fields string
+		valid  bool
+	}{
+		{`"source":"cli"`, true},
+		{`"source":"exec"`, false},
+		{`"source":"cli","thread_source":"subagent"`, false},
+		{`"source":"cli","parent_thread_id":"another"`, false},
+		{`"source":"cli","thread_source":"user"`, true},
+		{`"source":"cli",`, false},
+	} {
+		testutil.Write(t, path, `{"type":"session_meta","payload":{"id":"saved","originator":"codex-tui",`+c.fields+"}}\n")
+		if got := Rollout(root, "saved"); (got == path) != c.valid {
+			t.Errorf("metadata %s: got %q", c.fields, got)
+		}
+	}
+}

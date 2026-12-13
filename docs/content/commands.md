@@ -311,11 +311,12 @@ The MCP server. Claude Code and Codex start it; you do not run it yourself.
 
 ### `aims doctor`
 
-Read-only checks of shared folders, account routing, existing bridge launchers, installed skills and MCP settings. It never starts a provider, reads login files or writes repairs by default. Exits with `1` when a problem remains; informational setup suggestions alone do not fail the check.
+Read-only checks of shared folders, account routing, existing bridge launchers, installed skills and MCP settings. The default check may run installed CLIs for version information. Login inspection and repairs are opt-in. Warnings and failures return exit code `1`.
 
 | Flag | Behavior |
 | --- | --- |
 | `--check` | Explicit spelling of the default read-only check |
+| `--handoff` | Compare each direction between profiles in the current project. Checks shared history, MCP settings and trust locally. Add `--logins` to inspect local sign-ins or `--json` for automation. Cannot be combined with `--fix`. |
 | `--json` | Versioned report (`schemaVersion: "1.0.0"`) with `checks` and `repairs`; no credential values |
 | `--fix` | Create missing links, apply explicit sharing-policy changes and repair an existing owned launcher installation; keep independent settings, histories and data databases |
 | `--logins` | Inspect local login status and provider versions, account sharing and MCP secret warnings; may invoke installed CLIs, read login files/keychain and update aims' cached account details |

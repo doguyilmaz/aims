@@ -81,3 +81,19 @@ func TestHeadlessContinueNotRetriedApart(t *testing.T) {
 		t.Fatalf("no reason given:\n%s", said.String())
 	}
 }
+
+func TestInteractiveResumeSkipsPrivateHistory(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	cfg, _ := config.Load()
+	if err := os.MkdirAll(filepath.Join(cfg.Dir("codex", "b"), "sessions"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	limit(t, "a", time.Hour)
+	o.Dir = t.TempDir()
+	o.Args = []string{"resume", "original"}
+	res, err := Run(t.Context(), o)
+	if err != nil || res.Profile != "c" {
+		t.Fatalf("resumed on %q: %v", res.Profile, err)
+	}
+}
