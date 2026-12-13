@@ -5,11 +5,17 @@ import Testing
 @testable import AimsUsage
 @testable import UsageCore
 
-/// Writes the overview, Edge Dock and provider details images used by the docs site, in light and dark,
+/// Render the documentation in both themes using the native views and sample analytics
 /// from `Fixtures/usage.json`. Run with
 /// `AIMS_RENDER_DOCS_PREVIEWS=1 swift test --filter renderDocsPreviews`.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["AIMS_RENDER_DOCS_PREVIEWS"] != nil))
 @MainActor func renderDocsPreviews() async throws {
+    // FormatStyle also reads the process locale outside the SwiftUI environment.
+    let prefs = UserDefaults.standard
+    let domain = UserDefaults.argumentDomain
+    let original = prefs.volatileDomain(forName: domain)
+    prefs.setVolatileDomain(original.merging(["AppleLocale": "en_US"]) { _, new in new }, forName: domain)
+    defer { prefs.setVolatileDomain(original, forName: domain) }
     _ = NSApplication.shared
     let repository = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..")
         .standardizedFileURL
@@ -41,9 +47,20 @@ import Testing
     model.keepHistory(of: snapshot)
     try #require(model.displayProviders.count == 6)
 
+    let doctor = try Data(contentsOf: fixturePath.deletingLastPathComponent().appending(path: "doctor.json"))
+    let onboarding = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in doctor })
+    await onboarding.health.refresh()
+    try #require(onboarding.health.report != nil)
+    model.analytics.days = 90
+    await model.analytics.load(model)
+    try #require(model.analytics.report?.Settings.Enabled == true)
     let output = repository.appending(path: "docs/static/images")
+    let gallery = output.appending(path: "dock-layouts")
+    try FileManager.default.createDirectory(at: gallery, withIntermediateDirectories: true)
     let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
     let themes: [(suffix: String, appearance: NSAppearance.Name)] = [("", .aqua), ("-dark", .darkAqua)]
+    model.dockDisplays = [DockDisplay(id: "sample", name: "Built-in display", frame: screen, visibleFrame: screen)]
+    let icon = try #require(NSImage(contentsOf: output.appending(path: "logo-1024.png")))
     for theme in themes {
         var height: CGFloat = 0
         try await render(
@@ -56,16 +73,47 @@ import Testing
             width: UsageOverviewLayout.width(in: screen), height: { height },
             appearance: theme.appearance, to: output.appending(path: "aims-usage-overview\(theme.suffix).png"))
 
-        let dock = EdgeDockLayout.frame(
-            in: screen, providerCount: model.displayProviders.count, side: .right, size: .standard, position: 0.5)
+        for style in EdgeDockStyle.allCases {
+            model.edgeDockStyle = style
+            let dock = model.dockMetrics.frame(
+                in: screen, count: model.displayProviders.count, side: .right, position: 0.5)
+            let file = style == .rings ? output.appending(path: "aims-usage-edge-dock\(theme.suffix).png")
+                : gallery.appending(path: "\(style.title.lowercased())\(theme.suffix).png")
+            try await render(
+                EdgeDockView(
+                    model: model, maximumHeight: screen.height - 16, hoverProvider: { _ in }, selectProvider: { _ in },
+                    openOverview: {}, showOptions: { _, _ in }
+                ),
+                width: dock.width, height: { dock.height }, appearance: theme.appearance, to: file)
+        }
+        model.edgeDockStyle = .rings
+        height = 0
+        let optionsWidth = DockOptionsLayout.width(in: screen)
         try await render(
-            EdgeDockView(
-                model: model, maximumHeight: screen.height - 16, hoverProvider: { _ in }, selectProvider: { _ in },
-                openOverview: {}, showOptions: { _, _ in }
-            ),
-            width: dock.width, height: { dock.height },
-            appearance: theme.appearance, to: output.appending(path: "aims-usage-edge-dock\(theme.suffix).png"))
+            DockOptionsView(
+                model: model, providerID: "claude", width: optionsWidth, maximumBodyHeight: screen.height - 80,
+                close: {}, openOverview: {}, heightDidChange: { height = $0 }),
+            width: optionsWidth, height: { height },
+            appearance: theme.appearance, to: output.appending(path: "aims-usage-options\(theme.suffix).png"))
 
+        func panel(_ name: String, _ height: CGFloat, _ view: some View) async throws {
+            try await render(
+                view.background(Color(nsColor: .windowBackgroundColor)),
+                width: 656, height: { height }, appearance: theme.appearance,
+                to: output.appending(path: "aims-usage-\(name)\(theme.suffix).png"))
+        }
+        try await panel("activity", 782, AnalyticsView(model: model, page: .activity))
+        try await panel("capacity", 544, AnalyticsView(model: model, page: .capacity))
+        try await panel("budgets", 530, AnalyticsView(model: model, page: .budgets))
+        try await panel("welcome", 502, GettingStarted(model: onboarding, open: { _ in }, appIcon: icon))
+        try await panel("providers", 598, ProviderSettings(model: model, reordering: .constant(false)))
+        model.edgeDockStyle = .slim
+        try await panel("appearance", 560, DockAppearanceSettings(model: model))
+        model.edgeDockStyle = .horizontal
+        try await panel("placement", 398, EdgeDockSettings(model: model, behavior: false))
+        try await panel("behavior", 490, EdgeDockSettings(model: model, behavior: true))
+        model.edgeDockStyle = .rings
+        height = 0
         model.dockPeekPinned = true
         let peekWidth = EdgeDockLayout.peekWidth(in: screen, size: .standard)
         try await render(
@@ -78,7 +126,10 @@ import Testing
             appearance: theme.appearance, to: output.appending(path: "aims-usage-hover\(theme.suffix).png"))
         model.dockPeekPinned = false
     }
-    for name in ["aims-usage-overview", "aims-usage-edge-dock", "aims-usage-hover"] {
+    let layouts = EdgeDockStyle.allCases.filter { $0 != .rings }.map { "dock-layouts/" + $0.title.lowercased() }
+    let panels = ["overview", "edge-dock", "hover", "options", "appearance", "placement", "behavior",
+                  "providers", "welcome", "activity", "capacity", "budgets"]
+    for name in layouts + panels.map({ "aims-usage-" + $0 }) {
         let light = try #require(NSBitmapImageRep(data: Data(contentsOf: output.appending(path: "\(name).png"))))
         let dark = try #require(NSBitmapImageRep(data: Data(contentsOf: output.appending(path: "\(name)-dark.png"))))
         #expect(light.pixelsWide == dark.pixelsWide && light.pixelsHigh == dark.pixelsHigh, "\(name)")

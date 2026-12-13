@@ -1,7 +1,27 @@
-<figure class="usage-preview" aria-label="Aims Usage preview">
-  {{- range $theme := slice "" "-dark" }}
-  {{- $class := cond (eq $theme "") "hx:block hx:dark:hidden" "hx:hidden hx:dark:block" }}
-  <img class="usage-preview-overview {{ $class }}" src="{{ printf "images/aims-usage-overview%s.png" $theme | relURL }}" width="340" height="785" alt="Aims Usage overview showing provider quotas and resets" loading="lazy" decoding="async">
-  <img class="usage-preview-dock {{ $class }}" src="{{ printf "images/aims-usage-edge-dock%s.png" $theme | relURL }}" width="64" height="472" alt="The optional Edge Dock with six provider indicators" loading="lazy" decoding="async">
+{{- $key := .Get 0 | default "panels" -}}
+{{- $group := index hugo.Data.usage $key -}}
+{{- $id := printf "preview-%s-%d" $key .Ordinal -}}
+<fieldset class="usage-gallery usage-{{ $key }}" data-pagefind-ignore>
+  <legend>{{ $group.title }}</legend>
+  {{- range $i, $item := $group.items }}
+    {{- $choice := printf "%s-%d" $id $i }}
+    <input type="radio" id="{{ $choice }}" name="{{ $id }}" {{ if eq $i 0 }}checked{{ end }} aria-controls="{{ $choice }}-panel">
+    <label for="{{ $choice }}">{{ .name }}</label>
+    <figure id="{{ $choice }}-panel">
+      <div class="usage-stage{{ if .horizontal }} is-horizontal{{ end }}{{ if .attached }} is-attached{{ end }}">
+        {{- if eq $key "layouts" }}
+        <div class="usage-description">
+          <span>{{ if .horizontal }}Horizontal{{ else }}Vertical{{ end }} · {{ if .attached }}Attached{{ else }}Floating{{ end }}</span>
+          <strong>{{ .name }}</strong>
+          <p>{{ .caption }}</p>
+        </div>
+        {{- end }}
+        {{ partial "usage-image.html" . }}
+        {{- if eq $key "panels" -}}
+        {{ partial "usage-image.html" (dict "image" "aims-usage-edge-dock" "alt" "Orbit Dock with six providers") }}
+        {{- end }}
+      </div>
+      {{ if ne $key "layouts" }}<figcaption>{{ .caption }}</figcaption>{{ end }}
+    </figure>
   {{- end }}
-</figure>
+</fieldset>

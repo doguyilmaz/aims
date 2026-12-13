@@ -41,3 +41,11 @@ The app ships one application icon. Provider marks come from the pinned [Lobe as
 Development builds have no updater feed. Every `v*` tag also ships the app through tapster, see [macOS release](../../docs/macos-release.md).
 
 Documentation previews use illustrative fixture data and PNG alpha at 2× scale. Their opaque material matches Reduce Transparency, keeping exported views independent of the desktop behind them. No live account data is used.
+
+To refresh the website and README images, run the fixture renderer on its own from the repository root.
+
+```sh
+AIMS_RENDER_DOCS_PREVIEWS=1 swift test --package-path macos/AimsUsage --filter renderDocsPreviews
+```
+
+The renderer writes both themes to `docs/static/images`. Keep the layout names in `docs/data/usage.yaml` in sync with the app and check the generated site with `hugo --source docs --minify`.

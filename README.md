@@ -7,7 +7,7 @@
 <p align="center">
   AI Account &amp; Usage Manager<br>
   Several Claude Code and Codex accounts on one machine.<br>
-  At a limit, your session keeps going on the next account and comes back, with one shared history.
+  Resume a session on another account at a limit when both accounts share history.
 </p>
 
 <p align="center">
@@ -99,17 +99,25 @@ Restart the client and verify that only one aims server is enabled. [Local check
 
 ## Aims Usage for macOS
 
+Run `aims app` to install or open the signed app. The menu bar shows quotas and reset times. Hover over a provider in the Edge Dock for details, click to pin the panel or right-click to choose an account and usage window.
+
 <p align="center">
-  <img src="docs/static/images/aims-usage-overview.png" width="264" height="480" alt="Aims Usage overview showing provider quotas and resets">
-  &nbsp;&nbsp;&nbsp;
-  <img src="docs/static/images/aims-usage-edge-dock.png" width="65" height="480" alt="The optional Edge Dock with six provider indicators">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/static/images/aims-usage-hover-dark.png">
+    <img src="docs/static/images/aims-usage-hover.png" width="400" alt="Pinned Claude panel with two sample accounts and 14 days of token usage">
+  </picture>
 </p>
 
-<p align="center"><sub>Illustrative preview data.</sub></p>
+Choose one of ten layouts in **Settings → Edge Dock → Appearance**. Ribbon, shown below, can float anywhere on the display. Dock selections leave your CLI login unchanged.
 
-A menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires. `aims app` opens it or installs the signed app from your CLI's release; Sparkle keeps it updated. Display choices do not switch CLI logins.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/static/images/dock-layouts/ribbon-dark.png">
+    <img src="docs/static/images/dock-layouts/ribbon.png" width="640" alt="Ribbon layout showing six sample provider percentages">
+  </picture>
+</p>
 
-[Build and set up the app →](https://aims.doguyilmaz.com/macos-usage)
+[Compare all ten layouts](https://aims.doguyilmaz.com/macos-usage/#choose-an-edge-dock-layout) · [Menu bar overview and Dock options](https://aims.doguyilmaz.com/macos-usage/#menu-bar-and-provider-details)
 
 ## Local analytics
 

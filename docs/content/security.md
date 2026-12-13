@@ -4,7 +4,7 @@ weight: 14
 aliases: ["/docs/security/"]
 ---
 
-aims handles the logins of your personal and work accounts, so it is built to touch as little as possible. What aims is for, and what it is not, is under [Fair use](../#fair-use).
+Use Aims only with accounts you control, within each provider’s terms. Each account keeps its own login and limits.
 
 
 ## Logins
