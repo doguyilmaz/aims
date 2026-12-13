@@ -19,6 +19,7 @@ final class AccountsModel {
     private(set) var error: String?
     /// The preview build: nothing can be changed.
     let readOnly: Bool
+    private let previewStart = Date()
     private let terminalCommand: (([String]) throws -> AccountTerminalCommand)?
     private let terminalDidFinish: (@MainActor () async -> Void)?
     private let run: @MainActor ([String]) async throws -> Data
@@ -40,7 +41,9 @@ final class AccountsModel {
         loadSequence += 1
         let sequence = loadSequence
         do {
-            let fresh = try ToolAccounts.decode(try await readStatus()).filter {
+            let data = try await readStatus()
+            let report = try readOnly ? ToolAccounts.decodePreview(data, now: previewStart) : ToolAccounts.decode(data)
+            let fresh = report.filter {
                 AccountCapabilities($0).hasProfiles && ($0.installed || !$0.profiles.isEmpty)
             }
             let thresholds = try? FailoverThresholds.decode(try await run(["failover", "threshold", "--json"]))

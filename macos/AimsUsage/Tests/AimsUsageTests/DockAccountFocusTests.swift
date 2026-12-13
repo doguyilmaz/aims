@@ -4,6 +4,28 @@ import UsageCore
 
 @testable import AimsUsage
 
+@Test @MainActor func dockWindowsFollowTheAccountAndKeepAnUnavailablePreference() throws {
+    let snapshot = try UsageSnapshot.decode(Data(#"""
+        {"schemaVersion":1,"generatedAt":"2026-12-01T12:00:00Z","providers":[
+          {"id":"codex","name":"Codex","installed":true,"rows":[
+            {"id":"personal","name":"personal","windows":[{"label":"5h","pct":82}]},
+            {"id":"work","name":"work","observedAt":"2026-12-01T12:00:00Z","windows":[{"label":"weekly","pct":45}]}
+          ]}
+        ]}
+        """#.utf8))
+    let provider = snapshot.providers[0]
+    let work = DockAccountFocus.account("work")
+    #expect(DockWindowFocus.options(for: provider) == [.automatic, .window("5h"), .window("7d")])
+    #expect(DockWindowFocus.options(for: provider, account: work) == [.automatic, .window("7d")])
+    #expect(DockWindowFocus.options(for: provider, account: work, including: .window("5h"))
+        == [.automatic, .window("7d"), .window("5h")])
+    let now = snapshot.generatedAt
+    #expect(DockSummary(provider: provider, now: now, account: work).previewLabel == "45% used")
+    #expect(DockSummary(provider: provider, now: now, valueMode: .remaining, account: work).previewLabel == "55% remaining")
+    let missing = DockSummary(provider: provider, now: now, focus: .window("5h"), account: work)
+    #expect(missing.previewLabel == "Limit not reported")
+}
+
 @Test @MainActor func grokProfileRowsKeepSeparatePickerValuesAndTrends() throws {
     let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("../../Fixtures/usage-grok-profiles.json")

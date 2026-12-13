@@ -5,6 +5,7 @@
 <h1 align="center">aims</h1>
 
 <p align="center">
+  AI Account &amp; Usage Manager<br>
   Several Claude Code and Codex accounts on one machine.<br>
   At a limit, your session keeps going on the next account and comes back, with one shared history.
 </p>
@@ -18,6 +19,7 @@
 <p align="center">
   <a href="https://aims.doguyilmaz.com">Docs</a> ·
   <a href="https://aims.doguyilmaz.com/installation">Install</a> ·
+  <a href="#skill-mcp-and-plugins">Skill, MCP &amp; plugins</a> ·
   <a href="https://aims.doguyilmaz.com/macos-usage">macOS app</a>
 </p>
 
@@ -29,7 +31,7 @@
 - **Separate logins.** Each account logs in once, into its own folder. Share history and settings, or keep them private.
 - **Your thresholds.** Switch before a window is full: `aims failover threshold --5h 90 --7d 98`, or per account with `aims failover threshold claude work --7d 80` (95% by default).
 - **Pin or hold.** `aims claude@work` keeps one session on work. `aims hold claude work` keeps an account out of automatic choices; starting it by name still works.
-- **Inside the tools.** `aims setup` adds a skill and an MCP server so Claude Code and Codex can check and switch accounts themselves, plus a Claude Code status line with account and plan usage.
+- **Inside the tools.** `aims setup` adds a skill and an MCP server so Claude Code and Codex can check and switch accounts themselves, with an optional Claude Code status line. Both tools also offer [client-managed plugins](docs/content/ai-integration.md#optional-plugins).
 - **Logins that last.** `aims keepalive on` renews logins hourly before an unused account loses them.
 - **Editors and SDKs.** `aims bridge install` creates dedicated CLI launchers so other coding apps run on your aims accounts; `aims bridge` shows what they share.
 - **See your limits.** `aims usage` shows quotas, reset times and banked resets, in the terminal, the macOS menu bar and the Edge Dock.
@@ -55,6 +57,44 @@ aims failover threshold    # thresholds in effect
 aims doctor --check        # inspect setup and recovery needs
 ```
 
+## Skill, MCP and plugins
+
+Already selected the **MCP server and skill** in `aims init`? Restart the client and you're ready. Otherwise, [install the CLI](https://aims.doguyilmaz.com/installation) first and **choose one method per client**.
+
+**Recommended for multiple accounts** — Run `aims setup` in a terminal and select the option to let the tools check and switch accounts. For a single client, pick one command below.
+
+| Client | Install the skill and local MCP server |
+| --- | --- |
+| Claude Code | `aims setup --tools claude` |
+| Codex | `aims setup --tools codex` |
+
+Restart the client and run `aims doctor --check` to inspect the configuration. The [skill](skills/aims/SKILL.md) explains when to use the tools. The [MCP server](docs/content/ai-integration.md#mcp-server) lets the client check account status, switch profiles and run tasks that can consume quota.
+
+<details>
+<summary>Install through the Claude Code or Codex plugin manager instead</summary>
+
+Both plugins bundle the skill and MCP server. The client must be able to find `aims` on its PATH. Skip these steps if you already use the setup method above. Run the commands for your client in a terminal.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add doguyilmaz/aims
+claude plugin install aims@aims
+claude plugin list
+```
+
+### Codex
+
+```sh
+codex plugin marketplace add doguyilmaz/aims
+codex plugin add aims@aims
+codex plugin list --marketplace aims
+```
+
+Restart the client and verify that only one aims server is enabled. [Local checkout, verification and removal](docs/content/ai-integration.md#optional-plugins)
+
+</details>
+
 ## Aims Usage for macOS
 
 <p align="center">
@@ -68,6 +108,10 @@ aims doctor --check        # inspect setup and recovery needs
 A menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires. `aims app` opens it or installs the signed app from your CLI's release; Sparkle keeps it updated. Display choices do not switch CLI logins.
 
 [Build and set up the app →](https://aims.doguyilmaz.com/macos-usage)
+
+## Local analytics
+
+Open **Settings → Analytics** or run `aims tokens enable` to opt in. Explore daily tokens, account capacity and budgets with `aims tokens --days 30 --group model`. [Local analytics](docs/content/analytics.md) explains ownership, coverage and removal.
 
 ## FAQ
 

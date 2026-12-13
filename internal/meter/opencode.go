@@ -78,7 +78,7 @@ func parseOpenCode(raw []byte) Reading {
 		}
 	}
 	if g := doc.Data.Go; g != nil {
-		row := Row{ID: "go", Name: doc.Data.Workspace.Name + " · Go"}
+		row := Row{ID: "go", LimitKind: "go", Name: doc.Data.Workspace.Name + " · Go"}
 		for _, p := range []struct {
 			label string
 			m     *openCodeMeter
@@ -130,7 +130,7 @@ func parseOpenCode(raw []byte) Reading {
 						mw.Percent = pct(*m.Spent, limit)
 					}
 				}
-				r.Rows = append(r.Rows, Row{ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail, Amount: amount})
+				r.Rows = append(r.Rows, Row{LimitKind: "console", ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail, Amount: amount})
 			}
 		} else {
 			detail := fmt.Sprintf("$%g budget", limit)
@@ -142,7 +142,7 @@ func parseOpenCode(raw []byte) Reading {
 			if limit == 0 {
 				detail += " · $0 budget blocks spend"
 			}
-			r.Rows = append(r.Rows, Row{ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
+			r.Rows = append(r.Rows, Row{LimitKind: "console", ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
 		}
 	}
 	if len(r.Rows) == 0 {

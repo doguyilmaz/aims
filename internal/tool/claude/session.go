@@ -214,16 +214,28 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 		return ev, true
 	}
 	ev.Text = strings.TrimSpace(j.Get("last_assistant_message").String() + "\n" + j.Get("error_details").String())
-	ev.Failure = tool.Classify(ev.Text)
 	switch j.Get("error").String() {
 	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
 		ev.Failure = tool.FailLogin
 	case "rate_limit":
-		if ev.Failure == tool.FailNone {
-			ev.Failure = tool.FailBusy
+		ev.Failure = tool.FailBusy
+		if tool.Classify(ev.Text) == tool.FailLimit {
+			ev.Failure = tool.FailLimit
 		}
+	case "billing_error":
+		if tool.Classify(ev.Text) == tool.FailLimit {
+			ev.Failure = tool.FailLimit
+		}
+	case "":
+		// Older hooks may only supply rendered error text.
+		ev.Failure = tool.Classify(ev.Text)
 	}
-	return ev, ev.Failure != tool.FailNone
+	// Every StopFailure ends the turn. Only send details if another
+	// account can help, and never clear a mark as if the turn succeeded.
+	if ev.Failure == tool.FailNone {
+		ev.Text = ""
+	}
+	return ev, true
 }
 
 // sessionFlags pick or name a conversation; a resumed run drops them, as

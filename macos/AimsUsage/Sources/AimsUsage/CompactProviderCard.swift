@@ -12,17 +12,54 @@ struct CompactProviderCard: View {
     @Environment(\.usageHistory) private var history
     private var isMini: Bool { controlSize == .mini }
 
+    private var entries: [ProviderCardEntry] { ProviderCardEntry.entries(for: provider) }
+
+    func headingAmount(at now: Date, for cards: [ProviderCardEntry]? = nil) -> UsageAmount? {
+        let cards = cards ?? entries
+        return cards.count == 1 ? currentAmount(cards[0].row, at: now) : nil
+    }
+
+    // Currency and credit totals belong to Overview. In a peek, the info
+    // button still exposes the exact reading without displacing the plan.
+    private func currentAmount(_ row: UsageRow, at now: Date) -> UsageAmount? {
+        guard let amount = row.amount, canShowBalance(row, at: now) else { return nil }
+        return amount
+    }
+
+    func headingDetail(at now: Date, for cards: [ProviderCardEntry]? = nil) -> String? {
+        let cards = cards ?? entries
+        guard cards.count == 1, let row = cards.first?.row, row.amount == nil,
+              let detail = row.detail, !detail.isEmpty, canShowBalance(row, at: now) else { return nil }
+        return detail
+    }
+
+    private func canShowBalance(_ row: UsageRow, at now: Date) -> Bool {
+        showHeading && ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: now).isCurrent
+            && row.windows?.contains(where: { $0.needsRefresh(at: now) }) != true
+    }
+
+    private func balance(_ amount: UsageAmount) -> some View {
+        let usage = amount.usedLabel(locale: locale) + " used"
+        return Text(amount.usageRatio(locale: locale)).fontWeight(.medium)
+            .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
+            .monospacedDigit().lineLimit(1).allowsTightening(true).minimumScaleFactor(0.8)
+            .accessibilityLabel(usage)
+            .help(usage + " · " + amount.remainingLabel(locale: locale))
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
+        let cards = entries
+        return TimelineView(.periodic(from: .now, by: 60)) { context in
+            let headerBalance = headingAmount(at: context.date, for: cards)
             VStack(alignment: .leading, spacing: isMini ? 6 : 8) {
                 if showHeading {
                     HStack(spacing: 8) {
                         ProviderMark(id: provider.id, size: 20)
-                        Text(ProviderStyle.title(provider)).font(.system(size: 13, weight: .semibold))
+                        Text(ProviderStyle.title(provider)).font(.system(size: 14, weight: .semibold))
                         Spacer()
-                        if provider.rows.count == 1, let row = provider.rows.first, row.amount == nil,
-                            let detail = row.detail, !detail.isEmpty
-                        {
+                        if let headerBalance {
+                            balance(headerBalance).font(.system(size: 12))
+                        } else if let detail = headingDetail(at: context.date, for: cards) {
                             Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(detail)
                         }
                         if let error = provider.error, !error.isEmpty {
@@ -34,7 +71,9 @@ struct CompactProviderCard: View {
                     Text(notice).font(.system(size: isMini ? 11 : 12)).foregroundStyle(.secondary)
                         .lineLimit(2).help(notice)
                 }
-                ForEach(provider.rows) { row in
+                ForEach(cards) { entry in
+                    let row = entry.row
+                    let windows = entry.windows
                     let state = ReadingState(
                         row: row, provider: provider, refreshFailed: refreshFailed, now: context.date)
                     let wait = row.rateLimitHelp(at: context.date)
@@ -43,11 +82,12 @@ struct CompactProviderCard: View {
                         HStack(spacing: isMini ? 8 : 12) {
                             VStack(alignment: .leading, spacing: isMini ? 2 : 4) {
                                 HStack(spacing: 4) {
-                                    Text(ProviderStyle.accountName(row)).font(
-                                        .system(size: isMini ? 11 : 12, weight: .medium)
+                                    Text(entry.title).font(
+                                        .system(size: isMini ? 12 : 13, weight: .medium)
                                     )
-                                    .lineLimit(1).truncationMode(.middle).help(row.name)
-                                    UsageReadingDetails(provider: provider, row: row, now: context.date)
+                                    .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.9)
+                                    .truncationMode(.middle).help(row.name)
+                                    UsageReadingDetails(provider: provider, row: row, now: context.date, limits: entry.limits)
                                 }
                                 HStack(spacing: 4) {
                                     if let issue = [row.issue, provider.issue].compactMap({ $0 }).max(),
@@ -64,15 +104,8 @@ struct CompactProviderCard: View {
                                             ]
                                             .compactMap { $0 }
                                             .joined(separator: " · "))
-                                    } else if let amount = row.amount,
-                                        row.windows?.contains(where: { $0.needsRefresh(at: context.date) }) != true
-                                    {
-                                        Text(amount.remainingLabel(locale: locale)).fontWeight(.medium)
-                                            .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
-                                            .allowsTightening(true).minimumScaleFactor(0.8)
-                                            .help(
-                                                [amount.usedLabel(locale: locale), ProviderStyle.planLabel(row.plan)]
-                                                    .compactMap { $0 }.joined(separator: " · "))
+                                    } else if let limits = entry.limits {
+                                        limits.label
                                     } else if let plan = ProviderStyle.planLabel(row.plan) {
                                         Text(plan)
                                     }
@@ -80,33 +113,35 @@ struct CompactProviderCard: View {
                                         UsageReadingDetails(
                                             provider: provider, row: row, now: context.date, labelStyle: .compactBanked)
                                     }
-                                    if let alert = DockResetAlert(
-                                        deadlines: deadlines, providerID: provider.id, account: .account(row.id),
-                                        now: context.date, thresholds: resetThresholds)
-                                    {
-                                        ResetAlertDetails(provider: provider, row: row, alert: alert, now: context.date)
+                                    ForEach(entry.sources) { source in
+                                        if let alert = DockResetAlert(
+                                            deadlines: deadlines, providerID: provider.id, account: .account(source.id),
+                                            now: context.date, thresholds: resetThresholds)
+                                        {
+                                            ResetAlertDetails(provider: provider, row: source, alert: alert, now: context.date)
+                                        }
                                     }
-                                }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1).frame(
-                                    height: 14)
+                                }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1)
+                                if cards.count > 1, let amount = currentAmount(row, at: context.date) {
+                                    balance(amount).font(.system(size: 11))
+                                }
                             }.frame(width: isMini ? 96 : 124, alignment: .leading)
-                            if let windows = row.windows, !windows.isEmpty {
+                            if !windows.isEmpty {
                                 LazyVGrid(
                                     columns: Array(
                                         repeating: GridItem(.flexible(), spacing: isMini ? 8 : 12),
                                         count: min(2, windows.count)),
                                     spacing: isMini ? 6 : 10
                                 ) {
-                                    ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                                        VStack(spacing: 2) {
-                                            UsageMetricView(
-                                                reading: WindowReading(window: window, state: state, now: context.date),
-                                                tint: ProviderStyle.tint(provider.id), now: context.date)
-                                            UsageSparkline(
-                                                trend: history.trend(
-                                                    provider: provider.id, row: row.id, window: window,
-                                                    now: context.date),
-                                                tint: ProviderStyle.tint(provider.id), label: WindowText.label(window))
-                                        }
+                                    ForEach(Array(windows.enumerated()), id: \.offset) { _, item in
+                                        UsageMetricView(
+                                            reading: WindowReading(window: item.window, state: state, now: context.date),
+                                            tint: ProviderStyle.tint(provider.id), now: context.date,
+                                            trend: history.trend(
+                                                provider: provider.id, row: item.source, window: item.window,
+                                                now: context.date),
+                                            labelOverride: item.label,
+                                            shortLabel: entry.limits == .both && item.source == row.id ? "Budget" : nil)
                                     }
                                 }.frame(maxWidth: .infinity)
                             } else {

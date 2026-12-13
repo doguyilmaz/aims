@@ -97,3 +97,14 @@ import Testing
     let old = try ToolAccounts.decode(Data(#"[{"tool":"claude","title":"Claude Code","installed":true}]"#.utf8))
     #expect(old[0].strategy == nil)
 }
+
+@Test func previewShiftsOnlyExampleDatesAndKeepsTheOriginalDuration() throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Fixtures/status.json")
+    let data = try Data(contentsOf: fixture)
+    let now = Date(timeIntervalSince1970: 2_000_000_000)
+    let accounts = try ToolAccounts.decodePreview(data, now: now).flatMap(\.profiles)
+    #expect(accounts.first { $0.name == "studio" }?.readyAt == now.addingTimeInterval(14 * 3600))
+    #expect(accounts.first?.lastUsed == now.addingTimeInterval(-20 * 60))
+    #expect(try ToolAccounts.decode(data).first?.profiles.first?.lastUsed != accounts.first?.lastUsed)
+}

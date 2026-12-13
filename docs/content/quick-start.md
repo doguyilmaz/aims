@@ -12,7 +12,9 @@ Five minutes from install to two working accounts. You need Claude Code or Codex
 aims init
 ```
 
-The setup walks you through a few questions and does the work as it goes:
+For the [skill and MCP server](../ai-integration), select the option that lets the tools check and switch accounts. If you prefer a [client-managed plugin](../ai-integration#optional-plugins), leave that option off to avoid duplicate tools.
+
+Here's an example of the setup questions and results.
 
 ```text
 ┌   aims   accounts for Claude Code and Codex

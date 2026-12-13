@@ -81,6 +81,9 @@ func InstallKeepAlive() (string, error) {
 	if err == nil {
 		err = fsx.WriteFile(keepAliveWanted(), nil, 0o600)
 	}
+	if err == nil && runtime.GOOS == "darwin" {
+		_ = os.Remove(keepAliveFailure())
+	}
 	return path, err
 }
 
@@ -92,7 +95,11 @@ func UninstallKeepAlive() (path string, found bool, err error) {
 	if runtime.GOOS == "windows" {
 		return uninstallScheduledKeepAlive()
 	}
-	return schedule.Uninstall(KeepAliveName)
+	path, found, err = schedule.Uninstall(KeepAliveName)
+	if err == nil && runtime.GOOS == "darwin" {
+		_ = os.Remove(keepAliveFailure())
+	}
+	return path, found, err
 }
 
 // HealKeepAlive sets the keepalive up again when the person turned it on and

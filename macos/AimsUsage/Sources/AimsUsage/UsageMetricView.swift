@@ -5,24 +5,45 @@ struct UsageMetricView: View {
     let reading: WindowReading
     let tint: Color
     let now: Date
+    let trend: UsageTrend
+    var labelOverride: String?
+    var shortLabel: String?
+    @Environment(\.inspectableTrends) private var inspectable
+    @Environment(\.allowWrappedInspection) private var allowWrappedInspection
     @Environment(\.controlSize) private var controlSize
     private var isMini: Bool { controlSize == .mini }
 
     private var window: UsageWindow { reading.window }
+    private var label: String { labelOverride ?? WindowText.label(window) }
+    private var displayLabel: String { isMini ? (shortLabel ?? label) : label }
     private var value: String {
         reading.percent.map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) }
             ?? (reading.blocked ? "Blocked" : "—")
     }
-    private var label: String { WindowText.label(window) }
 
     var body: some View {
+        if inspectable {
+            metric
+        } else {
+            metric.help(WindowText.help(reading, label: nil))
+        }
+    }
+
+    private var metric: some View {
         VStack(alignment: .leading, spacing: isMini ? 2 : 3) {
-            HStack(spacing: 4) {
-                Text(label).foregroundStyle(.secondary).lineLimit(isMini ? 1 : nil).help(label)
-                Spacer(minLength: 0)
-                Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
-                    .foregroundStyle(reading.dimmed ? .secondary : .primary)
-            }.font(.system(size: isMini ? 11 : 12))
+            if trend.isVisible {
+                ViewThatFits(in: .horizontal) {
+                    heading(inlineTrend: true).fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 2) {
+                        heading(inlineTrend: false)
+                        if !inspectable || allowWrappedInspection {
+                            UsageSparkline(trend: trend, tint: tint, label: label)
+                        }
+                    }
+                }
+            } else {
+                heading(inlineTrend: false)
+            }
             GeometryReader { geometry in
                 Capsule().fill(tint.opacity(0.12))
                     .overlay(alignment: .leading) {
@@ -34,20 +55,43 @@ struct UsageMetricView: View {
                 reading.isReset || window.resetsAt == nil
                     ? WindowText.reset(reading, now: now) : "Reset \(WindowText.reset(reading, now: now))"
             )
-            .font(.system(size: isMini ? 10 : 11)).monospacedDigit()
+            .font(.system(size: isMini ? 10 : 11, weight: .regular)).monospacedDigit()
             .foregroundStyle(.secondary).lineLimit(1)
+            .help(WindowText.help(reading, label: nil))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(WindowText.help(reading, label: nil))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(WindowText.accessibility(reading, label: label, now: now))
+        .accessibilityValue(trend.isVisible ? trend.accessibilityLabel(window: label) : "")
+    }
+
+    private func heading(inlineTrend: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(displayLabel).foregroundStyle(.secondary)
+                .lineLimit(isMini ? 1 : 2).allowsTightening(true).minimumScaleFactor(0.9).help(label)
+                .fixedSize(horizontal: inlineTrend, vertical: true)
+            if inlineTrend {
+                UsageSparkline(trend: trend, tint: tint, label: label)
+                    .frame(minWidth: 40, idealWidth: 44, maxWidth: 96)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer(minLength: 0)
+            }
+            Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
+                .foregroundStyle(reading.dimmed ? .secondary : .primary)
+        }.font(.system(size: isMini ? 11 : 12))
     }
 }
 
 /// The words around a window.
 enum WindowText {
     static func label(_ window: UsageWindow) -> String {
-        window.label == "month" ? "Monthly" : window.label == "budget" ? "Budget" : window.label
+        switch window.label {
+        case "month": "Monthly"
+        case "budget": "Budget"
+        case "rolling": "Rolling"
+        default: window.label
+        }
     }
 
     static func reset(_ reading: WindowReading, now: Date) -> String {

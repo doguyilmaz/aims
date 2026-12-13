@@ -171,6 +171,17 @@ struct DockSummary {
         }
     }
 
+    var previewLabel: String {
+        if let issue, issue >= .update { return issue.label }
+        switch reading {
+        case .unavailable: return focus == .automatic || issue != nil ? "No reading" : "Limit not reported"
+        case .blocked: return value
+        case .current, .cached:
+            let usage = "\(value) \(valueMode.title.lowercased())"
+            return isCached ? "\(usage) · Cached" : usage
+        }
+    }
+
     var value: String {
         if blocked { return "Blocked" }
         return displayPercent.map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) } ?? "—"

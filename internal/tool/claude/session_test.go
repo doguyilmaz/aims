@@ -178,8 +178,8 @@ func TestHookEvent(t *testing.T) {
 	if ev, _ := a.HookEvent([]byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"authentication_failed"}`)); ev.Failure != tool.FailLogin {
 		t.Fatalf("login: %+v", ev)
 	}
-	if _, ok := a.HookEvent([]byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"model_not_found","last_assistant_message":"no such model"}`)); ok {
-		t.Fatal("an error another account cannot fix is no event")
+	if ev, ok := a.HookEvent([]byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"model_not_found","last_assistant_message":"no such model"}`)); !ok || ev.Succeeded || ev.Failure != tool.FailNone || ev.Text != "" {
+		t.Fatal("a model failure should end the turn without switching or clearing marks")
 	}
 	ev, ok = a.HookEvent([]byte(`{"hook_event_name":"Stop","session_id":"S","last_assistant_message":"401 unauthorized is a status code"}`))
 	if !ok || !ev.Succeeded || ev.Failure != tool.FailNone || ev.Text != "" {
@@ -220,6 +220,34 @@ func TestContinues(t *testing.T) {
 	for _, args := range [][]string{{"-p", "--", "-c"}, {"-p", "go"}, nil} {
 		if a.Continues(args) {
 			t.Errorf("%q is new", args)
+		}
+	}
+}
+
+func TestStopFailureRespectsErrorType(t *testing.T) {
+	for _, tc := range []struct {
+		kind, text string
+		want       tool.Failure
+	}{
+		{"server_error", "upstream returned 401", tool.FailNone},
+		{"invalid_request", "rate limit", tool.FailNone},
+		{"model_not_found", "unauthorized", tool.FailNone},
+		{"unknown", "weekly limit", tool.FailNone},
+		{"cloud_credential_error", "unauthorized", tool.FailNone},
+		{"max_output_tokens", "weekly limit", tool.FailNone},
+		{"oauth_org_not_allowed", "server error", tool.FailLogin},
+		{"account_on_hold", "server error", tool.FailLogin},
+		{"future_error_type", "401", tool.FailNone},
+		{"rate_limit", "401", tool.FailBusy},
+		{"authentication_failed", "rate limit", tool.FailLogin},
+		{"billing_error", "cannot verify card", tool.FailNone},
+		{"billing_error", "credit balance is too low", tool.FailLimit},
+		{"", "usage limit reached", tool.FailLimit},
+	} {
+		raw := []byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"` + tc.kind + `","error_details":"` + tc.text + `"}`)
+		ev, ok := (&Adapter{}).HookEvent(raw)
+		if !ok || ev.Succeeded || ev.Started || ev.Failure != tc.want || (ev.Failure == tool.FailNone && ev.Text != "") {
+			t.Errorf("%q: got %v, %v", tc.kind, ev.Failure, ok)
 		}
 	}
 }

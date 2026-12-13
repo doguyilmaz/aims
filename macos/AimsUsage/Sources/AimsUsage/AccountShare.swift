@@ -5,17 +5,17 @@ enum AccountShare: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all: "Everything"
+        case .all: "Settings and conversations"
         case .settings: "Settings only"
-        case .none: "Nothing"
+        case .none: "Keep separate"
         }
     }
 
     var detail: String {
         switch self {
-        case .all: "Share settings and conversations with other accounts."
-        case .settings: "Share settings and keep conversations separate."
-        case .none: "Keep settings and conversations separate."
+        case .all: "Resume shared conversations when you switch accounts."
+        case .settings: "Use shared settings with separate conversations."
+        case .none: "Keep settings and conversations separate for this profile."
         }
     }
 }

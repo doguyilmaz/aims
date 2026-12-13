@@ -5,40 +5,36 @@ struct SetupCard: View {
 
     let model: UsageModel
     let report: DoctorReport
+    let openGuide: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Setup").font(.headline)
+                Button("Get started", systemImage: "sparkles", action: openGuide)
+                    .buttonStyle(.link).font(.headline)
                 Spacer()
                 if canFinish {
                     Button("Done") { model.resetSetup() }
                 } else {
                     Button("Skip setup") {
-                        model.setupInProgress = false
-                        model.setupSkipped = true
+                        model.skipSetup()
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }
             let providers = report.providers
-            step(.tools, "Providers found", done: !providers.isEmpty) {
-                if providers.isEmpty {
-                    Text("No supported providers found.").foregroundStyle(.secondary)
+            if providers.isEmpty {
+                Text("Install a provider CLI or check where Aims looks for it.").foregroundStyle(.secondary)
+                Button("Open setup guide", action: openGuide).buttonStyle(.borderedProminent)
+            } else if !report.accountsAdded {
+                ForEach(providers) { provider in
+                    DoctorProviderRow(provider: provider, model: model, setup: true)
                 }
             }
-            step(.accounts, "Add an account", done: report.accountsAdded) {
-                if !report.accountsAdded {
-                    if providers.isEmpty {
-                        Text("Install a supported provider to add an account.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    ForEach(providers) { provider in
-                        DoctorProviderRow(provider: provider, model: model)
-                    }
-                }
+            if report.accountsAdded {
+                Text("Profile saved. You can skip these integrations.").foregroundStyle(.secondary)
             }
-            ForEach(report.integrations) { integration in
+            ForEach(providers.isEmpty ? [] : report.integrations) { integration in
                 if let id = Step(rawValue: integration.id) {
                     step(id, integration.title, done: integration.isOn) {
                         HStack {
@@ -63,11 +59,9 @@ struct SetupCard: View {
     }
 
     private var canFinish: Bool {
-        report.accountsAdded
-            && [Step.shell, .keepalive].allSatisfy { step in
-                model.skippedSetupSteps.contains(step)
-                    || report.integrations.contains { $0.id == step.rawValue && $0.isOn }
-            }
+        report.accountsAdded && report.integrations.allSatisfy { integration in
+            integration.isOn || Step(rawValue: integration.id).map(model.skippedSetupSteps.contains) == true
+        }
     }
 
     private func step<Content: View>(

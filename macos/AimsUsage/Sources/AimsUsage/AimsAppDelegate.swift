@@ -7,10 +7,11 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
     let status = UsageStatusItemController()
     let dock = EdgeDockController()
     let reminders = ResetReminderNotifier()
+    private let analyticsMonitor = AnalyticsMonitor()
     private var refreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        model.restoreDockIcon(apply: Self.applyDockIcon)
         ProviderAssets.prepare()
         model.updater.start()
         overview.start(model: model) { [weak self] source in
@@ -43,21 +44,32 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         }
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }
         refreshTask = Task { await model.run() }
-        refreshHealth()
-        UserDefaults.standard.set(true, forKey: "hasLaunched")
-        if model.isDemo {
-            // SwiftUI installs its Settings command as the app finishes launching.
-            DispatchQueue.main.async { [weak self] in
-                self?.openDemoWindows()
+        analyticsMonitor.start(model)
+        let firstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunched")
+        let pinned = UserDefaults.standard.bool(forKey: "edgePanelVisible")
+        if model.fixtureURL == nil {
+            Task {
+                await model.health.refresh()
+                guard !Task.isCancelled, model.health.report != nil || model.health.error != nil else { return }
+                UserDefaults.standard.set(true, forKey: "hasLaunched")
+                guard !model.overviewPresentation.isVisible, !model.settingsOpened else { return }
+                if model.shouldPresentGuide(firstLaunch: firstLaunch, pinned: pinned) {
+                    model.requestedSettingsSection = .welcome
+                    if !openSettingsWindow() { overview.show(from: .menuBar) }
+                } else if model.isDemo && !pinned && firstLaunch {
+                    _ = openSettingsWindow()
+                    showOverview(from: .demo)
+                }
             }
-        } else if UserDefaults.standard.bool(forKey: "edgePanelVisible") {
+        }
+        if pinned {
             overview.restorePinned()
         } else if model.fixtureURL != nil {
             showOverview(from: .dock)
         }
     }
 
-    private func openDemoWindows() {
+    private func openSettingsWindow() -> Bool {
         NSApp.activate()
         if let appMenu = NSApp.mainMenu?.items.first?.submenu,
             let settings = appMenu.items.firstIndex(where: {
@@ -65,12 +77,14 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
             })
         {
             appMenu.performActionForItem(at: settings)
+            return true
         }
-        showOverview(from: .demo)
+        return false
     }
 
     private func updateReminders() {
-        guard let snapshot = model.snapshot else { return }
+        // Example resets are visible in the preview, but must never schedule system notifications.
+        guard model.fixtureURL == nil, let snapshot = model.snapshot else { return }
         let titles = Dictionary(
             snapshot.providers.map { ($0.id, ProviderStyle.title($0)) }, uniquingKeysWith: { first, _ in first })
         reminders.update(snapshot, providerTitles: titles)
@@ -97,7 +111,26 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         if model.health.report?.profileCount == 0 && !model.setupSkipped { refreshHealth() }
     }
 
+    static func applyDockIcon(_ visible: Bool) -> Bool {
+        let policy: NSApplication.ActivationPolicy = visible ? .regular : .accessory
+        if NSApp.activationPolicy() == policy { return true }
+        let window = NSApp.keyWindow
+        guard NSApp.setActivationPolicy(policy) else { return false }
+        if let window, window.isVisible {
+            DispatchQueue.main.async {
+                if window.isVisible {
+                    NSApp.activate()
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if sender.activationPolicy() == .regular && openSettingsWindow() { return false }
         if !flag && !model.overviewPresentation.isVisible { showOverview(from: .menuBar) }
         return true
     }
@@ -106,11 +139,48 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         overview.prepareForTermination()
         status.stop()
         dock.shutdown()
+        analyticsMonitor.stop()
         refreshTask?.cancel()
         Task {
             await model.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+}
+
+@MainActor
+final class AnalyticsMonitor: NSObject {
+    private let center: NotificationCenter
+    private weak var model: UsageModel?
+    private var periodic: Task<Void, Never>?
+    private var wake: Task<Void, Never>?
+
+    init(center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+        self.center = center
+    }
+
+    func start(_ model: UsageModel) {
+        guard periodic == nil else { return }
+        self.model = model
+        center.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        periodic = Task { await model.analytics.monitor(model) }
+    }
+
+    @objc private func didWake(_ notification: Notification) {
+        guard wake == nil, let model else { return }
+        wake = Task { [weak self] in
+            await model.analytics.refreshVisible(model)
+            self?.wake = nil
+        }
+    }
+
+    func stop() {
+        center.removeObserver(self)
+        periodic?.cancel()
+        periodic = nil
+        wake?.cancel()
+        wake = nil
+        model = nil
     }
 }

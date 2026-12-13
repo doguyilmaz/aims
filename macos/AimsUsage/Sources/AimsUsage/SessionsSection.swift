@@ -5,17 +5,41 @@ import UsageCore
 /// The sessions aims started that still run, in the dashboard: shown only when there is one.
 struct SessionsSection: View {
     let sessions: SessionsModel
+    let report: TokenReport?
+    @State private var page = 0
     @State private var pendingMove: PendingMove?
 
     var body: some View {
         if !sessions.sessions.isEmpty {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Sessions").font(.system(size: 13, weight: .semibold)).frame(height: 22)
-                    ForEach(sessions.sessions) { session in
+                    let count = sessions.sessions.count
+                    let visible = SessionPage(count: count, requested: page)
+                    HStack(spacing: 8) {
+                        Text("Sessions").font(.system(size: 13, weight: .semibold))
+                        if visible.last == 0 { Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                        Spacer()
+                        if visible.last > 0 {
+                            Text("\(visible.range.lowerBound + 1)–\(visible.range.upperBound) of \(count)")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            pageButton("Previous sessions", "chevron.left", disabled: visible.index == 0) {
+                                page = visible.index - 1
+                            }
+                            pageButton("Next sessions", "chevron.right", disabled: visible.index == visible.last) {
+                                page = visible.index + 1
+                            }
+                        }
+                    }.frame(height: 22)
+                    .onChange(of: count) { page = visible.index }
+                    ForEach(sessions.sessions[visible.range]) { session in
                         SessionRow(
                             session: session, sessions: sessions, now: context.date,
+                            reading: report?.reading(for: session, preview: sessions.readOnly),
                             requestMove: { pendingMove = PendingMove(session: session, to: $0) })
+                    }
+                    if visible.last > 0 && visible.range.count < visible.heightInRows {
+                        Color.clear.frame(height: CGFloat(visible.heightInRows - visible.range.count) * 42 - 8)
+                            .accessibilityHidden(true)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -30,6 +54,13 @@ struct SessionsSection: View {
                 Text(Self.moveExplanation(move.session, to: move.to))
             }
         }
+    }
+
+    private func pageButton(_ title: String, _ symbol: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                .frame(width: 24, height: 22).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(disabled).accessibilityLabel(title).help(title)
     }
 
     static func toolTitle(_ tool: String) -> String {
@@ -56,14 +87,16 @@ private struct SessionRow: View {
     let session: SessionStatus
     let sessions: SessionsModel
     let now: Date
+    let reading: TokenReport.Session?
     let requestMove: (String) -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 7) {
             ProviderMark(id: session.tool, size: 18)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(Self.displayName(session.profile)).font(.system(size: 12, weight: .medium))
+                        .truncationMode(.middle).help(session.profile)
                     if let folder {
                         Text("·").foregroundStyle(.secondary)
                         Text(folder).foregroundStyle(.secondary).truncationMode(.head).help(session.dir ?? folder)
@@ -71,16 +104,31 @@ private struct SessionRow: View {
                 }.font(.system(size: 12)).lineLimit(1)
                 if let error = sessions.moveErrors[session.pid] {
                     Text(error).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2).help(error)
-                } else if let timing = session.timing(now: now) {
-                    Text(timing).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    HStack(spacing: 5) {
+                        if let reading, let text = reading.tokenLabel {
+                            Text(text).monospacedDigit().fontWeight(.medium).help(reading.tokenHelp).layoutPriority(1)
+                        }
+                        if let timing = session.timing(now: now) {
+                            if reading?.tokenLabel != nil { Text("·").foregroundStyle(.secondary) }
+                            ViewThatFits(in: .horizontal) {
+                                Text(timing).fixedSize()
+                                if let started = session.started {
+                                    let elapsed = SessionStatus.duration(now.timeIntervalSince(started))
+                                    Text("started \(elapsed)").fixedSize()
+                                    Text(elapsed)
+                                }
+                            }.foregroundStyle(.secondary).help(timing).accessibilityLabel(timing)
+                        }
+                    }.font(.system(size: 11)).lineLimit(1)
                 }
-            }.layoutPriority(1)
-            Spacer(minLength: 6)
+            }.frame(maxWidth: .infinity, alignment: .leading)
             SessionStateChip(session: session, now: now, asking: sessions.moving.contains(session.pid))
+                .fixedSize(horizontal: true, vertical: false)
             actions
         }
         .frame(minHeight: 34)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private var folder: String? {
@@ -114,7 +162,7 @@ private struct SessionRow: View {
                             requestMove(account.name)
                         }.disabled(!account.usable || sessions.readOnly)
                     }
-                }.disabled(session.state == .moving || sessions.moving.contains(session.pid))
+                }.disabled(sessions.error != nil || session.state == .moving || sessions.moving.contains(session.pid))
             }
         } label: {
             UsageControlSymbol(icon: .more).frame(width: 20, height: 20).foregroundStyle(.secondary)
@@ -138,10 +186,19 @@ struct SessionStateChip: View {
 
     var body: some View {
         let (text, tint) = Self.label(session, now: now, asking: asking)
-        Text(text).font(.system(size: 10, weight: .medium)).lineLimit(1)
+        let display = text.count > 17 ? compact(text) : text
+        Text(display).font(.system(size: 10, weight: .medium)).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(tint.opacity(0.15), in: Capsule()).foregroundStyle(tint)
-            .help(Self.help(session))
+            .help(text + " · " + Self.help(session)).accessibilityLabel(text)
+    }
+
+    private func compact(_ text: String) -> String {
+        switch session.state {
+        case .waiting: return "Waiting"
+        case .moving: return "Moving"
+        default: return String(text.prefix(12)) + "…"
+        }
     }
 
     static func label(_ session: SessionStatus, now: Date, asking: Bool = false) -> (String, Color) {

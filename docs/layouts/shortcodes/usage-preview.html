@@ -1,7 +1,7 @@
 <figure class="usage-preview" aria-label="Aims Usage preview">
   {{- range $theme := slice "" "-dark" }}
   {{- $class := cond (eq $theme "") "hx:block hx:dark:hidden" "hx:hidden hx:dark:block" }}
-  <img class="usage-preview-overview {{ $class }}" src="{{ printf "images/aims-usage-overview%s.png" $theme | relURL }}" width="340" height="619" alt="Aims Usage overview showing provider quotas and resets" loading="lazy" decoding="async">
+  <img class="usage-preview-overview {{ $class }}" src="{{ printf "images/aims-usage-overview%s.png" $theme | relURL }}" width="340" height="785" alt="Aims Usage overview showing provider quotas and resets" loading="lazy" decoding="async">
   <img class="usage-preview-dock {{ $class }}" src="{{ printf "images/aims-usage-edge-dock%s.png" $theme | relURL }}" width="64" height="472" alt="The optional Edge Dock with six provider indicators" loading="lazy" decoding="async">
   {{- end }}
 </figure>

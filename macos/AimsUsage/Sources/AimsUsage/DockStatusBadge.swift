@@ -128,47 +128,51 @@ struct EdgeDockRing: View {
 
     var body: some View {
         VStack(spacing: size == .mini ? 2 : 4) {
-            ZStack {
-                let tint = ProviderStyle.tint(provider.id)
-                let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
-                let gaps = badgeGaps
-                ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
-                    Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
-                        .rotationEffect(.degrees(-90 + arc.from * 360))
-                }
-                if let percent = summary.displayPercent {
-                    ForEach(Array(Self.arcs(to: min(1, percent / 100), skipping: gaps).enumerated()), id: \.offset) {
-                        _, arc in
-                        Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)
-                            .rotationEffect(.degrees(-90 + arc.from * 360))
-                            .opacity(summary.isCached ? 0.5 : 1)
-                    }
-                }
-                ProviderMark(id: provider.id, size: size.iconSize)
-            }
-            .frame(width: size.ringSize, height: size.ringSize)
-            .overlay(alignment: .bottomTrailing) {
-                if let badge = summary.badge {
-                    DockStatusBadge(badge: badge, mini: size == .mini).offset(x: 3, y: 2)
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                if let alert = summary.resetAlert {
-                    DockResetBadge(alert: alert, mini: size == .mini)
-                        .offset(x: Self.resetOffset.width, y: Self.resetOffset.height)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if let monogram = account.monogram(in: provider) {
-                    DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                        .offset(x: DockAccountChip.offset(mini: size == .mini))
-                }
-            }
+            dial
             Text(size == .mini && summary.blocked ? "!" : summary.value)
                 .font(.system(size: size.labelSize, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(summary.blocked ? Color.orange : summary.isCached ? .secondary : .primary)
                 .lineLimit(1)
+        }
+    }
+
+    var dial: some View {
+        ZStack {
+            let tint = ProviderStyle.tint(provider.id)
+            let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
+            let gaps = badgeGaps
+            ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
+                Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
+                    .rotationEffect(.degrees(-90 + arc.from * 360))
+            }
+            if let percent = summary.displayPercent {
+                ForEach(Array(Self.arcs(to: min(1, percent / 100), skipping: gaps).enumerated()), id: \.offset) {
+                    _, arc in
+                    Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)
+                        .rotationEffect(.degrees(-90 + arc.from * 360))
+                        .opacity(summary.isCached ? 0.5 : 1)
+                }
+            }
+            ProviderMark(id: provider.id, size: size.iconSize)
+        }
+        .frame(width: size.ringSize, height: size.ringSize)
+        .overlay(alignment: .bottomTrailing) {
+            if let badge = summary.badge {
+                DockStatusBadge(badge: badge, mini: size == .mini).offset(x: 3, y: 2)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let alert = summary.resetAlert {
+                DockResetBadge(alert: alert, mini: size == .mini)
+                    .offset(x: Self.resetOffset.width, y: Self.resetOffset.height)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let monogram = account.monogram(in: provider) {
+                DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
+                    .offset(x: DockAccountChip.offset(mini: size == .mini))
+            }
         }
     }
 

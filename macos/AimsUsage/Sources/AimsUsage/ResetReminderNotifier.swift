@@ -9,39 +9,44 @@ final class ResetReminderNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static let prefix = "aims.reset."
     private static let sentKey = "sentResetReminders"
     private let center = UNUserNotificationCenter.current()
-    private var scheduled: [String: Date] = [:]
+    private let delivery = ResetDelivery()
+    private var queued: (UsageSnapshot, [String: String], Date)?
+    private var updating = false
 
     func start() { center.delegate = self }
 
     func update(_ snapshot: UsageSnapshot?, providerTitles: [String: String], now: Date = .now) {
         guard let snapshot else { return }
-        let plan = ResetReminderPlan.make(snapshot.resetDeadlines, now: now)
-        let wanted = Dictionary(
-            plan.upcoming.map { (Self.prefix + $0.id, $0.fireDate) }, uniquingKeysWith: { a, _ in a })
-        let sent = Set(UserDefaults.standard.stringArray(forKey: Self.sentKey) ?? [])
-        let due = plan.due.filter { !sent.contains($0.id) }
-        guard wanted != scheduled || !due.isEmpty else { return }
-        scheduled = wanted
+        queued = (snapshot, providerTitles, now)
+        guard !updating else { return }
+        updating = true
         Task {
-            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
-            let stale = await center.pendingNotificationRequests().map(\.identifier)
-                .filter { $0.hasPrefix(Self.prefix) && wanted[$0] == nil }
-            center.removePendingNotificationRequests(withIdentifiers: stale)
-            for reminder in plan.upcoming {
-                let date = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute, .second], from: reminder.fireDate)
-                try? await center.add(
-                    request(
-                        reminder, titles: providerTitles, from: reminder.fireDate,
-                        trigger: UNCalendarNotificationTrigger(dateMatching: date, repeats: false)))
+            defer { updating = false }
+            while let (snapshot, titles, time) = queued {
+                queued = nil
+                let sent = Set(UserDefaults.standard.stringArray(forKey: Self.sentKey) ?? [])
+                let handled = await delivery.reconcile(
+                    snapshot.resetDeadlines, now: time, sent: sent,
+                    authorize: { (try? await self.center.requestAuthorization(options: [.alert, .sound])) == true },
+                    removeStale: { wanted in
+                        let stale = await self.center.pendingNotificationRequests().map(\.identifier)
+                            .filter { $0.hasPrefix(Self.prefix) && !wanted.contains(String($0.dropFirst(Self.prefix.count))) }
+                        if !stale.isEmpty { self.center.removePendingNotificationRequests(withIdentifiers: stale) }
+                    },
+                    enqueue: { reminder, upcoming in
+                        let trigger: UNNotificationTrigger?
+                        if upcoming {
+                            let date = Calendar.current.dateComponents(
+                                [.year, .month, .day, .hour, .minute, .second], from: reminder.fireDate)
+                            trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
+                        } else { trigger = nil }
+                        try await self.center.add(self.request(
+                            reminder, titles: titles, from: upcoming ? reminder.fireDate : time, trigger: trigger))
+                    })
+                if handled != sent {
+                    UserDefaults.standard.set(Array(handled), forKey: Self.sentKey)
+                }
             }
-            for reminder in due {
-                try? await center.add(request(reminder, titles: providerTitles, from: now, trigger: nil))
-            }
-            // macOS delivers a scheduled reminder itself; once its time passes it must not be sent again as due.
-            let current = Set(plan.due.map(\.id) + plan.upcoming.map(\.id))
-            let handled = sent.intersection(current).union(due.map(\.id)).union(plan.upcoming.map(\.id))
-            UserDefaults.standard.set(Array(handled), forKey: Self.sentKey)
         }
     }
 
@@ -70,5 +75,41 @@ final class ResetReminderNotifier: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
+    }
+}
+
+/// Only successful submissions count. A rejected request stays eligible for
+/// the next snapshot, even when the dates themselves haven't changed.
+@MainActor
+final class ResetDelivery {
+    private var scheduled: [String: Date] = [:]
+
+    func reconcile(
+        _ deadlines: [ResetDeadline], now: Date, sent: Set<String>,
+        authorize: () async -> Bool,
+        removeStale: (Set<String>) async -> Void,
+        enqueue: (ResetReminder, Bool) async throws -> Void
+    ) async -> Set<String> {
+        let plan = ResetReminderPlan.make(deadlines, now: now)
+        let wanted = Dictionary(plan.upcoming.map { ($0.id, $0.fireDate) }, uniquingKeysWith: { a, _ in a })
+        var handled = sent.intersection(plan.due.map(\.id) + plan.upcoming.map(\.id))
+        let due = plan.due.filter { !handled.contains($0.id) }
+        guard wanted != scheduled || !due.isEmpty || sent != handled else { return handled }
+        await removeStale(Set(wanted.keys))
+        scheduled = scheduled.filter { wanted[$0.key] == $0.value }
+        let upcoming = plan.upcoming.filter { scheduled[$0.id] != $0.fireDate }
+        guard !upcoming.isEmpty || !due.isEmpty, await authorize() else { return handled }
+        for reminder in upcoming + due {
+            let pending = wanted[reminder.id] != nil
+            do {
+                try await enqueue(reminder, pending)
+                if pending { scheduled[reminder.id] = reminder.fireDate }
+                handled.insert(reminder.id)
+            } catch {
+                // A date may have changed under a previously accepted ID.
+                handled.remove(reminder.id)
+            }
+        }
+        return handled
     }
 }

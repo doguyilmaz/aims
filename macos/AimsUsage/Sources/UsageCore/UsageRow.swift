@@ -6,6 +6,7 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     public let plan: String?
     public let detail: String?
     public let amount: UsageAmount?
+    public let limitKind: String?
     public let windows: [UsageWindow]?
     public let bankedResets: ResetBalance?
     public let observedAt: Date?
@@ -16,6 +17,7 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     public let restUntil: Date?
     /// The named account of a meter reading, when the CLI reports one.
     public let profile: String?
+    public let orderBlocked: Bool?
 
     public var isRateLimited: Bool {
         errorKind == "rateLimited" || error?.hasPrefix("Claude usage is temporarily rate limited;") == true

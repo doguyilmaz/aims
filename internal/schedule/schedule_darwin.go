@@ -3,6 +3,7 @@ package schedule
 import (
 	"cmp"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -66,43 +67,98 @@ func plist(j Job) string {
 `, j.label(), args.String(), env.String(), int(j.Every.Seconds()), xmlText(cmp.Or(j.Log, "/dev/null")), app)
 }
 
-func install(j Job) (string, error) { return registerJob(j, true) }
-
-func registerJob(j Job, enable bool) (string, error) {
+func install(j Job) (string, error) {
 	path := plistPath(j)
-	_, _, _ = uninstall(j)
-	if err := fsx.WriteFile(path, []byte(plist(j)), 0o644); err != nil {
-		return path, err
-	}
+	err := fsx.WithLock(path, func() error {
+		off, err := disabled(j)
+		if err != nil {
+			return err
+		}
+		return registerJob(j, off)
+	})
+	return path, err
+}
+
+func registerJob(j Job, wasDisabled bool) error {
 	if testing.Testing() {
-		return path, nil
+		return fsx.WritePrivateFile(plistPath(j), []byte(plist(j)))
 	}
-	// Turning it on by hand turns it on, also after Login Items turned it off.
-	if enable {
-		_ = launchctl("enable", domain()+"/"+j.label())
+	return replaceJob(j, wasDisabled, launchctl, bootstrap)
+}
+
+// Keep the old definition and loaded state until the replacement is ready.
+// A rejected update must not silently remove next login's keepalive.
+func replaceJob(j Job, wasDisabled bool, run func(...string) error, load func(string) error) error {
+	path, target := plistPath(j), domain()+"/"+j.label()
+	previous, err := readJob(path)
+	if err != nil {
+		return err
 	}
+	loaded := previous != nil && run("print", target) == nil
+	if err := fsx.WritePrivateFile(path, []byte(plist(j))); err != nil {
+		return err
+	}
+	restore := func() error {
+		if previous == nil {
+			return os.Remove(path)
+		}
+		return fsx.WritePrivateFile(path, previous)
+	}
+	if loaded {
+		if err := run("bootout", target); err != nil {
+			return errors.Join(err, restore())
+		}
+	}
+	if wasDisabled {
+		if err := run("enable", target); err != nil {
+			return errors.Join(err, restore())
+		}
+	}
+	if err := load(path); err != nil {
+		restoreErr := restore()
+		if wasDisabled {
+			return errors.Join(err, restoreErr, run("disable", target))
+		}
+		if loaded && restoreErr == nil {
+			return errors.Join(err, load(path))
+		}
+		return errors.Join(err, restoreErr)
+	}
+	return nil
+}
+
+func bootstrap(path string) error {
 	// launchd finishes removing the old job in the background: a bootstrap
 	// right after it can fail for a moment.
 	var err error
 	for range 20 {
 		if err = launchctl("bootstrap", domain(), path); err == nil {
-			return path, nil
+			return nil
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	_ = os.Remove(path)
-	return path, err
+	return err
 }
 
 func uninstall(j Job) (string, bool, error) {
 	path := plistPath(j)
-	if _, err := os.Stat(path); err != nil {
-		return path, false, nil
-	}
-	if !testing.Testing() {
-		_ = launchctl("bootout", domain()+"/"+j.label())
-	}
-	return path, true, os.Remove(path)
+	found := false
+	err := fsx.WithLock(path, func() error {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		found = true
+		if !testing.Testing() {
+			target := domain() + "/" + j.label()
+			if err := launchctl("bootout", target); err != nil && launchctl("print", target) == nil {
+				return err
+			}
+		}
+		return os.Remove(path)
+	})
+	return path, found, err
 }
 
 // installed asks launchd, not the file: a job whose bootstrap failed is not
@@ -119,27 +175,57 @@ func installed(j Job) (string, bool) {
 // (PATH) without the job needing to change.
 var envBlock = regexp.MustCompile(`(?s)\t<key>EnvironmentVariables</key>\n\t<dict>\n.*?\t</dict>\n`)
 
+func readJob(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular launch agent at %s", path)
+	}
+	return os.ReadFile(path)
+}
+
+func checkJob(j Job) (matching, loaded bool, err error) {
+	b, err := readJob(plistPath(j))
+	if err != nil || b == nil {
+		return false, false, err
+	}
+	matching = envBlock.ReplaceAllString(string(b), "") == envBlock.ReplaceAllString(plist(j), "")
+	if matching {
+		_, loaded = installed(j)
+	}
+	return matching, loaded, nil
+}
+
 func heal(j Job) (bool, error) {
-	b, err := os.ReadFile(plistPath(j))
-	if err != nil && !os.IsNotExist(err) {
+	// The usual case is a healthy job. Avoid writing a lock on every CLI start.
+	if _, loaded, err := checkJob(j); err != nil || loaded {
 		return false, err
 	}
-	matching := err == nil && envBlock.ReplaceAllString(string(b), "") == envBlock.ReplaceAllString(plist(j), "")
-	if matching {
-		if _, loaded := installed(j); loaded {
-			return false, nil
+	path := plistPath(j)
+	healed := false
+	err := fsx.WithLock(path, func() error {
+		matching, loaded, err := checkJob(j)
+		if err != nil || loaded {
+			return err
 		}
-	}
-	off, err := disabled(j)
-	if err != nil || off {
-		return false, err
-	}
-	if matching {
-		err = launchctl("bootstrap", domain(), plistPath(j))
-	} else {
-		_, err = registerJob(j, false)
-	}
-	return err == nil, err
+		off, err := disabled(j)
+		if err != nil || off {
+			return err
+		}
+		if matching {
+			err = bootstrap(path)
+		} else {
+			err = registerJob(j, false)
+		}
+		healed = err == nil
+		return err
+	})
+	return healed, err
 }
 
 // disabled reports whether the person turned the job off in Login Items,

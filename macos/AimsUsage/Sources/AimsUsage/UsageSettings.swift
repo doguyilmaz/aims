@@ -4,77 +4,123 @@ import UsageCore
 
 struct UsageSettings: View {
     @Bindable var model: UsageModel
-    @State private var section: UsageSettingsSection? = .general
+    @State private var size = SettingsWindowMetrics.size(on: NSScreen.main?.visibleFrame.size)
+    @State private var page: SettingsPage = .general
+    @State private var highlight: SettingsTarget?
+    @State private var query = ""
+    @State private var profileFilter = ProfileFilter()
+    @State private var reorderingProviders = false
+    @State private var selectedMatch = 0
+    @State private var searching = false
     @State private var executablePath = ""
     @State private var configHome = ""
     @State private var additionalPaths = ""
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var selectedSection: UsageSettingsSection { section ?? .general }
+    private var hasQuery: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var showsLoginItem: Bool {
+        !model.isDemo && model.fixtureURL == nil && Bundle.main.bundleURL.pathExtension == "app"
+            && Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool != true
+    }
+
+    private var matches: [SettingsTopic] {
+        guard hasQuery else { return [] }
+        return SettingsTopic.matches(query, in: SettingsTopic.catalog(
+            loginItem: showsLoginItem, terminal: !model.isDemo,
+            health: model.fixtureURL == nil || HealthSettings.previewReport != nil,
+            updates: model.updater.isConfigured))
+    }
+
+    private var selection: Binding<SettingsPage?> {
+        Binding(get: { hasQuery ? nil : page }, set: { if let destination = $0 { open(destination) } })
+    }
+
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
     }
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $section) {
-                ForEach(UsageSettingsSection.allCases) { section in
-                    NavigationLink(value: section) {
-                        SettingsNavigationLabel(
-                            section: section, needsAttention: section == .health && model.health.needsAttention)
-                    }
-                }
-            }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                .safeAreaInset(edge: .bottom, alignment: .leading) {
-                    HStack(spacing: 8) {
-                        Image(nsImage: AimsBrandMark.menuImage).frame(width: 20, height: 20)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Aims Usage").font(.caption.weight(.medium))
-                            Text(version + " · " + sourceRevision).font(.caption2).foregroundStyle(.secondary)
-                                .help(Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "")
-                            HStack(spacing: 10) {
-                                if let website = URL(string: "https://aims.doguyilmaz.com") {
-                                    Link("Website", destination: website)
-                                }
-                                if let source = URL(string: "https://github.com/doguyilmaz/aims") {
-                                    Link("Source", destination: source)
-                                }
-                            }.font(.caption2)
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            VStack(alignment: .leading, spacing: 0) {
+                List(selection: selection) {
+                    ForEach(UsageSettingsSection.allCases.filter { !model.isDemo || $0 != .terminal }) { section in
+                        if section.pages.count > 1 {
+                            Text(section.title)
+                                .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.top, 4)
+                                .accessibilityAddTraits(.isHeader)
+                                .selectionDisabled()
                         }
-                    }.padding(16)
-                }.navigationSplitViewColumnWidth(196)
+                        ForEach(section.pages, id: \.self) { destination in
+                            NavigationLink(value: destination) {
+                                SettingsNavigationLabel(
+                                    page: destination, needsAttention: destination == .checks && model.health.needsAttention)
+                            }
+                        }
+                    }
+                }.listStyle(.sidebar).scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 26)
+                Divider()
+                HStack(spacing: 8) {
+                    Image(nsImage: AimsBrandMark.menuImage).frame(width: 22, height: 22)
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Aims Usage").font(.callout.weight(.semibold))
+                        Text(version + " · " + sourceRevision).font(.callout).foregroundStyle(.secondary)
+                            .help(Bundle.main.object(forInfoDictionaryKey: "AimsSourceRevision") as? String ?? "")
+                        HStack(spacing: 10) {
+                            if let website = URL(string: "https://aims.doguyilmaz.com") {
+                                Link("Website", destination: website)
+                            }
+                            if let source = URL(string: "https://github.com/doguyilmaz/aims") {
+                                Link("Source", destination: source)
+                            }
+                        }.font(.caption)
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(SettingsWindowMetrics.sidebar)
         } detail: {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
-                    Image(systemName: selectedSection.symbol)
-                        .font(.system(size: 28, weight: .medium)).foregroundStyle(selectedSection.tint)
-                        .frame(width: 36, height: 42)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(selectedSection.title).font(.title2.weight(.semibold))
-                        Text(selectedSection.subtitle).font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if selectedSection == .dock {
-                        Toggle("Show Edge Dock", isOn: $model.edgeDockEnabled)
-                            .toggleStyle(.switch).labelsHidden()
-                            .help("Show Edge Dock")
-                    }
-                }.padding(.horizontal, 24).frame(height: 76)
                 ZStack(alignment: .topLeading) {
-                    selectedPage.contentMargins(.vertical, 8, for: .scrollContent)
-                        .controlSize(.large).toggleStyle(.switch)
-                        .id(selectedSection).transition(.opacity)
+                    // Keep drafts and account operations alive while searching.
+                    ScrollViewReader { scroll in
+                        selectedPage
+                            .controlSize(.regular).toggleStyle(.switch)
+                            .id(page.section)
+                            .environment(\.settingsHighlight, highlight)
+                            .task(id: highlight) {
+                                guard let highlight else { return }
+                                await Task.yield()
+                                guard !Task.isCancelled else { return }
+                                scroll.scrollTo(highlight, anchor: .center)
+                                try? await Task.sleep(for: .seconds(2))
+                                if !Task.isCancelled { self.highlight = nil }
+                            }
+                    }
+                    .opacity(hasQuery ? 0 : 1).disabled(hasQuery).accessibilityHidden(hasQuery)
+                    if hasQuery {
+                        SettingsResults(matches: matches, selected: selectedMatch, open: reveal)
+                    }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: selectedSection)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .navigationTitle("Settings")
+            // Scroll views extend into the transparent title bar during keyboard navigation.
+            .clipped()
+            .navigationTitle(hasQuery ? "Search results" : page.path)
+            .toolbar {
+                if #available(macOS 26, *) {
+                    ToolbarItem(placement: .primaryAction) { searchField }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .primaryAction) { searchField }
+                }
+            }
         }
-        .background(UsageScrollStyle())
-        .background(SettingsWindowStyle())
-        .environment(\.usageSlimScrollbars, model.slimScrollbars)
+        .frame(width: size.width, height: size.height)
+        .background(SettingsWindowStyle(size: $size))
         .onChange(of: model.requestedSettingsSection) { showRequestedSection() }
         .onAppear {
+            model.settingsOpened = true
             NSApp.activate(ignoringOtherApps: true)
             showRequestedSection()
             executablePath = model.executablePath
@@ -85,8 +131,75 @@ struct UsageSettings: View {
 
     private func showRequestedSection() {
         guard let requested = model.requestedSettingsSection else { return }
-        section = requested
+        open(defaultPage(for: requested))
         model.requestedSettingsSection = nil
+    }
+
+    private func defaultPage(for section: UsageSettingsSection) -> SettingsPage {
+        if section == .health && model.health.report?.diagnostics.contains(where: { $0.status.needsAttention }) == true {
+            return .checks
+        }
+        return section.pages[0]
+    }
+
+    private func showProfiles(_ target: SettingsTarget) {
+        open(.profiles, searchResult: true)
+        highlight = target
+    }
+
+    private func reveal(_ topic: SettingsTopic) {
+        open(topic.page, searchResult: true)
+        switch (topic.page, topic.target) {
+        case (.activity, .provider(let id)):
+            Task { await model.analytics.focus(id, in: model, preferTokens: topic.prefersTokens) }
+        case (.capacity, .provider(let id)):
+            model.analytics.capacityFilter = id
+        default:
+            highlight = topic.target
+        }
+    }
+
+    private func open(_ destination: SettingsPage, searchResult: Bool = false) {
+        // A result can point to a control hidden by a local filter or reorder mode.
+        // Escape, by contrast, should return to the same view with those choices intact.
+        if searchResult || destination != page {
+            profileFilter = ProfileFilter()
+            reorderingProviders = false
+        }
+        highlight = nil
+        page = destination
+        query = ""
+        searching = false
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+                .keyboardShortcut("f", modifiers: .command).help("Find settings (⌘F)").accessibilityLabel("Find settings")
+            SettingsQueryField(
+                query: $query, focused: $searching,
+                move: { step in selectedMatch = min(max(0, selectedMatch + step), max(0, matches.count - 1)) },
+                submit: {
+                    let results = matches
+                    if results.indices.contains(selectedMatch) { reveal(results[selectedMatch]) }
+                },
+                cancel: { open(page) }
+            )
+            .onChange(of: query) {
+                selectedMatch = 0
+                if hasQuery { highlight = nil }
+            }
+            if !searching && query.isEmpty {
+                Text("⌘F").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+            } else if !query.isEmpty {
+                Button { query = ""; searching = true } label: { Image(systemName: "xmark.circle.fill") }
+                    .accessibilityLabel("Clear search")
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 11).frame(width: 218, height: SettingsWindowMetrics.toolbarControlHeight)
+        .modifier(SettingsToolbarSurface(shape: Capsule(), focused: searching))
+        .onTapGesture { searching = true }
     }
 
     private var sourceRevision: String {
@@ -95,95 +208,121 @@ struct UsageSettings: View {
     }
 
     @ViewBuilder private var selectedPage: some View {
-        switch selectedSection {
+        switch page.section {
+        case .welcome:
+            GettingStarted(model: model) { open($0, searchResult: true) }
         case .general: generalSettings
-        case .providers: ProviderSettings(model: model)
-        case .dock: EdgeDockSettings(model: model)
-        case .accounts: AccountsSettings(model: model)
-        case .health: HealthSettings(model: model)
+        case .analytics:
+            AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) },
+                          openActivity: { open(.activity) }, showingSearchResults: hasQuery)
+        case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
+        case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
+        case .accounts:
+            AccountsSettings(model: model, switching: page == .switching, filter: $profileFilter, showProfiles: showProfiles)
+        case .health: HealthSettings(model: model, page: $page, showProfiles: showProfiles)
+        case .terminal:
+            Form {
+                TerminalCommandSettings()
+                Section("CLI and data paths") { pathSettings }
+            }.formStyle(.grouped)
         }
     }
 
+    private func menuHint(_ reading: MenuSummary?) -> String {
+        if !model.showMenuPercent { return "Only the Aims icon appears in the menu bar." }
+        if model.allProvidersHidden { return "All providers are hidden. Enable one in Providers." }
+        if model.error != nil { return "Usage unavailable. Try Refresh in the overview." }
+        guard let reading else { return "Waiting for a current usage reading." }
+        return "Highest visible usage · \(ProviderStyle.title(reading.provider))"
+    }
+
     private var generalSettings: some View {
-        let groups = (model.snapshot?.providers ?? []).reduce(into: [Int: [UsageProvider]]()) { groups, provider in
-            if provider.installed, let interval = provider.refreshInterval, interval > 0 {
-                groups[interval, default: []].append(provider)
-            }
-        }
-        return Form {
-            Section("Appearance") {
-                Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent)
-                Toggle("Use slim scrollbars", isOn: $model.slimScrollbars)
-                    .help(
-                        "Use compact overlay indicators. Turn off to follow macOS scrollbar appearance and visibility.")
+        Form {
+            Section {
+                let reading = model.menuReading
+                if showsLoginItem { LoginItemSettings() }
+                HStack(spacing: 12) {
+                    SettingsRowLabel("Show usage in the menu bar", "menubar.rectangle",
+                        detail: menuHint(reading))
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        Image(nsImage: model.health.needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage)
+                        if let reading { Text(reading.label).monospacedDigit() }
+                    }
+                    .fixedSize().padding(.horizontal, 9).frame(height: 26)
+                    .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(reading.map { "Menu bar preview, \($0.label)" } ?? "Menu bar icon only")
+                    Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent).labelsHidden()
+                }.settingsTarget(.menuBar)
+                HStack(spacing: 12) {
+                    SettingsRowLabel("Show Aims in the macOS Dock", "dock.rectangle",
+                        detail: model.dockIconFailed ? "macOS couldn’t change the Dock icon. Try again." :
+                            "Open Settings from the Dock and switch to Aims with ⌘Tab.")
+                    Spacer(minLength: 4)
+                    Toggle("Show Aims in the macOS Dock", isOn: Binding(get: { model.showInDock }, set: { visible in
+                        model.setDockIcon(visible, apply: AimsAppDelegate.applyDockIcon)
+                    })).labelsHidden()
+                }.settingsTarget(.macDock)
             }
             Section {
-                Toggle("Refresh providers automatically", isOn: $model.automaticRefresh)
-                ForEach(groups.keys.sorted(), id: \.self) { interval in
-                    let providers = groups[interval] ?? []
-                    let names = providers.map(ProviderStyle.title).joined(separator: " · ")
-                    let duration = interval.isMultiple(of: 60) ? "\(interval / 60) min" : "\(interval) sec"
-                    let reasons = Set(providers.map { provider in
-                        switch provider.id {
-                        case "claude": "Claude limits how often usage can be read."
-                        case "agy": "Antigravity asks for Google verification when read often."
-                        default: "Each check starts the tool briefly."
-                        }
-                    })
-                    LabeledContent(names, value: "Every \(duration)")
-                        .opacity(model.automaticRefresh ? 1 : 0.5)
-                        .help(reasons.sorted().joined(separator: " "))
+                Toggle(isOn: $model.automaticRefresh) {
+                    SettingsRowLabel("Refresh providers automatically", "arrow.triangle.2.circlepath")
+                }.settingsTarget(.refresh)
+                if model.automaticRefresh {
+                    if model.orderedProviders.isEmpty {
+                        Text(model.isRefreshing ? "Looking for providers…" : "Check Providers to see which tools are installed.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        ProviderRefreshSchedule(providers: model.orderedProviders)
+                    }
                 }
             } header: {
-                Text("Refresh")
+                Text("Usage checks")
             } footer: {
-                Text(model.automaticRefresh ? "Live Claude sessions update as you work." : "Manual refresh only.")
-            }
-            Section("Updates") { AppUpdateSettings(updater: model.updater) }
-            if !model.isDemo {
-                TerminalCommandSettings()
-                Section {
-                    DisclosureGroup("CLI and data paths") { pathSettings }
-                } header: {
-                    Text("Advanced")
+                if !model.automaticRefresh {
+                    Text("Use Refresh in the overview to check quotas.").font(.callout)
+                } else if model.orderedProviders.contains(where: { $0.id == "claude" && $0.installed }) {
+                    Text("Live Claude sessions also update usage as you work.").font(.callout)
                 }
             }
+            Section("Updates") { AppUpdateSettings(updater: model.updater) }
         }.formStyle(.grouped)
     }
 
     @ViewBuilder private var pathSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
             Text("aims executable").font(.headline)
-            TextField("Bundled aims (default)", text: $executablePath).textFieldStyle(.roundedBorder)
             HStack {
-                Button("Choose…") { chooseExecutable() }
-                Button("Use bundled") { executablePath = "" }
+                TextField("aims executable", text: $executablePath, prompt: Text("Bundled aims"))
+                    .labelsHidden().textFieldStyle(.roundedBorder)
+                Button("Choose file…") { chooseExecutable() }.settingsControlSizing(width: 112)
+                Button("Use bundled") { executablePath = "" }.settingsControlSizing(width: 100)
             }
-            Text(
-                "Requires aims usage --json support. Provider logins remain in their existing homes; this app stores preferences and selected paths only."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-        }.padding(.top, 6)
-        VStack(alignment: .leading, spacing: 8) {
-            Text("aims data folder").font(.headline)
-            TextField("Default: ~/.aims", text: $configHome).textFieldStyle(.roundedBorder)
-            HStack {
-                Button("Choose folder…") { chooseDataFolder() }
-                Button("Use default") { configHome = "" }
-            }
-            Text(
-                "For a custom AIMS_HOME, select the same existing folder you use in Terminal. Finder does not load shell exports. No files are moved."
-            )
-            .font(.caption).foregroundStyle(.secondary)
+            .settingsTarget(.executable)
+            .help("The executable must support aims usage --json.")
         }
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Additional CLI folders").font(.headline)
-            TextEditor(text: $additionalPaths).font(.system(.caption, design: .monospaced)).frame(height: 68)
-            Text(
-                "One absolute folder per line; ~/ is supported. These precede the standard Go, Cargo, npm, Homebrew and provider paths. No shell is started."
-            )
-            .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 5) {
+            Text("aims data folder").font(.headline)
             HStack {
+                TextField("aims data folder", text: $configHome, prompt: Text("~/.aims"))
+                    .labelsHidden().textFieldStyle(.roundedBorder)
+                Button("Choose folder…") { chooseDataFolder() }.settingsControlSizing(width: 112)
+                Button("Use default") { configHome = "" }.settingsControlSizing(width: 100)
+            }.settingsTarget(.dataFolder)
+            Text("Choose the AIMS_HOME folder you use in Terminal. No files are moved.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Additional CLI folders").font(.headline)
+            TextEditor(text: $additionalPaths).font(.system(.callout, design: .monospaced))
+                .scrollContentBackground(.hidden).padding(4).frame(height: 58)
+                .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary).allowsHitTesting(false))
+                .accessibilityLabel("Additional CLI folders").settingsTarget(.additionalPaths)
+            HStack {
+                Text("One folder per line, starting with / or ~/. Searched first.")
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Apply paths") {
                     Task {

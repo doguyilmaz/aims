@@ -36,14 +36,22 @@ struct AddAccountSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(adopt ? "Keep this \(title) login" : "Add \(title) account").font(.headline)
-            TextField("Account name", text: $name)
-                .textFieldStyle(.roundedBorder).focused($nameFocused)
-                .onChange(of: name) { clearFeedback() }
-            if let nameError {
-                Text(nameError).font(.caption).foregroundStyle(.red)
+            HStack(spacing: 9) {
+                ProviderMark(id: tool.id, size: 22)
+                Text(adopt ? "Keep this \(title) login" : "Add \(title) account").font(.title3.weight(.semibold))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Profile name").fontWeight(.medium)
+                TextField("Account name", text: $name)
+                    .textFieldStyle(.roundedBorder).focused($nameFocused)
+                    .onChange(of: name) { clearFeedback() }
+                if let nameError {
+                    Text(nameError).font(.caption).foregroundStyle(.red)
+                }
             }
             if !adopt, sharing != nil {
+                Divider()
+                Text("Sharing between profiles").fontWeight(.medium)
                 Picker("Share with other accounts", selection: $share) {
                     ForEach(AccountShare.allCases) { option in
                         VStack(alignment: .leading, spacing: 2) {
@@ -53,12 +61,13 @@ struct AddAccountSheet: View {
                         .tag(option)
                     }
                 }
-                .pickerStyle(.radioGroup)
+                .labelsHidden().pickerStyle(.radioGroup)
                 .onChange(of: share) { clearFeedback() }
+                Label("Provider logins stay separate in every mode.", systemImage: "lock")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             if !adopt {
-                Text("Continue in Terminal to log in with \(title).")
-                    .font(.callout).foregroundStyle(.secondary)
+                Divider()
             }
             if !adopt, AccountCapabilities(tool).allows(.order), !accountNames.isEmpty {
                 let first = name.isEmpty || nameError != nil ? "<name>" : name
@@ -88,7 +97,7 @@ struct AddAccountSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(busy)
-                Button(adopt ? "Keep login" : "Continue") {
+                Button(adopt ? "Keep login" : "Continue in Terminal") {
                     Task {
                         if adopt {
                             if await accounts.adopt(tool.id, name) {

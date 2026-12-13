@@ -307,6 +307,19 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		}
 		return out.String()
 	}
+	if os.Getenv("FAKE_TOKEN_USAGE") == "1" {
+		dir, _ := home("CLAUDE_CONFIG_DIR", ".claude")
+		transcript := filepath.Join(dir, "projects", "test", session+".jsonl")
+		if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
+			panic(err)
+		}
+		f, err := os.OpenFile(transcript, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Fprintf(f, `{"type":"assistant","timestamp":%q,"sessionId":%q,"message":{"id":%q,"model":"claude-sonnet-4-6","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`+"\n", time.Now().Format(time.RFC3339Nano), session, "msg-"+label)
+		f.Close()
+	}
 	if has("GRACE") {
 		transcript := filepath.Join(os.Getenv("HOME"), session+".jsonl")
 		start, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": session, "transcript_path": transcript, "prompt": "go on"})
@@ -521,6 +534,9 @@ func codexTurn(dir, label string, args []string, has func(string) bool) {
 	line, _ := json.Marshal(map[string]any{"type": "event_msg", "payload": end})
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
 	if err == nil {
+		if os.Getenv("FAKE_TOKEN_USAGE") == "1" {
+			fmt.Fprintf(f, `{"type":"token_usage_record","timestamp":%q,"payload":{"model":"gpt-5.4","response_id":%q,"usage":{"input_tokens":20,"output_tokens":5,"cached_input_tokens":3}}}`+"\n", time.Now().Format(time.RFC3339Nano), "r-"+label)
+		}
 		_, _ = f.Write(append(line, '\n'))
 		defer f.Close()
 	}

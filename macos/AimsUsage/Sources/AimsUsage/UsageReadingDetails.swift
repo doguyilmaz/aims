@@ -7,8 +7,10 @@ struct UsageReadingDetails: View {
     let row: UsageRow
     let now: Date
     var labelStyle: LabelStyle = .info
-    @Environment(\.usageSlimScrollbars) private var slimScrollbars
+    var limits: OpenCodeLimits?
+    @Environment(\.locale) private var locale
     @State private var presented = false
+    @State private var hovered = false
 
     private var error: String? { row.actionableError ?? provider.error }
 
@@ -23,12 +25,14 @@ struct UsageReadingDetails: View {
                 }
                 .font(.system(size: 11)).foregroundStyle(ProviderStyle.tint(provider.id)).fixedSize()
             } else {
-                UsageControlSymbol(icon: error != nil ? .warning : .info, pointSize: 11)
-                    .foregroundStyle(error != nil ? .orange : .secondary)
+                UsageControlSymbol(icon: error != nil ? .warning : .info, pointSize: 12)
+                    .foregroundStyle(error != nil ? Color.orange : hovered || presented ? .accentColor : .secondary)
                     .frame(width: 18, height: 18).contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain)
+        .background(Color.primary.opacity(hovered || presented ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 5))
+        .onHover { hovered = $0 }
         .help(error ?? row.rateLimitHelp(at: now) ?? "Reading details and banked resets for \(row.name)")
         .accessibilityLabel(
             "\(labelStyle == .info ? "Details" : "Banked resets") for \(ProviderStyle.title(provider)) \(row.name)"
@@ -39,7 +43,12 @@ struct UsageReadingDetails: View {
                     Text("\(ProviderStyle.title(provider)) · \(ProviderStyle.accountName(row))")
                         .font(.system(size: 13, weight: .semibold))
                     if let plan = row.plan { Text(plan).foregroundStyle(.secondary) }
-                    if let detail = row.detail { Text(detail).textSelection(.enabled) }
+                    if provider.id == "opencode", let limits = limits ?? OpenCodeLimits(row: row) {
+                        Text(limits.help).foregroundStyle(.secondary)
+                    }
+                    if let detail = row.detail ?? row.amount?.usedLabel(locale: locale) {
+                        Text(detail).textSelection(.enabled)
+                    }
                     Text(
                         row.observedAt.map { "Reported \($0.formatted(date: .abbreviated, time: .shortened))" }
                             ?? "Observation time not reported"
@@ -60,8 +69,7 @@ struct UsageReadingDetails: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }.frame(width: 290).frame(maxHeight: 360)
-                .scrollIndicators(.automatic).background(UsageScrollStyle())
-                .environment(\.usageSlimScrollbars, slimScrollbars)
+                .scrollIndicators(.automatic)
         }
     }
 }

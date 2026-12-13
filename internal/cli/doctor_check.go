@@ -179,6 +179,9 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins, bri
 				add(key+"/purge", "fail", key+": profile purge is pending; normal launches are disabled and doctor keeps its files", "aims rm "+string(id)+" "+name+" --purge")
 				continue
 			}
+			if w := profiles.BackendWarning(id, p); w != "" {
+				add(key+"/backend", "info", key+": "+w, "")
+			}
 			if err := profiles.RequireIsolation(cfg, a, name); err != nil {
 				add(key+"/isolation", "fail", err.Error(), "")
 			}

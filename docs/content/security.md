@@ -16,16 +16,19 @@ aims handles the logins of your personal and work accounts, so it is built to to
 
 ## Network
 
-aims itself makes these requests:
+Local token analytics reads files on this computer. It does not send transcripts to a server. Live quota and account checks can contact providers, even when token analytics is off.
 
-| Request | When | Sends |
+| Destination | When | Data sent |
 | --- | --- | --- |
-| `github.com/doguyilmaz/aims/releases/latest` | at most once an hour, on a terminal; and `aims upgrade` | nothing beyond a plain HTTPS request. Off with `AIMS_NO_UPDATE_CHECK=1`. |
-| The aims release feed, then Homebrew, npm or the install script | Aims Usage, hourly while its automatic checks are on: Sparkle reads the feed, and an older terminal aims is upgraded with its own installer | nothing beyond plain HTTPS requests from Sparkle and that installer |
-| The tools' own providers | `aims usage --live` or `aims status --live`, or `r` in the dashboard | through the tools themselves: Codex's account API, and a one-word Claude Code prompt |
-| The tools' own providers | `aims keepalive`, hourly in the background after `aims keepalive on` | the same, and only for a login whose access token has run out |
+| Anthropic (`api.anthropic.com`) | Claude OAuth usage and profile checks | Aims sends the login's bearer token directly to the usage or profile endpoint, with client headers. No prompt is needed for these requests. |
+| AWS (`q.<region>.amazonaws.com` or `codewhisperer.us-east-1.amazonaws.com`) | Kiro usage checks for supported logins | Aims sends the bearer token and profile ARN to GetUsageLimits. |
+| Provider services through the installed CLIs | Live usage, login, identity and session operations | Each CLI uses its own account and service configuration. See [provider sources and refresh intervals](../usage-data). |
+| Anthropic through Claude Code | `aims status --live` and other explicit model-access checks | A short test prompt can consume usage. Ordinary quota refreshes use the usage endpoint. |
+| Provider services during keepalive | When enabled, for expired or nearly expired logins | The tool may renew credentials. Claude renewal can involve a short model prompt. |
+| npm registry and Homebrew formula API | Provider version checks | Package or cask name and standard HTTPS request metadata. |
+| GitHub releases, raw GitHub files, the Sparkle feed and package registries | Release checks, installation and upgrades | Release, platform and package requests. Script upgrades fetch the installer from the selected release tag. Set `AIMS_NO_UPDATE_CHECK=1` to disable terminal background release checks. The app has separate update settings. |
 
-Everything else, including your prompts and conversations, goes from the tools to their providers as it would without aims. aims has no server and collects nothing.
+Aims has no central collection service. The tools send prompts and conversations to the services you configure. Custom gateways and cloud backends can use a different account from the one shown by a quota check. Doctor reports relevant environment variable names without their values.
 
 ## Files
 

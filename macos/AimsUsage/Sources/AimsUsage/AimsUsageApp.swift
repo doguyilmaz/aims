@@ -8,10 +8,8 @@ struct AimsUsageApp: App {
     var body: some Scene {
         Settings {
             UsageSettings(model: delegate.model)
-                .frame(
-                    minWidth: SettingsWindowMetrics.minimumContentSize.width,
-                    minHeight: SettingsWindowMetrics.minimumContentSize.height)
         }
+        .windowResizability(.contentSize)
         .commands {
             CommandGroup(after: .appSettings) {
                 Button("Show usage") { delegate.showOverview(from: .menuBar) }

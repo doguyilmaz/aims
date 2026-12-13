@@ -39,6 +39,20 @@ private let rows = #"""
     #expect(odd.providers.count == 1)
 }
 
+@Test func inspectingHistorySnapsToRealSamplesAcrossResets() {
+    let end = Date(timeIntervalSince1970: 1_796_515_200)
+    let before = UsagePoint(date: end.addingTimeInterval(-120), percent: 99)
+    let after = UsagePoint(date: end.addingTimeInterval(-30), percent: 1)
+    let trend = UsageTrend(points: [after, before], end: end)
+    #expect(trend.nearestSample(to: before.date) == before)
+    #expect(trend.nearestSample(to: end.addingTimeInterval(-75)) == before)
+    #expect(trend.nearestSample(to: end.addingTimeInterval(-74)) == after)
+    #expect(trend.nearestSample(to: end) == after)
+    #expect(trend.nearestSample(to: trend.start.addingTimeInterval(-1)) == nil)
+    #expect(trend.nearestSample(to: end.addingTimeInterval(1)) == nil)
+    #expect(UsageTrend(points: [after], end: end).nearestSample(to: end) == nil)
+}
+
 @Test func trendKeepsTheLastFourteenDaysAndNeedsTwoPoints() {
     let end = Date(timeIntervalSince1970: 1_796_515_200)
     let day: TimeInterval = 86_400

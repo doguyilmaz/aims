@@ -12,13 +12,37 @@ struct AccountStatusLabel: View {
         }
     }
 
+    private var symbol: String {
+        switch status {
+        case .ready: "checkmark.circle.fill"
+        case .needsLogin: "key.fill"
+        case .paused: "pause.circle.fill"
+        case .limited: "clock.fill"
+        case .duplicate: "person.2.fill"
+        case .needsUpdate: "arrow.down.circle.fill"
+        case .unchecked: "questionmark.circle"
+        case .earlierLogin, .readingUnavailable: "exclamationmark.circle.fill"
+        }
+    }
+
+    private var label: String {
+        switch status {
+        case .earlierLogin: "Previous login"
+        case .duplicate(let name): "Same as \(name)"
+        case .unchecked: "Unchecked"
+        default: status.text
+        }
+    }
+
     var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(tint).frame(width: 6, height: 6).accessibilityHidden(true)
-            Text(status.text).multilineTextAlignment(.trailing)
+            Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
+            Text(label).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.trailing).foregroundStyle(.secondary)
         }
         .font(.callout)
-        .foregroundStyle(.secondary)
-        .help(status.detail ?? status.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status.text)
+        .help([status.text, status.detail].compactMap { $0 }.joined(separator: "\n"))
     }
 }

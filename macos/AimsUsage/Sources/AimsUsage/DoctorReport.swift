@@ -10,6 +10,10 @@ struct DoctorReport: Decodable {
 
     var needsAttention: Bool { checks.contains { $0.status.needsAttention } }
     var accountsAdded: Bool { (profileCount ?? 0) > 0 }
+    // Native sign-ins are separate from managed profiles. This is cached evidence,
+    // not a live sign-in check.
+    var hasNativeAccount: Bool { providers.contains { $0.nativeAccount?.signedIn == true } }
+
     var displayVersion: String? { aimsVersion?.components(separatedBy: "+").first }
 
     var providers: [Provider] {
@@ -36,7 +40,7 @@ struct DoctorReport: Decodable {
     }
 
     var integrations: [Integration] {
-        [("shell", "Shell integration"), ("keepalive", "Login keepalive")].compactMap { id, title in
+        [("shell", "Shell integration"), ("keepalive", "Provider sign-in renewal")].compactMap { id, title in
             check(id).map { Integration(title: title, check: $0) }
         }
     }
@@ -88,7 +92,7 @@ struct DoctorReport: Decodable {
     func check(_ id: String) -> Check? { checks.first { $0.id == id } }
 
     func showsSetup(skipped: Bool, isPreview: Bool, inProgress: Bool) -> Bool {
-        !skipped && !isPreview && (profileCount == 0 || (accountsAdded && inProgress))
+        !skipped && !isPreview && !hasNativeAccount && (profileCount == 0 || (accountsAdded && inProgress))
     }
 
     struct Check: Decodable {
@@ -150,6 +154,15 @@ struct DoctorReport: Decodable {
         struct NativeSignIn: Decodable {
             let executable: String
             let arguments: [String]
+        }
+
+        var affectedProfile: SettingsTarget? {
+            let parts = id.split(separator: "/", omittingEmptySubsequences: false)
+            guard status.needsAttention, parts.count == 3, !parts[1].isEmpty,
+                ["login", "duplicate-login", "storage", "home", "isolation"].contains(parts[2])
+            else { return nil }
+            guard let provider = ProviderInstallation.supported.first(where: { $0.id == parts[0] }) else { return nil }
+            return .profile(provider.id, String(parts[1]))
         }
 
         var diagnosticTitle: String {
@@ -215,7 +228,7 @@ struct DoctorReport: Decodable {
         var title: String {
             switch self {
             case .background(["setup", "--shell", "--no-skill", "--no-mcp"]): "Enable shell integration"
-            case .background(["keepalive", "on"]): "Enable login keepalive"
+            case .background(["keepalive", "on"]): "Enable renewal"
             case .background(["doctor", "--fix"]): "Fix"
             case .terminal(["app", "open"], nil): "Open Aims Usage"
             case .terminal(["bridge"], nil): "Check terminal routing"

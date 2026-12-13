@@ -583,3 +583,21 @@ func TestFirstIntegrationAfterProfileCreation(t *testing.T) {
 		t.Fatal("later plugin install invisible")
 	}
 }
+
+func TestBackendWarningRedactsEffectiveOverrides(t *testing.T) {
+	t.Setenv("ANTHROPIC_BASE_URL", "private-value")
+	t.Setenv("CLAUDE_CODE_USE_VERTEX", "0")
+	p := &config.Profile{Env: map[string]string{"CLAUDE_CODE_USE_BEDROCK": "1"}}
+	warning := BackendWarning("claude", p)
+	if !strings.Contains(warning, "ANTHROPIC_BASE_URL") || !strings.Contains(warning, "CLAUDE_CODE_USE_BEDROCK") || strings.Contains(warning, "private-value") || strings.Contains(warning, "VERTEX") {
+		t.Fatal(warning)
+	}
+	p.Env["ANTHROPIC_BASE_URL"] = ""
+	if strings.Contains(BackendWarning("claude", p), "ANTHROPIC_BASE_URL") {
+		t.Fatal("ignored override")
+	}
+	p.Env["OPENAI_BASE_URL"] = "hidden"
+	if v := BackendWarning("codex", p); !strings.Contains(v, "OPENAI_BASE_URL") || strings.Contains(v, "hidden") {
+		t.Fatal(v)
+	}
+}

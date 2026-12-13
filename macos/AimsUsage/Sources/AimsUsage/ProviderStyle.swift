@@ -29,7 +29,7 @@ enum ProviderStyle {
 
     /// Profile names are lowercase in aims; a model group row joins one to a
     /// provider's name with " · ", so each part is named on its own.
-    private static func displayName(_ name: String) -> String {
+    static func displayName(_ name: String) -> String {
         if let separator = name.range(of: " · ") {
             return displayName(String(name[..<separator.lowerBound])) + " · "
                 + displayName(String(name[separator.upperBound...]))

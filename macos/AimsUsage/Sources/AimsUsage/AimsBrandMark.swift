@@ -4,6 +4,9 @@ import SwiftUI
 // The terminal chevron and cursor from assets/logo-small.svg, without the
 // app-icon tile. Template alpha adapts to light/dark menu bars.
 enum AimsBrandMark {
+    static let appIcon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) } ?? menuImage
+
     nonisolated private static func chevron() -> Path {
         var chevron = Path()
         chevron.move(to: CGPoint(x: 4, y: 4))

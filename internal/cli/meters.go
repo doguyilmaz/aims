@@ -464,6 +464,8 @@ func isMeterTarget(args []string) bool {
 type kindedTool struct {
 	ops.ToolStatus
 	Kind string `json:"kind"`
+	// Reuse the launcher choice. Omit it when automatic selection is off or no profile is usable.
+	NextSession string `json:"nextSession,omitempty"`
 }
 
 // printStatusWithMeters is aims status --meters: the tools' accounts, then
@@ -491,7 +493,7 @@ func printStatusWithMeters(ctx context.Context, cmd *cobra.Command, ids []tool.I
 	}
 	out := []any{}
 	for _, t := range report {
-		out = append(out, kindedTool{t, "tool"})
+		out = append(out, kindedTool{ToolStatus: t, Kind: "tool", NextSession: t.Next})
 	}
 	if len(ids) == 0 {
 		ms, err := meterStatuses(nil)

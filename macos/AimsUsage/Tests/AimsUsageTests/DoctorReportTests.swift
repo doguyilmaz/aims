@@ -3,6 +3,16 @@ import Testing
 import UsageCore
 @testable import AimsUsage
 
+@MainActor @Test func previewReportPopulatesBothHealthPages() throws {
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let report = try JSONDecoder().decode(DoctorReport.self, from: Data(contentsOf: url))
+    #expect(Set(report.providers.map(\.id)) == Set(ProviderInstallation.supported.map(\.id)))
+    #expect(report.providers.contains { $0.update?.isAvailable == true })
+    #expect(!report.diagnostics.isEmpty)
+    #expect(report.integrations.map(\.id) == ["shell", "keepalive"])
+    #expect(report.updatesPending != true)
+}
+
 @MainActor @Test func groupsDoctorChecksIntoProvidersSetupAndDiagnostics() throws {
     let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
         {"schemaVersion":"1.0.0","aimsVersion":"0.22.2+local.b062fcd88268","profileCount":3,"repairs":[],"checks":[
@@ -49,7 +59,7 @@ import UsageCore
     #expect(kiro.nativeAccount?.action == .terminal(["login"], executable: "/demo with spaces/bin/kiro-cli"))
     #expect(kiro.nativeAccount?.action?.title == "Sign in")
     #expect(report.check("claude/profiles")?.action == nil)
-    #expect(report.integrations.map(\.title) == ["Shell integration", "Login keepalive"])
+    #expect(report.integrations.map(\.title) == ["Shell integration", "Provider sign-in renewal"])
     #expect(report.integrations.map(\.summary) == ["Off", "On"])
     #expect(report.integrations.map(\.check.action) == [.background(["setup", "--shell", "--no-skill", "--no-mcp"]), nil])
     #expect(report.integrations.first?.check.action?.title == "Enable shell integration")
@@ -61,7 +71,7 @@ import UsageCore
 @MainActor @Test(arguments: [true, false])
 func showsConfirmedNativeSignInState(signedIn: Bool) throws {
     let report = try JSONDecoder().decode(DoctorReport.self, from: Data("""
-        {"schemaVersion":"1.0.0","checks":[
+        {"schemaVersion":"1.0.0","profileCount":0,"checks":[
           {"id":"agy/binary","status":"ok","message":"Antigravity executable",
            "tool":{"tool":"agy","title":"Antigravity","installed":true,"kind":"meter"}},
           {"id":"agy/account","status":"\(signedIn ? "ok" : "info")","message":"Sign-in state","signedIn":\(signedIn),
@@ -70,6 +80,9 @@ func showsConfirmedNativeSignInState(signedIn: Bool) throws {
         """.utf8))
 
     let provider = try #require(report.providers.first)
+    #expect(report.hasNativeAccount == signedIn)
+    #expect(report.showsSetup(skipped: false, isPreview: false, inProgress: false) == !signedIn)
+    #expect(GettingStartedStage(report) == (signedIn ? .configured : .connect))
     #expect(provider.summary == (signedIn ? "Installed · Signed in" : "Installed · Not signed in"))
     #expect(provider.status == (signedIn ? .ok : .info))
     #expect(provider.nativeAccount?.action == (signedIn ? nil : .terminal([], executable: "/demo/bin/agy")))
@@ -90,7 +103,7 @@ func showsConfirmedNativeSignInState(signedIn: Bool) throws {
     #expect(report.displayVersion == nil)
     #expect(report.providers.map(\.summary) == ["Installed · No accounts yet", "Installed"])
     #expect(report.integrations.first?.check.action == .background(["keepalive", "on"]))
-    #expect(report.integrations.first?.check.action?.title == "Enable login keepalive")
+    #expect(report.integrations.first?.check.action?.title == "Enable renewal")
 }
 
 @MainActor @Test(arguments: ["ok", "info", "warn", "fail", "problem"])
@@ -243,4 +256,60 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     #expect(reads == 2)
     #expect(health.updateErrors["claude"] == "Couldn’t write to the installation folder.")
     #expect(health.updatingProviders.isEmpty)
+}
+
+@MainActor @Test func guideDistinguishesInstallationFromAccountAndHealthFailures() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var calls: [[String]] = []
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults) { args in
+        calls.append(args)
+        return Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[]}"#.utf8)
+    }
+    #expect(GettingStartedStage(model.health.report) == .checking)
+    #expect(!model.shouldPresentGuide(firstLaunch: true, pinned: false))
+    await model.health.refresh()
+    #expect(GettingStartedStage(model.health.report) == .install)
+    #expect(GettingStartedStage(model.health.report, failed: true) == .unavailable)
+    #expect(GettingStartedStage(nil, failed: true) == .unavailable)
+    #expect(model.shouldPresentGuide(firstLaunch: true, pinned: false))
+    #expect(!model.shouldPresentGuide(firstLaunch: false, pinned: false))
+    #expect(!model.shouldPresentGuide(firstLaunch: true, pinned: true))
+    model.skipSetup()
+    #expect(!model.shouldPresentGuide(firstLaunch: true, pinned: false))
+    #expect(!model.setupInProgress)
+    await model.health.refreshForGuide()
+    #expect(calls == [["doctor", "--json"]])
+    await model.health.refresh()
+    #expect(calls.count == 2)
+    model.health.reset()
+    await model.health.refreshForGuide()
+    #expect(calls.count == 3)
+    let unknown = try JSONDecoder().decode(DoctorReport.self, from: Data(#"{"schemaVersion":"1.0.0","checks":[]}"#.utf8))
+    #expect(GettingStartedStage(unknown) == .unavailable)
+    let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let existing = try JSONDecoder().decode(DoctorReport.self, from: Data(contentsOf: url))
+    #expect(GettingStartedStage(existing) == .configured)
+    #expect(!GettingStartedStage(existing).shouldIntroduce)
+}
+
+@MainActor @Test func documentationPreviewDoesNotChangeAnotherSetupWindow() throws {
+    let previewSuite = UUID().uuidString
+    let setupSuite = UUID().uuidString
+    let previewDefaults = try #require(UserDefaults(suiteName: previewSuite))
+    let setupDefaults = try #require(UserDefaults(suiteName: setupSuite))
+    defer {
+        previewDefaults.removePersistentDomain(forName: previewSuite)
+        setupDefaults.removePersistentDomain(forName: setupSuite)
+    }
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let setup = UsageModel(configHomeOverride: "", pathDefaults: setupDefaults)
+    let original = setup.fixtureURL
+    let preview = UsageModel(configHomeOverride: "", pathDefaults: previewDefaults, previewFixture: fixture)
+    preview.edgeDockPinned = true
+    #expect(preview.fixtureURL == fixture)
+    #expect(setup.fixtureURL == original)
+    #expect(previewDefaults.bool(forKey: "edgeDockPinned"))
+    #expect(setupDefaults.object(forKey: "edgeDockPinned") == nil)
 }

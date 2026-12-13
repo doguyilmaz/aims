@@ -29,7 +29,11 @@ final class EdgeDockController: NSObject {
         self.model = model
         self.openOverview = openOverview
         self.closeOverview = closeOverview
-        options.visibilityDidChange = { [weak self] in self?.pointerChanged(animated: false) }
+        options.visibilityDidChange = { [weak self] in
+            guard let self else { return }
+            self.model?.holdOrder(.options, self.options.isPresented)
+            self.pointerChanged(animated: false)
+        }
         dock = makePanel(title: "Aims Edge Dock")
         // Pointer-only Dock actions must not steal keyboard focus from the active app.
         dock?.becomesKeyOnlyIfNeeded = true
@@ -63,12 +67,12 @@ final class EdgeDockController: NSObject {
         } else {
             let host = NSHostingView(rootView: root)
             dockHostingView = host
-            dock.contentView = host
+            dock.setDockContent(host)
         }
-        handle?.contentView = NSHostingView(
+        handle?.setDockContent(NSHostingView(
             rootView: EdgeDockHandleView(
                 side: model.edgeDockSide, style: model.edgeDockMarkerStyle, size: model.edgeDockSize,
-                reveal: { [weak self] in self?.reveal() }))
+                reveal: { [weak self] in self?.reveal() })))
     }
 
     var overviewAnchor: UsageOverviewAnchor? {
@@ -96,6 +100,7 @@ final class EdgeDockController: NSObject {
             options.close()
             dismissPeek()
             pointerMonitor.stop()
+            model?.holdOrder(.dock, false)
             dock?.orderOut(nil)
             handle?.orderOut(nil)
         }
@@ -239,7 +244,7 @@ final class EdgeDockController: NSObject {
             let host = UsageRoundedHostingView(
                 rootView: root, cornerRadius: model.edgeDockSize.peekCornerRadius)
             peekHostingView = host
-            peek.contentView = host
+            peek.setDockContent(host)
         }
     }
 

@@ -50,17 +50,17 @@ func TestDetect(t *testing.T) {
 			t.Errorf("Detect(%s) = %v, want %v", exe, got, want)
 		}
 	}
-	if UpgradeCommand(Manual, "linux", "/x") != nil || len(UpgradeCommand(Homebrew, "darwin", "/x")) != 2 {
+	if UpgradeCommand(Manual, "linux", "/x", "v1.2.3") != nil || len(UpgradeCommand(Homebrew, "darwin", "/x", "v1.2.3")) != 2 {
 		t.Error("upgrade commands")
 	}
-	if got := UpgradeCommand(Homebrew, "darwin", "")[1]; got[len(got)-1] != "doguyilmaz/tap/aims" {
+	if got := UpgradeCommand(Homebrew, "darwin", "", "v1.2.3")[1]; got[len(got)-1] != "doguyilmaz/tap/aims" {
 		t.Errorf("the cask is named in full: %q", got)
 	}
-	got := UpgradeCommand(Script, "linux", "/home/it's/bin")[0]
+	got := UpgradeCommand(Script, "linux", "/home/it's/bin", "v1.2.3")[0]
 	if got[0] != "sh" || got[len(got)-1] != "/home/it's/bin" {
 		t.Errorf("script: %q", got)
 	}
-	if got := UpgradeCommand(Script, "windows", `C:\a`)[0]; got[0] != "powershell" || !strings.Contains(got[3], `$env:AIMS_BIN_DIR='C:\a'; irm `) {
+	if got := UpgradeCommand(Script, "windows", `C:\a`, "v1.2.3")[0]; got[0] != "powershell" || !strings.Contains(got[3], `$env:AIMS_BIN_DIR='C:\a'; $env:AIMS_VERSION='v1.2.3'; irm `) {
 		t.Errorf("script on windows: %q", got)
 	}
 }
@@ -128,10 +128,24 @@ func TestUpgradeDoesNotRunPartialDownloads(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	marker := filepath.Join(dir, "ran")
 	t.Setenv("MARKER", marker)
-	s := UpgradeCommand(Script, "linux", dir)[0]
+	s := UpgradeCommand(Script, "linux", dir, "v1.2.3")[0]
 	err := exec.Command(s[0], s[1:]...).Run()
 	_, statErr := os.Stat(marker)
 	if err == nil || !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("partial installer ran or transfer failure was hidden: %v", err)
+	}
+}
+
+func TestUpgradePinsInstallerAndPayload(t *testing.T) {
+	for _, platform := range []string{"windows", "darwin", "linux"} {
+		for _, tag := range []string{"", "main", "v1.2", "v1.2.3/other", "v1.2.3-rc.1"} {
+			if UpgradeCommand(Script, platform, "bin", tag) != nil {
+				t.Fatalf("accepted %q", tag)
+			}
+		}
+		s := strings.Join(UpgradeCommand(Script, platform, "bin", "v1.2.3")[0], " ")
+		if !strings.Contains(s, "/v1.2.3/scripts/install.") || !strings.Contains(s, "AIMS_VERSION") || strings.Count(s, "v1.2.3") != 2 {
+			t.Fatal(s)
+		}
 	}
 }

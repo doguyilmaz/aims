@@ -13,7 +13,9 @@ public struct UsagePoint: Decodable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         var container = try decoder.unkeyedContainer()
-        date = Date(timeIntervalSince1970: try container.decode(Double.self))
+        // History timestamps are Unix seconds, outside the decoder's Date strategy.
+        let offset = decoder.userInfo[.previewDateOffset] as? TimeInterval ?? 0
+        date = Date(timeIntervalSince1970: try container.decode(Double.self) + offset)
         percent = try container.decode(Double.self)
     }
 }
@@ -65,6 +67,21 @@ public struct UsageTrend: Equatable, Sendable {
     /// A single point is not a trend.
     public var isVisible: Bool { points.count >= 2 }
     public var peak: Double? { points.map(\.percent).max() }
+
+    /// Snap to an actual measurement. Interpolating across resets would invent values.
+    public func nearestSample(to date: Date) -> UsagePoint? {
+        guard isVisible, date >= start, date <= end else { return nil }
+        var lower = 0
+        var upper = points.count
+        while lower < upper {
+            let mid = lower + (upper - lower) / 2
+            if points[mid].date < date { lower = mid + 1 } else { upper = mid }
+        }
+        guard lower > 0 else { return points.first }
+        guard lower < points.count else { return points.last }
+        let before = points[lower - 1], after = points[lower]
+        return date.timeIntervalSince(before.date) <= after.date.timeIntervalSince(date) ? before : after
+    }
 
     /// "7d trend, peak 82%".
     public func accessibilityLabel(window label: String) -> String {

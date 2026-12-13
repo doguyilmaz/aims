@@ -137,6 +137,8 @@ type Row struct {
 	ID      string        `json:"id,omitempty"`
 	Name    string        `json:"name"`
 	Windows []tool.Window `json:"windows"`
+	// LimitKind identifies the reported allowance, not the subscription tier.
+	LimitKind string `json:"limitKind,omitempty"`
 	// Detail is the amount behind the percentage, "$33.50 of $50".
 	Detail string  `json:"detail,omitempty"`
 	Amount *Amount `json:"amount,omitempty"`
@@ -156,6 +158,7 @@ type Status struct {
 	// Profile names the reading's profile; "" is the tool's own login while
 	// no profile adopted it.
 	Profile  string `json:"profile,omitempty"`
+	Held     bool   `json:"-"`
 	existing bool
 	Reading
 }
@@ -246,7 +249,7 @@ func Cached() []Status {
 		if t.profile != "" {
 			title += " · " + t.profile
 		}
-		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, existing: t.key == t.m.ID(), Reading: observedReading(cache[t.key])})
+		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, Held: t.prof != nil && t.prof.Held, existing: t.key == t.m.ID(), Reading: observedReading(cache[t.key])})
 	}
 	return out
 }

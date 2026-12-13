@@ -5,28 +5,85 @@ import UsageCore
 @MainActor @Observable
 final class UsageModel {
     let updater = AppUpdater()
-    var snapshot: UsageSnapshot? { didSet { presentationDidChange?() } }
-    var presentationDidChange: (@MainActor () -> Void)?
-    var providerOrder = UserDefaults.standard.stringArray(forKey: "providerOrder") ?? [] {
+    let analytics = AnalyticsStore()
+    var snapshot: UsageSnapshot? {
         didSet {
-            UserDefaults.standard.set(providerOrder, forKey: "providerOrder")
+            summaryDate = Date()
             presentationDidChange?()
         }
     }
-    /// Providers the user hid from the menu, overview and Edge Dock. Display-only: aims still fetches them.
-    var hiddenProviders = Set(UserDefaults.standard.stringArray(forKey: "hiddenProviders") ?? []) {
+    var presentationDidChange: (@MainActor () -> Void)?
+    var providerOrder: [String] {
         didSet {
-            UserDefaults.standard.set(hiddenProviders.sorted(), forKey: "hiddenProviders")
+            pathDefaults.set(providerOrder, forKey: "providerOrder")
+            presentationDidChange?()
+        }
+    }
+    var quotaOrder: QuotaOrder {
+        didSet {
+            pathDefaults.set(quotaOrder.rawValue, forKey: "quotaOrder")
+            refreshDisplayOrder()
+        }
+    }
+    var quotaPeriod: QuotaPeriod {
+        didSet {
+            pathDefaults.set(quotaPeriod.rawValue, forKey: "quotaPeriod")
+            refreshDisplayOrder()
+        }
+    }
+
+    // Freeze positions only. A new snapshot must still replace the readings.
+    enum Interaction { case dock, peek, options, overview, providers }
+    private var interactions: Set<Interaction> = []
+    private var heldOrder: [String]?
+
+    func holdOrder(_ reason: Interaction, _ active: Bool) {
+        if active {
+            if interactions.isEmpty && quotaOrder != .manual { heldOrder = rankedProviders.map(\.id) }
+            interactions.insert(reason)
+        } else if interactions.remove(reason) != nil, interactions.isEmpty {
+            heldOrder = nil
+        }
+    }
+
+    private func refreshDisplayOrder() {
+        heldOrder = interactions.isEmpty || quotaOrder == .manual ? nil : rankedProviders.map(\.id)
+        presentationDidChange?()
+    }
+
+    func orderingBasis(_ provider: UsageProvider) -> (row: UsageRow, point: QuotaPoint)? {
+        guard error == nil else { return nil }
+        return quotaOrder.best(in: provider, account: dockAccount(for: provider), period: quotaPeriod, now: summaryDate)
+    }
+
+    private var rankedProviders: [UsageProvider] {
+        guard quotaOrder != .manual else { return orderedProviders }
+        return orderedProviders.map { ($0, orderingBasis($0)?.point) }
+            .sorted { quotaOrder.precedes($0.1, $1.1) }.map(\.0)
+    }
+
+    var presentedProviders: [UsageProvider] {
+        guard let heldOrder else { return rankedProviders }
+        return orderedProviders.sorted {
+            (heldOrder.firstIndex(of: $0.id) ?? .max) < (heldOrder.firstIndex(of: $1.id) ?? .max)
+        }
+    }
+
+    /// Providers the user hid from the menu, overview and Edge Dock. Display-only: aims still fetches them.
+    var hiddenProviders: Set<String> {
+        didSet {
+            pathDefaults.set(hiddenProviders.sorted(), forKey: "hiddenProviders")
             presentationDidChange?()
         }
     }
     /// Discovered providers in the user's order, including those switched off in Settings.
     var orderedProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
     var displayProviders: [UsageProvider] {
-        snapshot?.displayProviders(order: providerOrder, hidden: hiddenProviders) ?? []
+        presentedProviders.filter { !hiddenProviders.contains($0.id) }
     }
     /// True when usage loaded with providers but the user hid all of them.
     var allProvidersHidden: Bool { displayProviders.isEmpty && !orderedProviders.isEmpty }
+    @ObservationIgnored var settingsOpened = false
     /// Settings section to show the next time the Settings window appears.
     var requestedSettingsSection: UsageSettingsSection?
 
@@ -37,6 +94,7 @@ final class UsageModel {
     }
 
     func moveProviders(from source: IndexSet, to destination: Int) {
+        guard quotaOrder == .manual else { return }
         var ids = orderedProviders.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
         let discovered = Set(ids)
@@ -50,8 +108,28 @@ final class UsageModel {
     var dockConfigurationDidChange: (@MainActor () -> Void)?
     var dockPositionDidChange: (@MainActor () -> Void)?
     var dockBehaviorDidChange: (@MainActor () -> Void)?
-    var dockProvider: String?
+    var dockProvider: String? {
+        didSet { holdOrder(.peek, dockProvider != nil) }
+    }
     var dockPeekPinned = false
+    private(set) var showInDock: Bool
+    private(set) var dockIconFailed = false
+
+    func restoreDockIcon(apply: (Bool) -> Bool) {
+        dockIconFailed = !apply(showInDock)
+        if dockIconFailed { showInDock.toggle() }
+    }
+
+    func setDockIcon(_ visible: Bool, apply: (Bool) -> Bool) {
+        dockIconFailed = !apply(visible)
+        guard !dockIconFailed else { return }
+        showInDock = visible
+        pathDefaults.set(visible, forKey: "showInDock")
+    }
+
+    var showDockTokens: Bool {
+        didSet { pathDefaults.set(showDockTokens, forKey: "showDockTokens") }
+    }
     var dockDisplays: [DockDisplay] = []
     var edgeDockDisplay = DockDisplaySelection(savedValue: UserDefaults.standard.string(forKey: "edgeDockDisplay")) {
         didSet {
@@ -59,9 +137,9 @@ final class UsageModel {
             dockConfigurationDidChange?()
         }
     }
-    var edgeDockPinned = UserDefaults.standard.bool(forKey: "edgeDockPinned") {
+    var edgeDockPinned: Bool {
         didSet {
-            UserDefaults.standard.set(edgeDockPinned, forKey: "edgeDockPinned")
+            pathDefaults.set(edgeDockPinned, forKey: "edgeDockPinned")
             dockBehaviorDidChange?()
         }
     }
@@ -75,10 +153,10 @@ final class UsageModel {
     {
         didSet { UserDefaults.standard.set(edgeDockWindowFocus, forKey: "edgeDockWindowFocus") }
     }
-    private var edgeDockAccountFocus =
-        UserDefaults.standard.dictionary(forKey: "edgeDockAccountFocus") as? [String: String] ?? [:]
-    {
-        didSet { UserDefaults.standard.set(edgeDockAccountFocus, forKey: "edgeDockAccountFocus") }
+    private var edgeDockAccountFocus: [String: String] {
+        didSet {
+            pathDefaults.set(edgeDockAccountFocus, forKey: "edgeDockAccountFocus")
+        }
     }
     var edgeDockResetThresholds = DockResetThresholds.remembered(in: .standard) {
         didSet {
@@ -101,11 +179,9 @@ final class UsageModel {
             dockConfigurationDidChange?()
         }
     }
-    var edgeDockSize =
-        EdgeDockSize(rawValue: UserDefaults.standard.string(forKey: "edgeDockSize") ?? "") ?? .standard
-    {
+    var edgeDockSize: EdgeDockSize {
         didSet {
-            UserDefaults.standard.set(edgeDockSize.rawValue, forKey: "edgeDockSize")
+            pathDefaults.set(edgeDockSize.rawValue, forKey: "edgeDockSize")
             dockConfigurationDidChange?()
         }
     }
@@ -134,20 +210,18 @@ final class UsageModel {
     var isRefreshing = false
     var overviewPresentation: UsageOverviewPresentation = .hidden {
         didSet {
+            if !overviewPresentation.isVisible { holdOrder(.overview, false) }
             if overviewPresentation != oldValue { dockBehaviorDidChange?() }
             if overviewPresentation.isVisible && !oldValue.isVisible { readHistoryIfDue() }
         }
     }
-    /// The last 14 days of every window. It is read with `--history` when the overview opens and on a
-    /// cached read, at most every `historyInterval`, and kept between the lighter one-minute reads.
+    /// The overview and standard Dock details share the last 14 days of each window.
+    /// Cached reads include history at most every `historyInterval`.
     private(set) var history = UsageHistory.empty
     static let historyInterval: Duration = .seconds(15 * 60)
     private var lastHistoryRead: ContinuousClock.Instant?
     private var historyDue: Bool {
         lastHistoryRead.map { ContinuousClock.now >= $0.advanced(by: Self.historyInterval) } ?? true
-    }
-    var slimScrollbars = UserDefaults.standard.object(forKey: "slimScrollbars") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(slimScrollbars, forKey: "slimScrollbars") }
     }
     private(set) var configHome: String
     private(set) var additionalPaths: String
@@ -164,6 +238,11 @@ final class UsageModel {
 
     enum SetupStep: String {
         case tools, accounts, shell, keepalive
+    }
+
+    func skipSetup() {
+        setupInProgress = false
+        setupSkipped = true
     }
 
     func resetSetup() {
@@ -210,13 +289,24 @@ final class UsageModel {
     private var retryProviderRefreshAt: ContinuousClock.Instant?
     private var providerFailures = 0
     private var providerRefreshError: String?
+    private let previewFixture: URL?
     private let commandRunner: (@MainActor ([String]) async throws -> Data)?
 
     init(
         configHomeOverride: String? = nil, pathDefaults: UserDefaults = .standard,
-        commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
+        previewFixture: URL? = nil, commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        self.previewFixture = previewFixture
+        quotaOrder = QuotaOrder(rawValue: pathDefaults.string(forKey: "quotaOrder") ?? "") ?? .manual
+        quotaPeriod = QuotaPeriod(rawValue: pathDefaults.string(forKey: "quotaPeriod") ?? "") ?? .long
+        edgeDockAccountFocus = pathDefaults.dictionary(forKey: "edgeDockAccountFocus") as? [String: String] ?? [:]
+        providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
+        hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
+        edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
+        edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
+        showInDock = pathDefaults.bool(forKey: "showInDock")
+        showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true
         setupSkipped = pathDefaults.bool(forKey: "setupSkipped")
         let skippedSteps = pathDefaults.stringArray(forKey: "skippedSetupSteps") ?? []
         skippedSetupSteps = Set(skippedSteps.compactMap(SetupStep.init(rawValue:)))
@@ -289,6 +379,8 @@ final class UsageModel {
                 live: false, configHome: selectedHome, additionalPaths: additionalPaths, executablePath: executablePath,
                 history: true)
             try Task.checkCancellation()
+            analytics.reset()
+            if selectedHome != self.configHome { sessions = nil }
             self.configHome = selectedHome
             self.additionalPaths = additionalPaths
             self.executablePath = executablePath
@@ -297,7 +389,6 @@ final class UsageModel {
             pathDefaults.set(executablePath, forKey: "executablePath")
             snapshot = candidate
             keepHistory(of: candidate)
-            summaryDate = Date()
             providerRefreshError = nil
             error = nil
             providerFailures = 0
@@ -330,6 +421,7 @@ final class UsageModel {
 
     var fixtureURL: URL? {
         if isDemo { return nil }
+        if let previewFixture { return previewFixture }
         if let path = ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "usage-preview", withExtension: "json")
@@ -357,9 +449,11 @@ final class UsageModel {
         return nil
     }
 
-    var menuSummary: String? {
+    var menuSummary: String? { menuReading?.label }
+
+    var menuReading: MenuSummary? {
         guard showMenuPercent else { return nil }
-        return MenuSummary.value(snapshot: snapshot, now: summaryDate, globalError: error, hidden: hiddenProviders)
+        return MenuSummary.highest(snapshot: snapshot, now: summaryDate, globalError: error, hidden: hiddenProviders)
     }
 
     @ObservationIgnored private var sessions: SessionsModel?
@@ -367,10 +461,11 @@ final class UsageModel {
     /// The open sessions the dashboard lists, made on first use.
     func sessionsModel() -> SessionsModel {
         if let sessions { return sessions }
+        let sourceHome = configHome
         let made =
             sessionsFixtureURL.map { SessionsModel.preview(sessions: $0, status: statusFixtureURL) }
             ?? SessionsModel { [weak self] arguments in
-                guard let self else { throw CancellationError() }
+                guard let self, self.configHome == sourceHome else { throw CancellationError() }
                 return try await self.runAims(arguments)
             }
         sessions = made
@@ -418,13 +513,13 @@ final class UsageModel {
         await readSnapshot(live: true, provider: provider, preserveRefreshError: false)
     }
 
-    /// Opening the overview reads the history when the kept one is older than `historyInterval`.
+    /// Opening a panel with trends requests a cached read only if its history is due.
     func readHistoryIfDue() {
         guard historyDue, !isRefreshing, !shuttingDown else { return }
         Task { await reloadCached() }
     }
 
-    private func keepHistory(of reading: UsageSnapshot) {
+    func keepHistory(of reading: UsageSnapshot) {
         var history = reading.history ?? .empty
         history.asOf = reading.generatedAt
         self.history = history
@@ -447,7 +542,6 @@ final class UsageModel {
             try Task.checkCancellation()
             snapshot = reading
             if readsHistory { keepHistory(of: reading) }
-            summaryDate = Date()
             if live && provider == nil {
                 providerFailures = 0
                 retryProviderRefreshAt = nil
@@ -469,7 +563,13 @@ final class UsageModel {
         live: Bool, provider: String? = nil, configHome: String, additionalPaths: String, executablePath: String,
         history: Bool = false, force: Bool = false
     ) async throws -> UsageSnapshot {
-        if commandRunner == nil, let fixtureURL { return try UsageSnapshot.decode(Data(contentsOf: fixtureURL)) }
+        if commandRunner == nil, let fixtureURL {
+            let data = try Data(contentsOf: fixtureURL)
+            if ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] == nil {
+                return try UsageSnapshot.decodePreview(data, now: Date())
+            }
+            return try UsageSnapshot.decode(data)
+        }
         // `aims usage <provider> --json` reports only that provider, so the full snapshot is read afterwards from cache.
         if let provider {
             _ = try await runCommand(

@@ -12,6 +12,7 @@ struct EdgeDockMarkerPicker: View {
                 } label: {
                     HStack(spacing: 5) {
                         EdgeDockMarkerView(style: style, side: model.edgeDockSide, size: .mini)
+                            .environment(\.usageOpaqueSurface, true)
                             .scaleEffect(0.65).frame(width: 18, height: 22)
                         Text(style.title).font(.caption.weight(selected ? .semibold : .regular))
                             .lineLimit(1)

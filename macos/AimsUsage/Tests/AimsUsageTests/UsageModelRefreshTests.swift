@@ -254,3 +254,19 @@ import UsageCore
     #expect(model.error == nil)
     #expect(model.history.rows.isEmpty)
 }
+
+@MainActor @Test func macDockOptInIsIndependentAndPersistsOnlyWhenAccepted() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func reopen() -> UsageModel { UsageModel(configHomeOverride: "", pathDefaults: defaults) }
+    let model = reopen()
+    #expect(!model.showInDock)
+    model.setDockIcon(true) { $0 }
+    #expect(model.showInDock && reopen().showInDock)
+    model.setDockIcon(false) { _ in false }
+    #expect(model.dockIconFailed && model.showInDock && reopen().showInDock)
+    model.setDockIcon(false) { !$0 }
+    #expect(!model.dockIconFailed && !reopen().showInDock)
+    #expect(defaults.object(forKey: "showDockTokens") == nil)
+}

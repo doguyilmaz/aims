@@ -363,3 +363,8 @@ Prints the completion script for `bash`, `zsh`, `fish` or `powershell`.
 | `2` | A command-line mistake, or an unknown profile |
 | `130` | Cancelled with Ctrl+C |
 | other | `aims claude` and `aims codex` exit with the tool's own code |
+
+
+## Local token analytics
+
+Use `aims tokens enable` to opt in. `aims tokens today`, `aims tokens week` and `aims tokens month` select common ranges. Combine `--days 30`, `--group provider|model|account|project|session`, `--provider codex` and `--json` for reports. See [Local analytics](../analytics) for budgets, privacy and removal.

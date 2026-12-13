@@ -49,6 +49,9 @@ func newUpgradeCmd(version string) *cobra.Command {
 			}
 			switch {
 			case err != nil:
+				if method == release.Script {
+					return fmt.Errorf("could not verify the installer release: %w", err)
+				}
 				ui.Warn("could not check for a new release: %v", err)
 			case releaseTag.MatchString(version) && release.Compare(version, latest) >= 0:
 				ui.Done("aims %s is the latest release", version)
@@ -56,7 +59,7 @@ func newUpgradeCmd(version string) *cobra.Command {
 			default:
 				ui.Info("aims %s is available (you have %s)", latest, version)
 			}
-			steps := release.UpgradeCommand(method, runtime.GOOS, filepath.Dir(exe))
+			steps := release.UpgradeCommand(method, runtime.GOOS, filepath.Dir(exe), latest)
 			if len(steps) == 0 {
 				ui.Info("this copy was installed by hand; get the new one with:")
 				fmt.Println("  " + ui.Kbd(ui.Out, release.InstallLine(runtime.GOOS)))

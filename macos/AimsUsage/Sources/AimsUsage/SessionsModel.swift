@@ -30,10 +30,16 @@ final class SessionsModel {
     }
 
     /// Reads the sessions now and every interval until cancelled: while the dashboard shows.
-    func watch() async {
+    func watch(refresh: @MainActor () async -> Void = {}) async {
         var first = true
+        var recentlyRunning = false
         while !Task.isCancelled {
             await load(accounts: first)
+            let running = sessions.contains { $0.isWatched && $0.state == .running }
+            if !Task.isCancelled && (running || recentlyRunning || first && sessions.contains(where: \.isWatched)) {
+                await refresh()
+            }
+            recentlyRunning = running
             first = false
             do { try await Task.sleep(for: Self.interval) } catch { return }
         }
@@ -68,7 +74,12 @@ final class SessionsModel {
 
     /// Asks the session's aims to move its conversation to profile (aims move --session).
     func move(_ session: SessionStatus, to profile: String) async {
-        guard !readOnly, session.isWatched, !moving.contains(session.pid) else { return }
+        guard !readOnly, error == nil, session.isWatched, !moving.contains(session.pid),
+              sessions.contains(where: {
+                  $0.pid == session.pid && $0.started == session.started && $0.tool == session.tool
+                      && $0.profile == session.profile && $0.conversation == session.conversation && $0.isWatched
+                      && $0.state != .moving
+              }) else { return }
         moving.insert(session.pid)
         defer { moving.remove(session.pid) }
         do {

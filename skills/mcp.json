@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "aims": {
+      "command": "aims",
+      "args": [
+        "mcp"
+      ],
+      "env_vars": [
+        "AIMS_SESSION_PROFILE",
+        "AIMS_RUN_NESTED",
+        "AIMS_RUN",
+        "AIMS_HOME",
+        "AIMS_CLAUDE_PROFILE",
+        "AIMS_CLAUDE_BIN",
+        "CLAUDE_CONFIG_DIR",
+        "AIMS_CODEX_PROFILE",
+        "AIMS_CODEX_BIN",
+        "CODEX_HOME"
+      ],
+      "tool_timeout_sec": 3660
+    }
+  }
+}
