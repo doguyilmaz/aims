@@ -13,7 +13,6 @@ import (
 	"github.com/doguyilmaz/aims"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
-	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
@@ -130,7 +129,7 @@ func refreshServers(ctx context.Context, cfg *config.Config, a tool.Adapter) []S
 			continue
 		}
 		if err == nil {
-			if profiles.Bin(a) == "" {
+			if _, local := a.(tool.MCPRefresher); !local && h.Bin == "" {
 				err = fmt.Errorf("CLI unavailable; check PATH or %s", a.Layout().BinEnv)
 			} else {
 				err = updateMCP(ctx, a, h, server, false)

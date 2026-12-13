@@ -67,7 +67,7 @@ Skill updates preserve previous text in a private `.aims-skill-*.bak` beside the
 
 Run `aims update` from the CLI on PATH. It refreshes existing integrations even when the CLI is current. Use `aims setup --refresh` to do just the local refresh, or `aims setup --refresh --tools codex` to limit it to one client. Neither refresh installs missing entries. Edited skills and custom commands stay in place. Recognized older skills and managed Codex environment and timeout settings are updated. Claude Code launches the updated server through its existing registration. Restart active clients to pick up changes.
 
-An explicit MCP setup for a named client requires its executable. If detection fails, check PATH or set `AIMS_CODEX_BIN` or `AIMS_CLAUDE_BIN` to the executable path, then rerun setup. Skill-only setup works without either client. If you set `CODEX_HOME` yourself, ensure the directory exists before running native Codex plugin commands.
+Refreshing an existing managed Codex entry works even when Codex is temporarily unavailable. An explicit MCP setup for a named client requires its executable. If detection fails, check PATH or set `AIMS_CODEX_BIN` or `AIMS_CLAUDE_BIN` to the executable path, then rerun setup. Skill-only setup works without either client. If you set `CODEX_HOME` yourself, ensure the directory exists before running native Codex plugin commands.
 
 ## Optional plugins
 

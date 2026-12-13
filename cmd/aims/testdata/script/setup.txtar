@@ -72,7 +72,9 @@ exec aims doctor
 ! stdout 'from another aims version'
 
 cp quoted-codex.toml $HOME/.codex/config.toml
+env AIMS_CODEX_BIN=missing-codex-binary
 exec aims setup --refresh --tools codex
+env AIMS_CODEX_BIN=
 grep 'tool_timeout_sec = 3660' $HOME/.codex/config.toml
 grep 'mcp_servers.other' $HOME/.codex/config.toml
 exec aims setup --refresh
