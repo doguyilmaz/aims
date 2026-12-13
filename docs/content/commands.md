@@ -288,6 +288,7 @@ When a new version of aims can add something you were never asked about, the nex
 | --- | --- |
 | `--all` | Skill, MCP server, status line, shell integration and keepalive |
 | `--no-skill`, `--no-mcp` | Skip one |
+| `--refresh` | Refresh existing managed skills and Codex MCP settings locally. May be combined with `--tools`. |
 | `--statusline` | Show the account and plan usage in Claude Code's status line |
 | `--shell [name]` | Add the shell integration to your shell's startup file |
 | `--keepalive` | Renew logins in the background; see [`aims keepalive`](#aims-keepalive-onoff) |
@@ -348,7 +349,7 @@ If a native logout fails or its executable is unavailable, wipe stops with that 
 
 ### `aims upgrade`
 
-Upgrades aims with the tool that installed it, then replaces an Aims Usage older than the latest release, or older than this aims when the release lookup fails. It runs in the foreground even after a background app update. Alias: `aims update`. `--check` only prints the commands.
+Upgrades aims with the tool that installed it, then replaces an Aims Usage older than the latest release, or older than this aims when the release lookup fails. It runs in the foreground even after a background app update. You can also use `aims update`. The CLI on PATH runs `aims setup --refresh` after a successful update or when already current. `--check` skips maintenance and only previews the upgrade.
 
 ### `aims completion <shell>`
 

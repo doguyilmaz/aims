@@ -6,6 +6,7 @@ package tool
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -489,6 +490,13 @@ type MCPServer struct {
 // nil when it is complete or absent, and an error when settings cannot be read.
 type MCPAuditor interface {
 	MCPMissing(h Home, s MCPServer) ([]string, error)
+}
+
+var ErrCustomMCP = errors.New("customized MCP entry")
+
+// MCPRefresher updates existing managed entries without creating new ones.
+type MCPRefresher interface {
+	RefreshMCP(context.Context, Home, MCPServer) error
 }
 
 // MCPConfigLocator identifies settings to preserve before a provider changes

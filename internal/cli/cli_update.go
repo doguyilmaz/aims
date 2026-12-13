@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,6 +62,17 @@ func terminalCLIUpgrade(ctx context.Context, version, path string) [][]string {
 	return release.UpgradeCommand(method, runtime.GOOS, filepath.Dir(real), version)
 }
 
+// The package manager may have replaced the running binary and its embedded skill.
+func refreshAfterUpgrade(ctx context.Context, launcher string, log io.Writer) error {
+	cmd := exec.CommandContext(ctx, launcher, "setup", "--refresh")
+	cmd.Env = append(os.Environ(), "AIMS_NO_UPDATE_CHECK=1", "AIMS_NO_APP_UPDATE=1")
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("integration refresh failed: %w; retry with aims setup --refresh", err)
+	}
+	return nil
+}
+
 func newCLIUpdateCmd() *cobra.Command {
 	var now bool
 	cmd := &cobra.Command{
@@ -84,7 +96,7 @@ func newCLIUpdateCmd() *cobra.Command {
 					return exitError{1}
 				}
 			}
-			return nil
+			return refreshAfterUpgrade(cmd.Context(), path, log)
 		},
 	}
 	cmd.Flags().BoolVar(&now, "now", false, "upgrade in this process")

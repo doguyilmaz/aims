@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/doguyilmaz/aims"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/testutil"
@@ -95,5 +96,74 @@ func TestNpmLauncherMatchesOnlyItsOwnInstall(t *testing.T) {
 	}
 	if !npmLauncher(launcher, native) || npmLauncher(filepath.Join(t.TempDir(), filepath.Base(launcher)), native) || npmLauncher(launcher, filepath.Join(prefix, "bin", "aims")) {
 		t.Fatal("npm ownership mismatch")
+	}
+}
+
+func TestRefreshOnlyTouchesExistingBundledSkills(t *testing.T) {
+	testutil.Sandbox(t)
+	cfg, err := config.Update(func(c *config.Config) error {
+		c.EnsureHub("codex")
+		c.EnsureHub("claude")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex := filepath.Join(cfg.Tools["codex"].Hub, "skills", "aims", "SKILL.md")
+	claude := filepath.Join(cfg.Tools["claude"].Hub, "skills", "aims", "SKILL.md")
+	old, err := os.ReadFile("testdata/skill-v0.4.6.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, codex, string(old))
+	testutil.Write(t, claude, "custom")
+	for range 2 {
+		steps, err := RefreshIntegrations(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range steps {
+			if s.Err != nil {
+				t.Fatal(s.Err)
+			}
+		}
+		if testutil.Read(t, codex) != aims.Skill || testutil.Read(t, claude) != "custom" {
+			t.Fatal("skill ownership mismatch")
+		}
+	}
+	backups, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(codex)), ".aims-skill-*.bak"))
+	if len(backups) != 1 || testutil.Read(t, backups[0]) != string(old) {
+		t.Fatal("expected one backup")
+	}
+	if err := os.Remove(codex); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshIntegrations(t.Context(), []tool.ID{"codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(codex); !os.IsNotExist(err) {
+		t.Fatal("restored removed skill")
+	}
+}
+
+func TestRefreshLeavesExternallyManagedMCPAlone(t *testing.T) {
+	home := testutil.Sandbox(t)
+	cfg, err := config.Update(func(c *config.Config) error { c.EnsureHub("codex"); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "settings", "codex.toml")
+	contents := "[mcp_servers.aims]\ncommand='aims'\nargs=['mcp']\n"
+	testutil.Write(t, target, contents)
+	link := filepath.Join(cfg.Tools["codex"].Hub, "config.toml")
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	steps, err := RefreshIntegrations(t.Context(), []tool.ID{"codex"})
+	if err != nil || len(steps) > 0 || testutil.Read(t, target) != contents {
+		t.Fatalf("external MCP settings: %v %v", steps, err)
 	}
 }

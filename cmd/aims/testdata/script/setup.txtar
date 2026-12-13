@@ -1,5 +1,12 @@
 [windows] skip 'the previous status line is a shell script'
 
+env AIMS_CODEX_BIN=missing-codex-binary
+! exec aims setup --tools codex --no-skill
+stderr 'CLI not found.*AIMS_CODEX_BIN'
+! exists $HOME/.codex/config.toml
+! exec aims setup --refresh --no-skill
+env AIMS_CODEX_BIN=
+
 # Setup: a Claude Code login with its own status line, and Codex.
 exec claude auth login --email me@gmail.com
 exec codex login
@@ -49,7 +56,7 @@ exec aims doctor
 ! stdout 'MCP server is missing'
 
 # Starting a session brings what is installed up to this aims by itself: an
-# old skill and an old MCP entry.
+# customized skill stays intact and an old MCP entry is updated.
 cp quoted-codex.toml $HOME/.codex/config.toml
 ! exec aims doctor --check
 stdout 'Codex MCP server is missing env_vars and tool_timeout_sec'
@@ -58,10 +65,18 @@ exec aims codex@work
 grep 'tool_timeout_sec = 3660' $HOME/.codex/config.toml
 grep '\[mcp_servers\."aims"\] # existing integration' $HOME/.codex/config.toml
 grep '\[mcp_servers\.other\]' $HOME/.codex/config.toml
-! grep 'an older skill' $HOME/.codex/skills/aims/SKILL.md
+cmp OLD_SKILL $HOME/.codex/skills/aims/SKILL.md
+exec aims setup --no-mcp --tools codex
 exec aims doctor
 ! stdout 'MCP server is missing'
 ! stdout 'from another aims version'
+
+cp quoted-codex.toml $HOME/.codex/config.toml
+exec aims setup --refresh --tools codex
+grep 'tool_timeout_sec = 3660' $HOME/.codex/config.toml
+grep 'mcp_servers.other' $HOME/.codex/config.toml
+exec aims setup --refresh
+grep -count=1 'env_vars' $HOME/.codex/config.toml
 
 # Invalid config should be reported without its values or a rewrite.
 cp $HOME/.codex/config.toml working-codex.toml

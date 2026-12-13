@@ -24,9 +24,7 @@ func bundledSkill(content []byte) bool {
 	return previousSkillDigests[hex.EncodeToString(hash[:])]
 }
 
-// writeSkill preserves any previous text before replacing it. Externally
-// managed symlinks belong to their manager (for example lockstep or dotfiles).
-func managedSkill(path string) bool {
+func externallyManaged(path string) bool {
 	// Real cannot resolve a dangling link. Its absence is not permission to
 	// replace a path owned by a dotfiles/skill manager.
 	if fi := fsx.Lstat(path); fi != nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -43,7 +41,7 @@ func managedSkill(path string) bool {
 }
 
 func writeSkill(path string, content []byte) error {
-	if managedSkill(path) {
+	if externallyManaged(path) {
 		return fmt.Errorf("skill is managed through a symlink; update it through its owner: %s", fsx.Tildify(path))
 	}
 	old, err := os.ReadFile(path)

@@ -6,6 +6,8 @@ aliases: ["/docs/ai-integration/"]
 
 The skill teaches Claude Code and Codex how to use aims. The local MCP server lets them inspect account status, switch profiles and run tasks on another account. Review tool approvals before allowing a client to change accounts or run a prompt that uses quota.
 
+The server runs locally as `aims mcp` over stdio. No source checkout, background service or separate server download is required. Any MCP client can launch it with command `aims` and argument `mcp`. Use the absolute path to the installed executable if a desktop client has a different PATH. The skill is optional.
+
 ## Connect a client
 
 [Install the aims CLI](../installation) and the client first. Choose **one method per client**. If you selected the MCP server and skill during `aims init`, skip installation and restart the client.
@@ -61,9 +63,15 @@ Before setup, refresh or removal changes an MCP registration, aims retains a pri
 
 Skill updates preserve previous text in a private `.aims-skill-*.bak` beside the installed `aims` skill directory. Externally managed symlinks are left to their owner; uninstall recognizes previously bundled skill versions and keeps edited skills, backups and user additions. Automatic pre-session refresh shares the profile lifecycle lock with setup, logout, purge and clean, so an integration write cannot recreate a home after its removal transaction. `aims doctor --check` diagnoses stale skills and MCP settings without starting a provider session. Use the indicated setup command to update those integrations deliberately.
 
+## Keep integrations current
+
+Run `aims update` from the CLI on PATH. It refreshes existing integrations even when the CLI is current. Use `aims setup --refresh` to do just the local refresh, or `aims setup --refresh --tools codex` to limit it to one client. Neither refresh installs missing entries. Edited skills and custom commands stay in place. Recognized older skills and managed Codex environment and timeout settings are updated. Claude Code launches the updated server through its existing registration. Restart active clients to pick up changes.
+
+An explicit MCP setup for a named client requires its executable. If detection fails, check PATH or set `AIMS_CODEX_BIN` or `AIMS_CLAUDE_BIN` to the executable path, then rerun setup. Skill-only setup works without either client. If you set `CODEX_HOME` yourself, ensure the directory exists before running native Codex plugin commands.
+
 ## Optional plugins
 
-Both plugins include the same skill and local MCP server. The client needs `aims` on its PATH. Plugins leave profile creation, login, shell integration and analytics to you. Start a session with `aims claude` or `aims codex` for automatic failover.
+The client manages plugin updates. Each plugin includes a skill and configuration for launching the local MCP server. The client needs `aims` on its PATH. Plugins leave profile creation, login, shell integration and analytics to you. Start a session with `aims claude` or `aims codex` for automatic failover.
 
 Run the commands for your client in a terminal. Skip the first command if you already added the marketplace. Check that `aims@aims` is enabled in the list.
 

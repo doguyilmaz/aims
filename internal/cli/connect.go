@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ import (
 )
 
 func newSetupCmd() *cobra.Command {
-	var all, noSkill, noMCP, statusLine, keepAlive, trustHooks, app bool
+	var all, noSkill, noMCP, statusLine, keepAlive, trustHooks, app, refresh bool
 	var sh, only string
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -40,7 +41,8 @@ func newSetupCmd() *cobra.Command {
 			"session on its own (not part of --all: trusted hooks run outside the sandbox).",
 		Example: `aims setup --all
 aims setup --statusline --shell zsh
-aims setup --tools codex --no-skill`,
+aims setup --tools codex --no-skill
+aims setup --refresh`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if app {
@@ -66,6 +68,30 @@ aims setup --tools codex --no-skill`,
 			if err != nil {
 				return err
 			}
+			if refresh {
+				if cmd.Flags().NFlag() > 1 && !(cmd.Flags().Changed("tools") && cmd.Flags().NFlag() == 2) {
+					return fmt.Errorf("--refresh can only be combined with --tools")
+				}
+				steps, err := ops.RefreshIntegrations(cmd.Context(), ids)
+				if err != nil {
+					return err
+				}
+				if len(steps) == 0 {
+					ui.Done("no installed integrations need refreshing")
+				}
+				return reportSteps(steps, "")
+			}
+			if !noMCP {
+				for _, id := range ids {
+					a := tools.Get(id)
+					if profiles.Bin(a) == "" {
+						return fmt.Errorf("cannot set up %s MCP: CLI not found; check PATH or %s, or use --no-mcp for skill-only setup", id, a.Layout().BinEnv)
+					}
+				}
+				if len(ids) == 0 && noSkill && cmd.Flags().NFlag() == 1 && !slices.ContainsFunc(tools.All(), func(a tool.Adapter) bool { return profiles.Bin(a) != "" }) {
+					return errNoTools
+				}
+			}
 			in := ops.Integrations{Skill: !noSkill, MCP: !noMCP, StatusLine: statusLine || all, KeepAlive: keepAlive || all, TrustHooks: trustHooks}
 			if sh != "" || all {
 				s := shell.Detect()
@@ -88,6 +114,7 @@ aims setup --tools codex --no-skill`,
 	if desktop.Supported() {
 		cmd.Flags().BoolVar(&app, "app", false, "install the optional macOS menu bar and Edge Dock")
 	}
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh installed skills and managed MCP settings without adding integrations")
 	cmd.Flags().BoolVar(&all, "all", false, "everything: skill, MCP server, status line, shell integration and keepalive")
 	cmd.Flags().BoolVar(&keepAlive, "keepalive", false, "renew logins before they lapse unused")
 	cmd.Flags().BoolVar(&trustHooks, "trust-hooks", false, "run Codex's hooks without review when aims restarts a session on its own")
