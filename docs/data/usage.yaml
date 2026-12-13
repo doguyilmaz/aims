@@ -1,0 +1,87 @@
+panels:
+  title: Menu bar and Edge Dock
+  items:
+    - name: Provider details
+      image: aims-usage-hover
+      alt: Claude limits and reset times for two accounts, with a 14-day token history
+      caption: Hover over a provider for details. Click to keep the panel open.
+    - name: Overview
+      image: aims-usage-overview
+      alt: Menu bar overview showing six providers, account quotas, Kiro credits and an OpenCode budget
+      caption: Open the menu bar icon to compare all visible accounts.
+    - name: Dock options
+      image: aims-usage-options
+      alt: Claude account, usage window, percentage and reset warning controls
+      caption: Right-click a provider to choose which account and limit appear on the Dock.
+layouts:
+  title: Compare Edge Dock layouts
+  items:
+    - name: Orbit
+      image: aims-usage-edge-dock
+      caption: A ring and a percentage for each provider. This is the default layout.
+      attached: true
+    - name: Silk
+      image: dock-layouts/silk
+      caption: Icons and thin bars. Hover for exact values. Silk is 48 pt wide in Standard and 40 pt in Mini.
+    - name: Pulse
+      image: dock-layouts/pulse
+      caption: Compare percentages above horizontal bars.
+    - name: Tempo
+      image: dock-layouts/tempo
+      caption: See how long each limit has left until it resets. A dash means the reset time is unknown.
+      attached: true
+    - name: Bloom
+      image: dock-layouts/bloom
+      caption: Hover over a ring to expand the column. Choose Keep Bloom expanded to leave it open.
+    - name: Mosaic
+      image: dock-layouts/mosaic
+      caption: Two columns fit more providers on a short display.
+    - name: Spotlight
+      image: dock-layouts/spotlight
+      caption: Hover or pin a provider to see its percentage and reset time above the list.
+    - name: Duo
+      image: dock-layouts/duo
+      caption: Compare short and long limits from the same account. Hover to see each reset time.
+      attached: true
+    - name: Ribbon
+      image: dock-layouts/ribbon
+      caption: Drag the grip on the left to move this row of rings and percentages.
+      horizontal: true
+    - name: Horizon
+      image: dock-layouts/horizon
+      caption: Keep a detailed reading next to a movable row of rings. Hover to change the featured provider.
+      horizontal: true
+settings:
+  title: Edge Dock settings
+  items:
+    - name: Appearance
+      image: aims-usage-appearance
+      alt: Layout picker with Silk selected, floating placement and balanced spacing
+      caption: Choose a layout, its distance from the edge, opacity and motion.
+    - name: Placement
+      image: aims-usage-placement
+      alt: Display, size, horizontal position and height controls for a floating strip
+      caption: Choose a display, size and position. The controls adapt to the layout.
+    - name: Behavior
+      image: aims-usage-behavior
+      alt: Auto-hide, pinning, percentage display, token history and reset alerts
+      caption: Control when the Dock hides and what its indicators show.
+    - name: Providers
+      image: aims-usage-providers
+      alt: Six visible providers with account, limit and visibility controls
+      caption: Open Settings → Providers to choose the order, account and quota for each indicator.
+analytics:
+  title: Local analytics
+  items:
+    - name: Activity
+      image: aims-usage-activity
+      alt: Ninety-day token heatmap, cache hit rate, API estimate and provider breakdown
+      caption: Choose 90d or 1y for a calendar. Hover over a day to see its counters.
+    - name: Capacity
+      image: aims-usage-capacity
+      alt: Available Claude and Codex accounts with their remaining quota and next resets
+      caption: Check which accounts are ready and when their limits reset.
+    - name: Budgets
+      image: aims-usage-budgets
+      alt: Daily token budget, monthly API estimate and a manually entered subscription
+      caption: Compare usage with your targets. An asterisk marks an estimate with incomplete pricing.

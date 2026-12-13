@@ -4,81 +4,22 @@ weight: 3
 aliases: ["/docs/quick-start/"]
 ---
 
-Five minutes from install to two working accounts. You need Claude Code or Codex installed, ideally already logged in with one of your accounts.
+Install [aims](../installation) and Claude Code or Codex. If you already use one account, keep it signed in.
 
 ## 1. Run the setup
 
-```bash
+```sh
 aims init
 ```
 
-For the [skill and MCP server](../ai-integration), select the option that lets the tools check and switch accounts. If you prefer a [client-managed plugin](../ai-integration#optional-plugins), leave that option off to avoid duplicate tools.
+1. Name the existing login, then add the second account. Use names you can recognize, such as `personal` and `work`.
+2. Choose which account to try first. To resume a conversation across accounts, allow [shared history](../sharing). Choose separate histories if work and personal conversations must stay apart.
+3. Enable shell integration if you want to use plain `claude` or `codex`. Otherwise, run `aims claude` or `aims codex`.
+4. To let your tools check and switch accounts, select the [skill and MCP server](../ai-integration). Skip this option for a client that already uses the [aims plugin](../ai-integration#optional-plugins).
 
-Here's an example of the setup questions and results.
+The first profile keeps its existing folder. Each new profile gets its own folder. If the browser selects the wrong login, use a private window for the second account. Avoid `/logout` in Claude Code because it ends that profile’s login.
 
-```text
-┌   aims   accounts for Claude Code and Codex
-│
-◇  Found
-│  Claude Code 2.1.0       me@gmail.com · pro
-│  Codex codex-cli 0.200   not logged in
-│
-◇  Who is me@gmail.com?
-│  personal
-│
-◇  Name your other account
-│  work
-│
-◇  Which account first?
-│  personal
-│
-◇  What should personal and work share?
-│  Everything
-│
-◇  Connect aims to your tools
-│  MCP server and skill, status line, plain claude and codex through aims
-│
-│  ✓ claude/personal  your current login, me@gmail.com
-│  ✓ claude/work  ~/.aims/profiles/claude/work
-│  ✓ codex/personal  ~/.aims/profiles/codex/personal
-│  ✓ codex/work  ~/.aims/profiles/codex/work
-│  ✓ skill in 2 places
-│  ✓ MCP server in 3 places
-│  ✓ status line
-│  ✓ shell integration
-│
-◆  Log in to Claude Code as work now?
-│  The browser signs in whichever claude.ai account it is already logged
-│  into. Use a private window, or pre-fill the address:
-│  aims login claude <profile> -- --email you@company.com. Never switch
-│  accounts with /logout in Claude Code: it ends that profile's login for
-│  good.
-│
-│                    Yes     No
-```
-
-It ends with what to type from now on:
-
-```text
-│  ╭───────────────────────────────────────────╮
-│  │ claude, codex       starts on personal    │
-│  │ at a limit          → work, then back     │
-│  │ aims claude@work    pinned to work        │
-│  │ aims                status and next steps │
-│  ╰───────────────────────────────────────────╯
-└  Ready.
-```
-
-What happened:
-
-- **Your current login became a profile.** aims did not copy or move it. The profile called `personal` simply means "Claude Code with its normal folder", so nothing changes for sessions you start the old way.
-- **The second account got its own folder**, with links back to your shared history and settings.
-- **The integrations** let Claude Code and Codex see and switch accounts themselves, show the account and its usage in Claude Code's status line, and make plain `claude` and `codex` go through aims, which is what lets a session move on at a limit. Each is optional; see [AI integration](../ai-integration).
-- **Logins** happen in your browser, one per account. If the browser is already signed in to your personal account, use a private window for the work one.
-
-{{< callout type="info" >}}
-On a script or a dotfiles bootstrap, `aims init --yes` does the same without questions and leaves the logins for later: `aims init --yes --current personal --second work --share all`. It is safe to run again.
-{{< /callout >}}
+For unattended setup, run `aims init --yes --current personal --second work --share all`. Sign in to each account later.
 
 ## 2. Check the result
 

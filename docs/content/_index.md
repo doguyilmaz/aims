@@ -1,42 +1,40 @@
 ---
-title: aims
+title: Aims – Claude Code and Codex Account Switcher
 linkTitle: Start here
-description: Manage Claude Code and Codex accounts. Track AI usage, resets and budgets in the terminal, macOS menu bar and Edge Dock.
+description: Switch accounts automatically when you hit a limit in Claude Code or Codex. Track token usage, quotas and resets from the CLI or macOS menu bar.
 type: docs
 cascade:
   type: docs
 aliases: ["/docs/"]
 ---
 
-Keep personal and work accounts separate. Continue Claude Code and Codex sessions across accounts, and track usage in the terminal or on your Mac.
+Manage work and personal accounts for Claude Code and Codex. When an account reaches its limit, aims can resume the conversation on another account that shares its history. Each login stays separate.
 
 ## Start in the terminal
 
 ```sh
 brew install --cask doguyilmaz/tap/aims
 aims init
-claude                     # or codex
+aims claude    # or aims codex
 ```
 
-On Linux or Windows, follow [Installation](installation). Setup connects your logins and offers shell integration. Each account keeps its own credentials; history sharing is configurable.
+Run `aims` to open the [dashboard](dashboard), `aims usage` for quotas and resets, or `aims doctor --check` to check your setup.
 
-Run `aims` for the dashboard, `aims usage` for limits and resets, or `aims doctor --check` to inspect your setup.
+[Other install methods](installation) · [Set up two accounts](quick-start) · [How switching works](failover)
 
-## Keep usage in view
+## Check usage on your Mac
 
-Aims Usage is a native macOS menu-bar app with an optional Edge Dock. Choose your layout, display, accounts and allowance windows.
+Run `aims app` to install or open Aims Usage. The menu bar and optional Edge Dock show Claude Code, Codex, Kiro, Grok, Antigravity and OpenCode. Select a view below to explore sample data.
 
 {{< usage-preview >}}
 
-*Illustrative preview data.*
-
-[Set up the macOS app →](macos-usage)
+[Compare all ten Dock layouts](macos-usage#choose-an-edge-dock-layout) · [Explore local analytics](analytics)
 
 ## Find what you need
 
 {{< cards >}}
-  {{< card link="quick-start" title="First session" icon="play" >}}
   {{< card link="macos-usage" title="Menu bar & Edge Dock" icon="desktop-computer" >}}
+  {{< card link="analytics" title="Tokens & budgets" icon="chart-bar" >}}
   {{< card link="sharing" title="Share or isolate history" icon="folder" >}}
   {{< card link="ai-integration" title="Skill, MCP & plugins" icon="code" >}}
   {{< card link="other-apps" title="Editors & SDKs" icon="terminal" >}}

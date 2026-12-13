@@ -1,7 +1,7 @@
 {
   "name": "aims",
   "version": "1.0.0",
-  "description": "Manage local Claude Code and Codex accounts with the aims CLI. Requires aims on PATH.",
+  "description": "Check account status, choose a default profile or move a shared session to another account. Requires aims on PATH.",
   "author": {
     "name": "Dogu Yilmaz"
   },
@@ -12,7 +12,7 @@
   "mcpServers": "./mcp.json",
   "interface": {
     "displayName": "Aims",
-    "shortDescription": "Check local accounts and manage session routing.",
+    "shortDescription": "Check account status and switch profiles.",
     "category": "Developer Tools",
     "defaultPrompt": [
       "Show my cached Aims account status without making live requests."

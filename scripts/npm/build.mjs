@@ -90,10 +90,12 @@ for (const b of binaries) {
 
 copyFileSync(join(root, 'scripts', 'npm', 'aims.js'), join(out, 'bin', 'aims.js'));
 chmodSync(join(out, 'bin', 'aims.js'), 0o755);
-// npm shows the README outside the repository: point relative images at the tag.
+// npm displays the README outside the repository. Resolve its assets and guides at the published tag.
 writeFileSync(
   join(out, 'README.md'),
-  readFileSync(join(root, 'README.md'), 'utf8').replace(/src="(assets|docs\/static)\//g, `src="https://raw.githubusercontent.com/doguyilmaz/aims/${tag}/$1/`),
+  readFileSync(join(root, 'README.md'), 'utf8')
+    .replace(/\b(src|srcset)="(assets|docs\/static)\//g, `$1="https://raw.githubusercontent.com/doguyilmaz/aims/${tag}/$2/`)
+    .replace(/(\]\(|href=")(LICENSE|(?:docs|skills|macos)\/)/g, `$1https://github.com/doguyilmaz/aims/blob/${tag}/$2`),
 );
 copyFileSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
 writeFileSync(
@@ -102,11 +104,11 @@ writeFileSync(
     {
       name,
       version,
-      description: 'Claude Code and Codex account management, session routing and AI usage monitoring.',
+      description: 'CLI account switcher and token usage tracker for Claude Code and Codex. Automatically resume shared sessions on another account when you hit a limit.',
       license: 'MIT',
       homepage: 'https://aims.doguyilmaz.com',
       repository: { type: 'git', url: 'git+https://github.com/doguyilmaz/aims.git' },
-      keywords: ['claude', 'claude-code', 'codex', 'accounts', 'profiles', 'cli'],
+      keywords: ['claude-code', 'codex', 'account-switcher', 'multi-account', 'failover', 'token-usage', 'usage-monitor', 'mcp', 'cli'],
       bin: { aims: 'bin/aims.js' },
       files: ['bin'],
       os: [...oses],

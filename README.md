@@ -5,9 +5,9 @@
 <h1 align="center">aims</h1>
 
 <p align="center">
-  AI Account &amp; Usage Manager<br>
-  Several Claude Code and Codex accounts on one machine.<br>
-  At a limit, your session keeps going on the next account and comes back, with one shared history.
+  <strong>AI Account &amp; Usage Manager</strong><br>
+  Use work and personal accounts side by side in Claude Code and Codex.<br>
+  When you hit a limit, Aims can continue the conversation on another account that shares its history.
 </p>
 
 <p align="center">
@@ -23,18 +23,17 @@
   <a href="https://aims.doguyilmaz.com/macos-usage">macOS app</a>
 </p>
 
-<p align="center"><sub>Accounts and failover: Claude Code · Codex. Usage: also Antigravity · Kiro · Grok · OpenCode.</sub></p>
+<p align="center"><sub>Usage tracking also supports Antigravity, Kiro, Grok and OpenCode.</sub></p>
 
 ## What it does
 
-- **Sessions keep going.** At a limit, a supervised Claude Code or Codex session continues on the next account and returns once the first one recovers. With shared history, the conversation picks up where it left off.
-- **Separate logins.** Each account logs in once, into its own folder. Share history and settings, or keep them private.
-- **Your thresholds.** Switch before a window is full: `aims failover threshold --5h 90 --7d 98`, or per account with `aims failover threshold claude work --7d 80` (95% by default).
-- **Pin or hold.** `aims claude@work` keeps one session on work. `aims hold claude work` keeps an account out of automatic choices; starting it by name still works.
-- **Inside the tools.** `aims setup` adds a skill and an MCP server so Claude Code and Codex can check and switch accounts themselves, with an optional Claude Code status line. Both tools also offer [client-managed plugins](docs/content/ai-integration.md#optional-plugins).
-- **Logins that last.** `aims keepalive on` renews logins hourly before an unused account loses them.
-- **Editors and SDKs.** `aims bridge install` creates dedicated CLI launchers so other coding apps run on your aims accounts; `aims bridge` shows what they share.
-- **See your limits.** `aims usage` shows quotas, reset times and banked resets, in the terminal, the macOS menu bar and the Edge Dock.
+- **Choose what to share.** Each account has its own login. Share settings and history, share only settings, or keep everything separate.
+- **Switch automatically.** Start with `aims claude` or `aims codex`. Aims can move a shared session to the next available account and return when your first account recovers.
+- **Set limits.** The default threshold is 95%. Use `aims failover threshold --5h 90 --7d 98` to change it globally or `aims failover threshold claude work --7d 80` for one account.
+- **Stay on one account.** `aims claude@work` pins a session to work. `aims hold claude work` skips work during automatic switching but keeps it available by name.
+- **Check usage.** `aims usage` shows quotas, resets and credits. Enable [local analytics](#local-analytics) to see token counts by model, project or account.
+- **Connect other apps.** `aims bridge install` creates launchers for editors and SDKs. Run `aims bridge` to check what they share.
+- **Renew sign-ins.** `aims keepalive on` checks hourly for expiring logins. Claude renewal can use a small amount of quota.
 
 ## Get started
 
@@ -61,7 +60,7 @@ aims doctor --check        # inspect setup and recovery needs
 
 Already selected the **MCP server and skill** in `aims init`? Restart the client and you're ready. Otherwise, [install the CLI](https://aims.doguyilmaz.com/installation) first and **choose one method per client**.
 
-**Recommended for multiple accounts** — Run `aims setup` in a terminal and select the option to let the tools check and switch accounts. For a single client, pick one command below.
+Run `aims setup` to connect both clients. You can also enable the Claude Code status line during setup. To connect just one client, use its command below.
 
 | Client | Install the skill and local MCP server |
 | --- | --- |
@@ -99,17 +98,25 @@ Restart the client and verify that only one aims server is enabled. [Local check
 
 ## Aims Usage for macOS
 
+Run `aims app` to install or open the signed app. The menu bar shows quotas and reset times. Hover over a provider in the Edge Dock for details, click to pin the panel or right-click to choose an account and usage window.
+
 <p align="center">
-  <img src="docs/static/images/aims-usage-overview.png" width="264" height="480" alt="Aims Usage overview showing provider quotas and resets">
-  &nbsp;&nbsp;&nbsp;
-  <img src="docs/static/images/aims-usage-edge-dock.png" width="65" height="480" alt="The optional Edge Dock with six provider indicators">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/static/images/aims-usage-hover-dark.png">
+    <img src="docs/static/images/aims-usage-hover.png" width="400" alt="Pinned Claude panel with two sample accounts and 14 days of token usage">
+  </picture>
 </p>
 
-<p align="center"><sub>Illustrative preview data.</sub></p>
+Choose one of ten layouts in **Settings → Edge Dock → Appearance**. Ribbon, shown below, can float anywhere on the display. Dock selections leave your CLI login unchanged.
 
-A menu-bar overview and an optional Edge Dock. Order providers, pick the account and limit each indicator shows, and get notified before a banked reset expires. `aims app` opens it or installs the signed app from your CLI's release; Sparkle keeps it updated. Display choices do not switch CLI logins.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/static/images/dock-layouts/ribbon-dark.png">
+    <img src="docs/static/images/dock-layouts/ribbon.png" width="640" alt="Ribbon layout showing six sample provider percentages">
+  </picture>
+</p>
 
-[Build and set up the app →](https://aims.doguyilmaz.com/macos-usage)
+[Compare all ten layouts](https://aims.doguyilmaz.com/macos-usage/#choose-an-edge-dock-layout) · [Menu bar overview and Dock options](https://aims.doguyilmaz.com/macos-usage/#menu-bar-and-provider-details)
 
 ## Local analytics
 
@@ -119,7 +126,7 @@ Open **Settings → Analytics** or run `aims tokens enable` to opt in. Explore d
 
 **How do I switch accounts in Claude Code?** Not with `/logout`: it ends that profile's login for good. Use `aims login` to add or replace an account, and let aims pick or pin one.
 
-**Is this allowed?** aims means **AI multi-session**. It runs your own accounts through the official tools; it does not pool or resell access. Keep each account within its provider’s terms. Unaffiliated with the providers.
+**Which accounts can I use?** Use accounts you control and follow each provider’s terms. Aims keeps each login and its limits separate. It is unaffiliated with the providers.
 
 ## Go further
 

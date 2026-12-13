@@ -1,39 +1,42 @@
 ---
 title: Aims Usage for macOS
-description: Set up the menu-bar overview and Edge Dock, choose accounts and read your limits.
+description: Monitor Claude Code, Codex, Kiro, Grok, Antigravity and OpenCode usage in the macOS menu bar. Compare ten Edge Dock layouts and choose which limits to show.
 weight: 9
 ---
 
-Your AI limits, without opening a terminal. One native app provides a menu-bar overview and an optional Edge Dock, using the same accounts and usage data as `aims usage`.
-
-{{< usage-preview >}}
-
-*Illustrative preview data. Provider groups and reset inventories appear when reported.*
+Check quotas, reset times and credits from the menu bar. The optional Edge Dock keeps selected limits visible while you work. Both use the same readings as `aims usage`.
 
 ## Install Aims Usage
 
-On macOS 14.0.0 or newer, aims downloads the signed app published with its release. Swift and Xcode are only needed for the explicit developer build.
+On macOS 14.0.0 or later, run this with the [aims CLI](../installation).
 
 ```sh
 aims app
 ```
 
-On a fresh Mac, confirm the installation to open the app. Later, the same command opens it directly. Developers can build it with `aims app install --build` and Swift 6.2.0 or newer. For installation alone, run `aims app install`. If you already have the app bundle, use `aims app install --from '/path/to/Aims Usage.app'`. The installer verifies the signature and keeps existing installations. aims v0.7.0 and older cannot download the app; upgrade aims first.
+Confirm the installation on first use. Later, the command opens the installed app. You can also [download the signed DMG](https://github.com/doguyilmaz/aims/releases/latest) and open **Aims Usage.app**. See [installation options](../installation#aims-usage-for-macos) for Homebrew, local bundles and source builds.
+
+## Menu bar and provider details
+
+Open the menu bar icon or the Dock’s overview button to compare accounts. Hover over a Dock provider for details, click to pin the panel or right-click for options. Select a view below. All screenshots use sample data. Open an image for a full-size view.
+
+{{< usage-preview >}}
+
+The Dock’s account and time window control what you see. To change the login for a new CLI session, use [Accounts](#accounts). To see the daily token strip, enable [local analytics](../analytics).
 
 ## First launch
 
-Aims opens **Get started** on the first launch if it needs help finding a provider or account, or if the local check fails. Open the guide anytime in **Settings → Get started**, or press **⌘F** and search for `onboarding` or `ilk kurulum`. **Skip setup** hides the setup card in the overview. The guide stays in the sidebar.
+**Get started** opens if Aims needs help finding a provider or account. You can reopen it in Settings after choosing **Skip setup**.
 
-1. **Find a provider.** Choose **View providers** for installation commands and official instructions. If your tool is already installed, check **Terminal → CLI and data paths**. Use that page for a custom `AIMS_HOME` too. Return to the guide and choose **Recheck**.
-2. **Connect an account.** Select a provider. **Add account** opens a profile sheet. Review sharing before you continue in Terminal. By default, Claude and Codex share settings and conversations between profiles. Choose **Settings only** or **Keep separate** to keep conversations private. Provider logins stay separate. For a tool that manages its own login, use **Sign in** and refresh usage from the menu bar. If you already have a login, check **Manage profiles** for supported options.
-3. **Verify access.** A saved profile alone does not establish a valid login. **Recheck** reads local setup information. **Health → Check sign-ins** explicitly verifies accounts and may access the keychain.
-4. **Choose optional features.** **Local token history** opens Analytics, where you can enable local indexing. **General** controls opening at login. **Edge Dock** controls placement. Shell integration and sign-in renewal live under **Health → Checks**.
+1. **View providers** lists install commands. If a CLI is missing from the list, check **Terminal → CLI and data paths**, then choose **Recheck**.
+2. **Add account** opens a profile sheet. Claude and Codex share settings and conversations by default. Choose **Settings only** or **Keep separate** to keep conversations private. Each profile keeps its own login.
+3. For providers that manage their own logins, choose **Sign in** and refresh the overview. **Health → Check sign-ins** verifies access and may open a keychain prompt.
 
-The overview keeps available readings visible during setup. A cached native sign-in for Kiro or Antigravity can satisfy setup even with zero managed profiles.
+{{< usage-welcome >}}
 
 ## Find a setting
 
-Open Settings from the gear in the overview. The window keeps the same size as you switch pages. All navigation items fit at the standard size. On smaller desktops, Aims reduces the window to fit the available space and allows scrolling as needed. The sidebar lists every page, including the options under **Edge Dock**, **Accounts** and **Health**. Select a page directly or press **⌘F** to search by task, provider or command. Try `AIMS_HOME`, `Claude interval`, `failover` or `keepalive`. Use **↑** and **↓** to select a result, then press **Return** to open it. Search also recognizes common Turkish terms such as `başlangıç` and `kota`. Press **Esc** to close search without leaving your current page.
+Click the gear in the overview and press **⌘F**. Search for a task such as `failover`, `keepalive` or `AIMS_HOME`. Use the arrow keys and **Return** to open a result. **Esc** closes search. Turkish terms such as `ilk kurulum` also work.
 
 ## macOS Dock icon
 
@@ -47,72 +50,60 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 
 ## Make it yours
 
-| You want to… | Where |
-| --- | --- |
-| Provider order | Settings → Providers → Order |
-| Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
-| Screen, edge, size and position | Settings → Edge Dock → Placement |
-| Layout, opacity and motion | Edge Dock → Appearance |
-| Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
-| Used or Remaining | Edge Dock → Behavior, or Dock options |
-| Yellow and red reset warnings | Edge Dock → Behavior → Reset alerts |
-| Add a Claude or Codex account | Settings → Accounts → Profiles → Add account |
-| Check which login an account uses | Settings → Accounts → Profiles → account menu → Verify |
-| Choose the account for new sessions | Settings → Accounts → Profiles → account menu → Make default |
-| Keep an account out of automatic switching | Settings → Accounts → Profiles → account menu → Pause rotation |
-| Change account choice or order | Settings → Accounts → Switching |
-| Set when aims switches accounts | Settings → Accounts → Switching → Every account, or account menu → Limits |
-| Update a provider CLI | Settings → Health → CLI updates |
-| Check shared folders and integrations | Settings → Health → Checks |
-| Change the aims executable, data folder or CLI search paths | Settings → Terminal |
-
-In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. In **Manual**, use **Reorder** to move a provider with the arrows or by dragging.
-
 ### Choose an Edge Dock layout
 
-Open **Settings → Edge Dock → Appearance** to preview and select a layout. For the narrowest Dock, choose **Silk**, then **Placement → Mini** (40 pt wide, or 48 pt in Standard). **Orbit** is the default.
+Open **Settings → Edge Dock → Appearance**. Select a layout below to see its Standard size and default placement.
 
-| Layout | What you see |
-| --- | --- |
-| Orbit | A ring and percentage for each provider |
-| Silk | Icons and thin bars, with the exact readings on hover |
-| Pulse | Percentages alongside icons, with a bar below each pair |
-| Tempo | A percentage and the time until that limit resets |
-| Bloom | A narrow column of rings that expands on hover or click |
-| Mosaic | Two columns of rings for shorter screens |
-| Spotlight | A larger reading above the list for the hovered or pinned provider |
-| Duo | A short and a longer limit from the same account when both are available |
-| Ribbon | A horizontal strip of rings and percentages |
-| Horizon | One detailed reading next to a horizontal row of rings |
+- **Orbit**, **Tempo** and **Duo** sit against the edge. They show percentages, time to reset or two limits side by side.
+- **Silk**, **Pulse**, **Bloom**, **Mosaic** and **Spotlight** float vertically. Try Silk for a narrow strip or Mosaic for a short display.
+- **Ribbon** and **Horizon** float horizontally. Drag the grip to move them.
 
-**Keep Bloom expanded** keeps values visible without hovering. **Opaque surface** gives the Dock and its details a solid background. **Reduce motion** turns off the Dock’s animated transitions. macOS accessibility preferences take priority.
+{{< usage-preview "layouts" >}}
 
-**Orbit**, **Tempo** and **Duo** start attached to the screen edge. The other layouts float with a small gap. Change **Attached** or **Floating** in Appearance for any layout. Aims remembers each choice separately.
+### Adjust the Dock
 
-When **Floating** is selected, **Edge spacing** sets the gap for all floating layouts. **Balanced** is the default (16 pt in Standard, 12 pt in Mini). Choose **Compact** (10 pt or 8 pt) or **Spacious** (20 pt or 16 pt) to adjust it. Attached layouts stay flush with the edge.
+{{< usage-preview "settings" >}}
 
-Drag the grip on the left of **Ribbon** or **Horizon** to place the strip anywhere on the selected display. In Attached mode, the strip slides along the bottom edge. **Placement** has position sliders and a **Bottom** button to return a floating strip to the bottom. The two strips share their position. A raised strip hides to a short marker at its saved location.
+- **Appearance** remembers **Attached** or **Floating** for each layout. **Opaque surface** uses a solid background. **Reduce motion** stops Dock transitions. macOS accessibility settings take priority.
+- **Edge spacing** applies to every floating layout. **Balanced** leaves 16 pt in Standard and 12 pt in Mini. **Compact** uses 10 and 8 pt. **Spacious** uses 20 and 16 pt.
+- **Placement** sets the display, size and position. Choose **Follow primary** or pick a display. If you disconnect it, Aims uses the primary display until it returns.
+- **Ribbon and Horizon** share a position. Drag the left grip anywhere on the selected display when floating or along the bottom when attached. Choose **Bottom** to lower the strip. A hidden strip leaves a marker at its saved position. Vertical layouts remember their position separately.
+- **Behavior** controls automatic hiding, pinning, used or remaining percentages, the 14-day token or credit strip and reset warnings. Unpin the Dock to let it hide.
+- **Providers** lets you hide a provider from the menu, overview and Dock. Refreshes, history and alerts continue. Turn the provider back on to restore it.
 
-**Placement** remembers the side Dock’s vertical position separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. Duo pairs current limits from one account. If two windows tie, the tooltip shows each reset separately. A single countdown requires an unambiguous match. A dash means the reset time is unavailable.
+### Select an account and limit
+
+Right-click a provider or open **Settings → Providers**. Pick an account and a usage window. **All** includes every account for that provider. If a saved window disappears, Aims shows a warning until it returns or you choose another.
+
+**Duo** only pairs readings from the same account. If the percentages match, the tooltip lists both resets. **Tempo** shows a dash when a reading has no unique reset time.
 
 ### Order providers by quota
 
-Choose **Least remaining**, **Most remaining** or **Reset soonest** in **Providers → Order**. The overview and Edge Dock follow this order. **Manual** restores your saved positions. The setting only changes presentation. It makes no provider requests and leaves account switching and the menu bar warning unchanged.
+In **Providers → Order**, choose **Least remaining**, **Most remaining** or **Reset soonest**. The overview and Dock use the same order. Choose **Manual** to restore the order you saved with **Reorder**. Sorting never changes CLI routing.
 
-- **Weekly or monthly** uses each account's weekly window first and falls back to monthly when there is no weekly window. You can also choose a single period. With **Auto limit**, the Dock ring and its preview use the account and window that determine the rank. In manual order or without an eligible reading, they show the tightest available window. An explicit Dock limit always takes priority.
-- With **All accounts**, the best matching account determines the provider's position. Select an account to use only its reading. Equal percentages favor earlier resets, then your manual order.
-- Missing, stale, paused and exhausted readings go last. A blocked five-hour window still excludes an account from weekly ranking. After a reset, Aims waits for a fresh reading. Dollar budgets stay separate. **Reset soonest** requires a future reset date. While you inspect the Dock or overview, readings update in place.
-- With local analytics enabled, **Analytics → Capacity** shares the order and period settings and ranks accounts individually, including hidden providers. Unranked rows keep their tightest reading. A forecast appears only with the window it describes.
+- **Weekly or monthly** prefers a weekly window and uses a monthly one if no weekly limit exists.
+- **Auto limit** follows the account and period that determined the rank. In manual order it shows the tightest available window. An explicit account or limit takes priority.
+- Accounts with stale, missing, paused or exhausted readings go last. A blocked five-hour window also rules out weekly ranking. Equal percentages favor earlier resets, then manual order.
+- **Reset soonest** needs a future reset. Readings update in place while you inspect the panel. Dollar budgets stay separate.
 
-In **Settings → Accounts → Profiles**, filter the list by provider, name or email. For example, type `codex work` to find the work profile under Codex. **Needs attention** narrows the results to sign-in, identity, verification and update issues. Filtering only affects which rows you see.
+[Analytics → Capacity](../analytics#capacity) uses the same order and period but ranks individual accounts, including hidden providers.
 
-**Add account** and **Log in** open Terminal for the provider’s sign-in. The page reloads when you return. To remove an account, use **Remove…** in its menu. You can keep the login and folder or delete the folder aims created for that account. **CLI accounts** groups providers that use their own CLI login.
+## Accounts
 
-A paused account stays available for an explicit `@profile` start. In **Switching**, choose **In order** or **Soonest reset first**. The first account in the order becomes the default for folders without their own order. The **5h** and **7d** limits set when an account counts as near its limit. **Use global** restores the values under **Every account**.
+In **Settings → Accounts → Profiles**, search by provider, name or email. **Needs attention** filters for sign-in, identity, verification and update issues.
 
-The menu icon and the Dock's overview button open the same popover. Hover a Dock provider for its details; click to pin them. Account choices change what the Dock shows, not the active CLI login. To hide a provider from the menu, overview and Dock, switch it off in **Settings → Providers** or choose **Hide** in its Dock options; aims keeps reading it, and the switch brings it back.
+| Task | Control |
+| --- | --- |
+| Connect another account | **Add account** |
+| Check the login behind a profile | Account menu → **Verify** |
+| Choose the first account for new sessions | Account menu → **Make default** |
+| Skip an account during automatic switching | Account menu → **Pause rotation** |
+| Change one account’s thresholds | Account menu → **Limits** |
+| Restore the shared thresholds | **Use global** |
 
-Choose **Follow primary** or select a specific display in **Edge Dock → Placement**. If the selected display is disconnected, the Dock moves to the primary display and returns when it reconnects.
+**Add account** and **Log in** open Terminal. The list reloads when you return. **Remove…** lets you keep the login and folder or delete the folder aims created. A paused account can still start an explicit `@profile` session.
+
+Under **Accounts → Switching**, choose **In order** or **Soonest reset first**. **Every account** sets the default five-hour and weekly thresholds. A project order takes priority over the global order.
 
 ## Health
 
@@ -122,24 +113,24 @@ Choose **Check sign-ins** to inspect local provider logins. This can access the 
 
 ## Sessions
 
-When a session started with `aims claude` or `aims codex` is running, the overview lists it under **Sessions**: the tool, account and folder, when it started and last did something, and a chip with its state (Running, Idle, Waits until a reset, Moving, Pinned or Auto off). The list comes from `aims sessions --json`, read when the overview opens and every 15 seconds while it shows; it asks no provider and shows nothing you typed.
+The overview lists sessions launched with `aims claude` or `aims codex`. Click the terminal icon to jump to **Sessions**. Use the arrows to browse four sessions at a time, oldest first.
 
-With more than four sessions, the arrows page through up to four at a time, oldest first. When the overview needs scrolling, the terminal icon in its header jumps to the list. A failed refresh marks the retained list and disables moves until a successful read.
+- **Status** shows the account, folder, start time, last activity and whether the session is running, idle, waiting for a reset, moving, pinned or using **Auto off**.
+- **Tokens** cover verified activity since this launch, including account switches. Resuming in a new process starts a new count. Child agents count separately. A star marks partial attribution. Hover for the exact count and last record. Aims hides the count without verified data.
+- **Session menu** offers **Reveal Folder** and, once Aims knows the conversation, **Copy Resume Command**. For supervised sessions, **Move to…** asks for confirmation and restarts the tool on another account when idle. **Send or save any draft first. Moving loses unsent text.**
 
-With local Analytics enabled, a row can show verified tokens for the current conversation since this Aims launch, across account switches. Point at the count for the exact total and last record. Child agents are separate. A star marks partial attribution. Aims omits the number when there is no verified measurement. The figure can be smaller than the conversation's full history, especially after resuming in a new process.
-
-Each row's menu can **Reveal Folder**, **Copy Resume Command** (`aims claude --resume <id>` or `aims codex resume <id>`, once the conversation is known) and, for sessions aims moves between accounts, **Move to…** another account. Moving asks first: aims restarts the tool on that account and resumes the conversation as soon as the session is idle, and text typed but not sent yet is lost. The app cannot stop or kill a session.
+The app reads `aims sessions --json` locally on open and every 15 seconds while visible. A failed refresh keeps the previous list and disables moves until the next successful read. The app cannot terminate sessions.
 
 ## Understand the readings
 
-<figure class="usage-detail-preview"><img class="hx:block hx:dark:hidden" src="/images/aims-usage-hover.png" width="400" height="240" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"><img class="hx:hidden hx:dark:block" src="/images/aims-usage-hover-dark.png" width="400" height="240" alt="Provider details with separate accounts and reset times" loading="lazy" decoding="async"></figure>
+See the [overview and provider panels](#menu-bar-and-provider-details) for examples.
 
 - **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
 - **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset or reminder that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock flags them on the indicator once they are close.
-- **Trend lines** show the last 14 days once a window has two readings in the [local usage history](../usage-data#usage-history). In the overview, they wrap below the percentage in narrow columns. Pin a provider in the Standard Dock to see trends where they fit beside the percentage. Move the pointer along a line to see a recorded date, time and percentage in the footer. Move away to see the data age again. Mini and unpinned panels keep the simpler layout.
+- **Trend lines** show the last 14 days once a window has two readings in the [local usage history](../usage-data#usage-history). Pin a provider in the Standard Dock to see trends beside the percentage when space allows. Move the pointer along a line to see a recorded date, time and percentage in the footer. Move away to see the data age again. Mini and unpinned panels keep the simpler layout.
 
 With automatic refresh on, the app reloads the local cache every minute and asks aims to check providers that are due. Aims checks Codex, Kiro, Grok and OpenCode at most every 2 minutes, each Claude account every 5 minutes, and Antigravity every 15 minutes. Live Claude sessions also update the cache as you work. Failed bulk refreshes back off up to 10 minutes. Settings shows the intervals for installed providers and lets you switch to manual refresh only.
 
@@ -149,7 +140,7 @@ If Claude access expires, use that account in Claude Code, then Refresh. [Provid
 
 ## Dock badges
 
-A reset icon sits at the top left of an indicator, the account letter at the top right and a status badge at the bottom right. An account at its limit gets no badge of its own; hover for reset times.
+In the Orbit layout, a reset icon sits at the top left of an indicator, the account letter at the top right and a status badge at the bottom right. An account at its limit gets no badge of its own; hover for reset times.
 
 | Badge | Colour | Meaning | What to do |
 | --- | --- | --- | --- |
@@ -176,7 +167,9 @@ On macOS, `aims app` and the dashboard’s **m** key offer install/open controls
 
 For a direct app install, **More → Terminal command…** or **Settings → Terminal** can link the bundled command into `~/.local/bin` when no CLI exists. Existing commands and shell files are kept.
 
-Sparkle checks every hour and installs a new release without asking, which reopens the app; it updates the app, Dock and bundled CLI together. Development builds have no update feed. While automatic checks are on, the app also looks every hour at the `aims` on your PATH: an older release installed by Homebrew, npm or the install script is upgraded in the background with its own installer, logged to `cli-update.log` in the aims cache folder. For Homebrew that is `brew update` and an upgrade of the aims cask alone, without cleanup or autoremove, so no other package changes. Provider CLIs keep their own installers. Updating or removing the app preserves accounts, history and reminders.
+**App updates** run hourly through Sparkle. Installing an update reopens the app and updates the Edge Dock and bundled CLI. Development builds have no update feed. Updating or removing the app preserves accounts, history and reminders.
+
+**Terminal updates** also run hourly when automatic checks are on. If the `aims` command on your PATH is older, the app runs its original installer and records the result in `cli-update.log` in the Aims cache. Homebrew runs `brew update` and upgrades only the Aims cask, with cleanup and autoremove disabled. Provider CLIs use their own installers.
 
 [Developer build options](https://github.com/doguyilmaz/aims/tree/main/macos/AimsUsage) · [Releases](https://github.com/doguyilmaz/aims/blob/main/docs/macos-release.md)
 

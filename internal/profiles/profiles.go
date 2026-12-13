@@ -1135,9 +1135,6 @@ func Duration(d time.Duration) string {
 	return fmt.Sprintf("%dd", (m+12*60)/(24*60))
 }
 
-// Short shortens a path for display.
-func Short(p string) string { return fsx.Tildify(p) }
-
 // An asynchronous result must carry the config snapshot that requested it.
 func updateState(snapshots []*config.Config, id tool.ID, name string, fn func(*config.ProfileState)) error {
 	if len(snapshots) > 0 {

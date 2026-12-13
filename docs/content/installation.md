@@ -12,7 +12,7 @@ Choose the interface you need:
 | **Aims Usage for macOS** | [Signed app](#aims-usage-for-macos) with menu bar, optional Edge Dock and pinned overview |
 | **Skill, MCP server and plugins** | [Connect Claude Code or Codex](../ai-integration) after installing the CLI |
 
-The CLI is one static binary with no runtime to install. It needs Claude Code, Codex, or both; provider CLIs are installed separately.
+Install the provider CLIs you use separately. Automatic account switching requires Claude Code or Codex.
 
 ## Install
 
@@ -48,7 +48,7 @@ It downloads the release for your system, checks it against the release's SHA-25
 npm install -g @doguyilmaz/aims
 ```
 
-The package holds the binaries for every supported platform (about 25 MB) and a small launcher that runs the one for your machine. It has no install scripts, so it also works with `--ignore-scripts`.
+The package includes all platform binaries and a Node.js launcher. It works with `--ignore-scripts`. Check the published version with `npm view @doguyilmaz/aims version`. If npm is behind [GitHub Releases](https://github.com/doguyilmaz/aims/releases), use Homebrew or the install script for the newest release.
   {{< /tab >}}
   {{< tab name="Windows" >}}
 PowerShell:
@@ -77,7 +77,7 @@ Release archives for every platform, with `checksums.txt`, are on the [releases 
 
 ## Aims Usage for macOS
 
-The menu bar, Edge Dock and overview ship together in **Aims Usage.app**. The app includes an aims executable and reads your existing aims configuration and native provider logins. Standalone CLI/package-manager updates remain separate.
+The menu bar, Edge Dock and overview ship together in **Aims Usage.app**. The app includes an aims executable and reads your existing aims configuration and native provider logins. The [app guide](../macos-usage#cli-and-updates) explains how the app updates a separate CLI on your PATH.
 
 On macOS 14.0.0 or newer, run this from any project.
 

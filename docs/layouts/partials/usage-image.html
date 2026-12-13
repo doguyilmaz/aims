@@ -1,0 +1,8 @@
+{{- $size := images.Config (printf "static/images/%s.png" .image) -}}
+{{- $alt := .alt | default (printf "%s Edge Dock layout" .name) -}}
+{{- range $theme := slice "" "-dark" -}}
+  {{- $src := printf "images/%s%s.png" $.image $theme | relURL -}}
+  <a class="usage-image{{ $theme }}" href="{{ $src }}" target="_blank" rel="noopener" aria-label="{{ $alt }} (open full size in a new tab)">
+    <img src="{{ $src }}" width="{{ div $size.Width 2 }}" height="{{ div $size.Height 2 }}" alt="{{ $alt }}" loading="lazy" decoding="async">
+  </a>
+{{- end -}}

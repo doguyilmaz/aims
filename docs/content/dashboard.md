@@ -65,6 +65,6 @@ aliases: ["/docs/dashboard/"]
 
 The bars turn yellow at 70% and red at the failover threshold. The card under the list shows the selected account's folder, usage windows with their reset times, and when aims last heard from it.
 
-`tab` switches to the [usage table](../commands#aims-usage-tool) with reported reset times. `r` checks the available providers live, and `tab` goes back.
+`tab` switches to the [usage table](../commands#aims-usage-provider) with reported reset times. `r` checks the available providers live, and `tab` goes back.
 
 When the output is not a terminal, `aims` prints the same information as `aims status` instead.
