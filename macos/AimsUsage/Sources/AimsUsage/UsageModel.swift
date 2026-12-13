@@ -8,16 +8,16 @@ final class UsageModel {
     let analytics = AnalyticsStore()
     var snapshot: UsageSnapshot? { didSet { presentationDidChange?() } }
     var presentationDidChange: (@MainActor () -> Void)?
-    var providerOrder = UserDefaults.standard.stringArray(forKey: "providerOrder") ?? [] {
+    var providerOrder: [String] {
         didSet {
-            UserDefaults.standard.set(providerOrder, forKey: "providerOrder")
+            pathDefaults.set(providerOrder, forKey: "providerOrder")
             presentationDidChange?()
         }
     }
     /// Providers the user hid from the menu, overview and Edge Dock. Display-only: aims still fetches them.
-    var hiddenProviders = Set(UserDefaults.standard.stringArray(forKey: "hiddenProviders") ?? []) {
+    var hiddenProviders: Set<String> {
         didSet {
-            UserDefaults.standard.set(hiddenProviders.sorted(), forKey: "hiddenProviders")
+            pathDefaults.set(hiddenProviders.sorted(), forKey: "hiddenProviders")
             presentationDidChange?()
         }
     }
@@ -239,6 +239,8 @@ final class UsageModel {
     ) {
         self.pathDefaults = pathDefaults
         self.previewFixture = previewFixture
+        providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
+        hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
         edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
         showInDock = pathDefaults.bool(forKey: "showInDock")

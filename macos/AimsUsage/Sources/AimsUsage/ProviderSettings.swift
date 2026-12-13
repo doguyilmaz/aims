@@ -127,7 +127,7 @@ struct ProviderSettings: View {
         } footer: {
             Text(reordering
                 ? "Drag a provider onto another row or use the arrows. Changes apply immediately."
-                : "Auto limit shows the quota window closest to its limit in Edge Dock. Hidden providers still refresh.")
+                : "Auto limit shows the quota closest to its limit. Hiding a provider keeps refreshes, history and alerts active.")
                 .font(.callout)
         }
     }
@@ -174,7 +174,7 @@ struct ProviderSettings: View {
                 set: { model.setProvider(provider.id, hidden: !$0) })
         )
         .labelsHidden().controlSize(.regular)
-        .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock")
+        .help("Show \(ProviderStyle.title(provider)) in the menu, overview and Edge Dock. Analytics and account settings stay available.")
     }
 
     private func moveButton(_ symbol: String, provider: UsageProvider, to destination: Int, disabled: Bool)

@@ -37,6 +37,7 @@ extension UsageModel {
 struct GettingStarted: View {
     let model: UsageModel
     let open: (SettingsPage) -> Void
+    var appIcon: NSImage = AimsBrandMark.appIcon
     @State private var selection: String?
     private var stageColor: Color { stage == .unavailable ? .orange : .accentColor }
     private var preview: Bool { model.fixtureURL != nil }
@@ -50,12 +51,8 @@ struct GettingStarted: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 13) {
-                    Image(nsImage: AimsBrandMark.menuImage).resizable().scaledToFit()
-                        .foregroundStyle(.white).frame(width: 28, height: 24)
-                        .frame(width: 48, height: 48)
-                        .background(LinearGradient(colors: [.indigo, .blue], startPoint: .topLeading,
-                            endPoint: .bottomTrailing), in: .rect(cornerRadius: 13))
-                        .accessibilityHidden(true)
+                    Image(nsImage: appIcon).resizable().scaledToFit()
+                        .frame(width: 56, height: 56).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Welcome to Aims").font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
                         Text(subtitle)

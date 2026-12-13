@@ -274,6 +274,8 @@ import Testing
     _ = NSApplication.shared
     let dir = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"]))
     let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/doctor.json")
+    let iconURL = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../packaging/AppIcon.icns")
+    let icon = try #require(NSImage(contentsOf: iconURL))
     let configured = try Data(contentsOf: fixture)
     let full = try JSONDecoder().decode(DoctorReport.self, from: configured)
     let binaries = full.providers.map { provider in
@@ -296,7 +298,7 @@ import Testing
         try #require(model.fixtureURL == nil)
         try #require(GettingStartedStage(model.health.report, failed: model.health.error != nil) == expected)
         for (theme, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-            try await render(GettingStarted(model: model, open: { _ in Issue.record("Unexpected navigation") })
+            try await render(GettingStarted(model: model, open: { _ in Issue.record("Unexpected navigation") }, appIcon: icon)
                 .background(Color(nsColor: .windowBackgroundColor)),
                 width: suffix == "light" ? 560 : 760, height: { suffix == "light" ? 540 : 660 },
                 appearance: theme, to: dir.appending(path: "setup-\(name)-\(suffix).png"))
