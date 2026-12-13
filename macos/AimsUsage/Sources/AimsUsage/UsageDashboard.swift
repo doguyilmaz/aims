@@ -54,6 +54,8 @@ struct UsageDashboard: View {
         .environment(\.inspectableTrends, true)
         .environment(\.allowWrappedInspection, true)
         .onPreferenceChange(TrendInspectionKey.self) { inspection = $0 }
+        .onHover { model.holdOrder(.overview, $0) }
+        .onDisappear { model.holdOrder(.overview, false) }
     }
 
     @ViewBuilder private var content: some View {

@@ -206,3 +206,41 @@ func TestSnapshotOnlyExportsUsageAndKeepsProfileIdentity(t *testing.T) {
 		t.Fatal("unknown reset balance became an empty balance")
 	}
 }
+
+func TestQuotaOrderExcludesProfilesBlockedByLocalState(t *testing.T) {
+	testutil.Sandbox(t)
+	names := []string{"held", "login", "resting", "near", "usable"}
+	if _, err := config.Update(func(c *config.Config) error {
+		for _, name := range names {
+			c.Tools["codex"].Profiles[name] = &config.Profile{Held: name == "held", WeeklyThreshold: 90}
+		}
+		c.Tools["codex"].Order = names
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if err := config.UpdateState("codex", name, func(ps *config.ProfileState) {
+			ps.NeedsLogin = name == "login"
+			if name == "resting" {
+				ps.Until = time.Now().Add(time.Hour)
+			}
+			pct := 45.0
+			if name == "near" {
+				pct = 90
+			}
+			ps.Usage = &config.Usage{At: time.Now(), Windows: []tool.Window{{Label: "7d", Percent: pct}, {Label: "Model 7d", Percent: 100}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Load("codex")
+	if err != nil || len(s.Providers[0].Rows) != len(names) {
+		t.Fatal(s, err)
+	}
+	for _, row := range s.Providers[0].Rows {
+		if row.OrderBlocked != (row.ID != "usable") || len(row.Windows) != 2 {
+			t.Fatal(row)
+		}
+	}
+}

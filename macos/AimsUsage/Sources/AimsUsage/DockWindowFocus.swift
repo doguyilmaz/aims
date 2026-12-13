@@ -56,7 +56,7 @@ enum DockWindowFocus: Hashable, Identifiable {
         return choices
     }
 
-    private static func normalized(_ label: String) -> String {
+    static func normalized(_ label: String) -> String {
         switch label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "weekly", "week", "7d": "7d"
         case "monthly", "month": "month"

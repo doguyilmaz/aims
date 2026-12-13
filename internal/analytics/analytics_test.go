@@ -238,10 +238,11 @@ func TestPaceAndQuota(t *testing.T) {
 		age           time.Duration
 		failure, want string
 	}{{0, "", "ready"}, {time.Hour, "", "stale"}, {0, "failed", "stale"}} {
-		s := usage.Snapshot{Providers: []usage.Provider{{ID: "codex", Installed: true, Rows: []usage.Row{{ID: "work", ObservedAt: now.Add(-tc.age), Error: tc.failure, Windows: []tool.Window{w}}}}}}
+		s := usage.Snapshot{Providers: []usage.Provider{{ID: "codex", Installed: true, RefreshInterval: 120, Rows: []usage.Row{{ID: "work", ObservedAt: now.Add(-tc.age), Error: tc.failure,
+			Windows: []tool.Window{w, {Label: "7d", Percent: 30}, {Label: "Model 7d", Percent: 100}}}}}}}
 		out := Report{}
 		out.capacity(s, cfg, config.State{}, now)
-		if c := out.Capacity[0]; c.State != tc.want || *c.Remaining != 20 {
+		if c := out.Capacity[0]; c.State != tc.want || *c.Remaining != 20 || c.Window != "5h" || len(c.Windows) != 2 || c.Windows[1].Percent != 30 || c.RefreshInterval != 120 {
 			t.Fatal(c)
 		}
 	}

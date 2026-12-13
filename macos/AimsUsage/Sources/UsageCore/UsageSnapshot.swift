@@ -50,7 +50,7 @@ extension CodingUserInfoKey {
 }
 
 /// Decodes aims JSON, whose timestamps are RFC 3339 with or without fractional seconds.
-func aimsDecoder(dateOffset: TimeInterval = 0) -> JSONDecoder {
+package func aimsDecoder(dateOffset: TimeInterval = 0) -> JSONDecoder {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom { decoder in
         let value = try decoder.singleValueContainer().decode(String.self)
