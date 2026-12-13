@@ -19,6 +19,7 @@
 <p align="center">
   <a href="https://aims.doguyilmaz.com">Docs</a> ·
   <a href="https://aims.doguyilmaz.com/installation">Install</a> ·
+  <a href="#skill-mcp-and-plugins">Skill, MCP &amp; plugins</a> ·
   <a href="https://aims.doguyilmaz.com/macos-usage">macOS app</a>
 </p>
 
@@ -55,6 +56,44 @@ aims usage                 # quotas and resets
 aims failover threshold    # thresholds in effect
 aims doctor --check        # inspect setup and recovery needs
 ```
+
+## Skill, MCP and plugins
+
+Already selected the **MCP server and skill** in `aims init`? Restart the client and you're ready. Otherwise, [install the CLI](https://aims.doguyilmaz.com/installation) first and **choose one method per client**.
+
+**Recommended for multiple accounts** — Run `aims setup` in a terminal and select the option to let the tools check and switch accounts. For a single client, pick one command below.
+
+| Client | Install the skill and local MCP server |
+| --- | --- |
+| Claude Code | `aims setup --tools claude` |
+| Codex | `aims setup --tools codex` |
+
+Restart the client and run `aims doctor --check` to inspect the configuration. The [skill](skills/aims/SKILL.md) explains when to use the tools. The [MCP server](docs/content/ai-integration.md#mcp-server) lets the client check account status, switch profiles and run tasks that can consume quota.
+
+<details>
+<summary>Install through the Claude Code or Codex plugin manager instead</summary>
+
+Both plugins bundle the skill and MCP server. The client must be able to find `aims` on its PATH. Skip these steps if you already use the setup method above. Run the commands for your client in a terminal.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add doguyilmaz/aims
+claude plugin install aims@aims
+claude plugin list
+```
+
+### Codex
+
+```sh
+codex plugin marketplace add doguyilmaz/aims
+codex plugin add aims@aims
+codex plugin list --marketplace aims
+```
+
+Restart the client and verify that only one aims server is enabled. [Local checkout, verification and removal](docs/content/ai-integration.md#optional-plugins)
+
+</details>
 
 ## Aims Usage for macOS
 

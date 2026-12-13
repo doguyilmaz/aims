@@ -4,15 +4,32 @@ weight: 7
 aliases: ["/docs/ai-integration/"]
 ---
 
-aims can tell Claude Code and Codex which accounts exist and let them act on it: switch the account for new sessions, fail over when this one hits its limit, or hand a self-contained task to another account right now.
+The skill teaches Claude Code and Codex how to use aims. The local MCP server lets them inspect account status, switch profiles and run tasks on another account. Review tool approvals before allowing a client to change accounts or run a prompt that uses quota.
 
-```bash
-aims setup --all          # everything below, and the login keepalive
-aims setup                # skill and MCP server only
-aims clean                # take it all back out
+## Connect a client
+
+[Install the aims CLI](../installation) and the client first. Choose **one method per client**. If you selected the MCP server and skill during `aims init`, skip installation and restart the client.
+
+**Use aims setup for multiple accounts.** In a terminal, run `aims setup` and select the option to let your tools check and switch accounts. Keep any other integrations you want selected. For both clients, this command installs just the skill and server without the interactive menu.
+
+```sh
+aims setup --tools claude,codex
 ```
 
-`aims init` offers the same choices. Restart running sessions afterwards.
+| What you need | Run one command |
+| --- | --- |
+| Claude Code only | `aims setup --tools claude` |
+| Codex only | `aims setup --tools codex` |
+| Skill only | `aims setup --tools claude,codex --no-mcp` |
+| MCP only | `aims setup --tools claude,codex --no-skill` |
+
+The skip flags leave existing installations in place. `--all` also enables shell integration, the Claude Code status line and login keepalive. [Keepalive](../commands#aims-keepalive-onoff) can use quota.
+
+**Prefer a plugin manager?** Skip setup for that client and follow [Optional plugins](#optional-plugins).
+
+## Verify setup
+
+Restart the client after saving any work. Run `aims doctor --check` to inspect aims-managed settings without starting a model session. For a plugin install, use the plugin list commands below. Confirm the client shows the skill and one aims MCP server. If the server cannot start, check that the client can find the CLI. For a GUI with a different PATH, [check the client environment](../other-apps#mcp-startup-after-switching-providers).
 
 ## MCP server
 
@@ -22,7 +39,7 @@ Codex starts MCP servers with only a few variables (`HOME`, `PATH` and the like)
 
 | Tool | What it does |
 | --- | --- |
-| `aims_status` | Every account with its login, plan usage and marks, and which account this session runs as. `live: true` asks the providers first. |
+| `aims_status` | Every account with its login, plan usage and marks, and which account this session runs as. `live: true` asks the providers first and can use Claude quota. |
 | `aims_switch` | Make a profile the one new sessions start on in this project (the git repository or folder the session runs in), for one tool or every tool that has it; `global` for every folder. |
 | `aims_failover` | This account hit its limit or lost its login: mark it, so new sessions use the next one (until it works again). With `to`, that profile comes first in this project (`global`: every folder). Answers with the command that continues the conversation there. |
 | `aims_clear` | Remove marks from one profile or all of a tool's profiles. |
@@ -46,31 +63,43 @@ Skill updates preserve previous text in a private `.aims-skill-*.bak` beside the
 
 ## Optional plugins
 
-For a Mac with several accounts, start with `aims setup`. It knows the profile homes, can register an absolute executable path and refreshes installed integrations after upgrades. If the skill and server already work, leave them in place.
+Both plugins include the same skill and local MCP server. The client needs `aims` on its PATH. Plugins leave profile creation, login, shell integration and analytics to you. Start a session with `aims claude` or `aims codex` for automatic failover.
 
-For users who prefer their client’s plugin manager, this repository also packages the same skill and local MCP server. Choose one installation method per client to avoid duplicate tools. Both plugins require the `aims` executable on the client’s PATH. Installing a plugin does not add profiles, run a login, register shell integration, turn on token history or start automatic failover. Launch sessions through aims for supervised moves.
+Run the commands for your client in a terminal. Skip the first command if you already added the marketplace. Check that `aims@aims` is enabled in the list.
 
 ### Claude Code
 
-```text
-/plugin marketplace add doguyilmaz/aims
-/plugin install aims@aims
+```sh
+claude plugin marketplace add doguyilmaz/aims
+claude plugin install aims@aims
+claude plugin list
 ```
+
+Inside Claude Code, the equivalent commands are `/plugin marketplace add doguyilmaz/aims` and `/plugin install aims@aims`. See [Claude Code plugin management](https://code.claude.com/docs/en/plugins/install).
 
 ### Codex
 
 ```sh
 codex plugin marketplace add doguyilmaz/aims
 codex plugin add aims@aims
+codex plugin list --marketplace aims
 ```
 
-For a local checkout, replace `doguyilmaz/aims` with the absolute checkout path. The repository catalog offers the `skills` directory as an optional package. Its Codex manifest loads the same `aims/SKILL.md` that the CLI embeds. The MCP configuration forwards variable names for the running session, profile pins and homes, with the same 3,660-second timeout as setup. It contains no credentials.
+The Codex package loads the bundled skill and forwards the same session and profile variable names as setup. Its MCP tool timeout is 3,660 seconds. See the [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
 
-Restart the client and check that the skill and one aims server are available. Use cached `aims_status` for a check without a model call. Use the client’s plugin manager to update or uninstall a plugin. Keep `aims clean` for integrations installed by aims itself.
+### Local checkout
+
+For either client, replace `doguyilmaz/aims` in the marketplace command with the absolute path to the repository root. Use a checkout containing the client's catalog, `.claude-plugin/marketplace.json` for Claude Code or `.agents/plugins/marketplace.json` for Codex. Restart the client after installation.
+
+### Remove an integration
+
+- **Plugin manager** — Run `claude plugin uninstall aims@aims` or `codex plugin remove aims@aims` in the same client environment used for installation.
+- **Aims setup** — Run `aims setup` interactively, deselect the MCP server and skill, and leave the other integrations you want selected. Review the affected clients before confirming.
+- **Full cleanup** — [`aims clean`](../commands#aims-clean) also removes other aims integrations and forgets settings and account marks. Reserve it for a full reset.
 
 ## Status line
 
-`aims setup --statusline` sets aims as Claude Code's [status line](https://code.claude.com/docs/en/statusline) command. It shows the account of the running session and its plan usage in a few characters:
+`aims setup --statusline` also installs the skill and server. If a plugin already provides them, use `aims setup --tools claude --no-skill --no-mcp --statusline` instead. This sets aims as Claude Code's [status line](https://code.claude.com/docs/en/statusline) command. It shows the account of the running session and its plan usage in a few characters:
 
 ```text
 ~/src/app main  work ▰▱▱▱▱  11% · 7d 47%

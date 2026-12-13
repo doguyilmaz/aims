@@ -38,6 +38,7 @@ Aims Usage is a native macOS menu-bar app with an optional Edge Dock. Choose you
   {{< card link="quick-start" title="First session" icon="play" >}}
   {{< card link="macos-usage" title="Menu bar & Edge Dock" icon="desktop-computer" >}}
   {{< card link="sharing" title="Share or isolate history" icon="folder" >}}
+  {{< card link="ai-integration" title="Skill, MCP & plugins" icon="code" >}}
   {{< card link="other-apps" title="Editors & SDKs" icon="terminal" >}}
   {{< card link="troubleshooting" title="Fix a problem" icon="cog" >}}
   {{< card link="commands" title="Command reference" icon="book-open" >}}
