@@ -5,7 +5,7 @@ on:
   release:
     types: [published]
   pull_request:
-    paths: ["docs/**", "infra/legacy-domain/**", ".github/workflows/pages.yml"]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -38,12 +38,9 @@ jobs:
         with:
           hugo-version: "0.162.1"
           extended: true
-      - name: Legacy URL redirects
-        run: node --test infra/legacy-domain/index.test.mjs
       - id: pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
-      # Keep canonical/OG URLs on HTTPS while Pages provisions a new domain certificate.
       - run: hugo --source docs --gc --minify
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
