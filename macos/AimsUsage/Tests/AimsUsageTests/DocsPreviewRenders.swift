@@ -20,17 +20,19 @@ import Testing
         mark.setName("aims.provider.\(id)")
     }
 
-    // Registered defaults live in memory only; nothing is written to a preferences domain.
-    UserDefaults.standard.register(defaults: ["edgeDockPinned": true])
+    // Other render tests run concurrently in this process.
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(true, forKey: "edgeDockPinned")
     let fixturePath = repository.appending(path: "macos/AimsUsage/Fixtures/usage.json")
-    setenv("AIMS_USAGE_FIXTURE", fixturePath.path, 1)
     let model = UsageModel(
-        configHomeOverride: "",
+        configHomeOverride: "", pathDefaults: defaults, previewFixture: fixturePath,
         commandRunner: { _ in
             Issue.record("Docs previews must not run aims")
             throw CancellationError()
         })
-    try #require(model.fixtureURL != nil)
+    try #require(model.fixtureURL == fixturePath)
     try #require(model.edgeDockPinned)
     try #require(model.edgeDockSize == .standard && model.edgeDockSide == .right)
     try #require(model.edgeDockValueMode == .used && model.providerOrder.isEmpty && model.hiddenProviders.isEmpty)
@@ -277,11 +279,12 @@ import Testing
     let binaries = full.providers.map { provider in
         #"{"id":"\#(provider.id)/binary","status":"ok","message":"Installed","tool":{"tool":"\#(provider.id)","title":"\#(provider.title)","installed":true,"kind":"tool"}}"#
     }.joined(separator: ",")
-    for (name, data) in [
-        ("empty", Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[]}"#.utf8)),
-        ("connect", Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[\#(binaries)]}"#.utf8)),
-        ("configured", configured), ("failed", Data())
-    ] {
+    let cases: [(String, GettingStartedStage, Data)] = [
+        ("empty", .install, Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[]}"#.utf8)),
+        ("connect", .connect, Data(#"{"schemaVersion":"1.0.0","profileCount":0,"checks":[\#(binaries)]}"#.utf8)),
+        ("configured", .configured, configured), ("failed", .unavailable, Data())
+    ]
+    for (name, expected, data) in cases {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -290,6 +293,8 @@ import Testing
             return data
         }
         await model.health.refresh()
+        try #require(model.fixtureURL == nil)
+        try #require(GettingStartedStage(model.health.report, failed: model.health.error != nil) == expected)
         for (theme, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             try await render(GettingStarted(model: model, open: { _ in Issue.record("Unexpected navigation") })
                 .background(Color(nsColor: .windowBackgroundColor)),

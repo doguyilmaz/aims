@@ -14,6 +14,16 @@ enum GettingStartedStage: Equatable {
         else { self = .connect }
     }
 
+    var symbol: String {
+        switch self {
+        case .checking: "magnifyingglass"
+        case .unavailable: "exclamationmark.triangle.fill"
+        case .install: "arrow.down.circle"
+        case .connect: "person.crop.circle.badge.plus"
+        case .configured: "person.2"
+        }
+    }
+
     var shouldIntroduce: Bool { self == .install || self == .connect || self == .unavailable }
 }
 
@@ -28,6 +38,7 @@ struct GettingStarted: View {
     let model: UsageModel
     let open: (SettingsPage) -> Void
     @State private var selection: String?
+    private var stageColor: Color { stage == .unavailable ? .orange : .accentColor }
     private var preview: Bool { model.fixtureURL != nil }
     private var health: HealthModel { model.health }
     private var report: DoctorReport? { preview ? HealthSettings.previewReport : health.report }
@@ -58,6 +69,9 @@ struct GettingStarted: View {
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
+                        Image(systemName: stage.symbol)
+                            .foregroundStyle(stageColor)
+                            .accessibilityHidden(true)
                         Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
                         Spacer()
                         if !preview {
@@ -75,8 +89,8 @@ struct GettingStarted: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.accentColor.opacity(0.065), in: .rect(cornerRadius: 14))
-                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor.opacity(0.16)) }
+                .background(stageColor.opacity(0.065), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(stageColor.opacity(0.16)) }
 
                 VStack(alignment: .leading, spacing: 9) {
                     HStack {
@@ -123,11 +137,13 @@ struct GettingStarted: View {
         case .checking:
             Text("Checking this Mac for supported command-line tools.").foregroundStyle(.secondary)
         case .unavailable:
-            Text("Check the Aims executable and data folder, then try again.")
+            Text(preview || model.isDemo ? "The sample setup report is unavailable." : "Check the Aims executable and data folder, then choose Recheck.")
                 .help(health.error ?? "").foregroundStyle(.secondary)
             HStack {
-                Button("Open Health") { open(.checks) }
-                if !model.isDemo { Button("Check paths") { open(.terminal) } }
+                if !model.isDemo && !preview {
+                    Button("Check paths") { open(.terminal) }.buttonStyle(.borderedProminent)
+                }
+                Button("Open Health") { open(.checks) }.buttonStyle(.link)
             }
         case .install:
             Text("Aims couldn’t find a supported command-line tool. Install one, then choose Recheck.")
@@ -171,12 +187,23 @@ struct GettingStarted: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     let count = report?.profileCount ?? 0
+                    let providers = report?.providers.filter { $0.accountNames?.isEmpty == false || $0.nativeAccount?.signedIn == true } ?? []
                     Text(count == 0 ? "Native sign-in found" : count == 1 ? "1 saved profile" : "\(count) saved profiles")
                         .font(.title3.weight(.medium))
-                    Text("Use Health to verify sign-ins.").font(.callout).foregroundStyle(.secondary)
+                    if !providers.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(providers) { provider in
+                                ProviderMark(id: provider.id, size: 17)
+                                    .help(provider.title).accessibilityLabel(provider.title)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                    Text("Check sign-in status in Health.").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Manage profiles") { open(.profiles) }.buttonStyle(.borderedProminent)
+                Button(report?.accountsAdded == true ? "Manage profiles" : "View accounts") { open(.profiles) }
+                    .buttonStyle(.borderedProminent)
             }
         }
     }

@@ -79,9 +79,9 @@ final class UsageModel {
             dockConfigurationDidChange?()
         }
     }
-    var edgeDockPinned = UserDefaults.standard.bool(forKey: "edgeDockPinned") {
+    var edgeDockPinned: Bool {
         didSet {
-            UserDefaults.standard.set(edgeDockPinned, forKey: "edgeDockPinned")
+            pathDefaults.set(edgeDockPinned, forKey: "edgeDockPinned")
             dockBehaviorDidChange?()
         }
     }
@@ -230,13 +230,16 @@ final class UsageModel {
     private var retryProviderRefreshAt: ContinuousClock.Instant?
     private var providerFailures = 0
     private var providerRefreshError: String?
+    private let previewFixture: URL?
     private let commandRunner: (@MainActor ([String]) async throws -> Data)?
 
     init(
         configHomeOverride: String? = nil, pathDefaults: UserDefaults = .standard,
-        commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
+        previewFixture: URL? = nil, commandRunner: (@MainActor ([String]) async throws -> Data)? = nil
     ) {
         self.pathDefaults = pathDefaults
+        self.previewFixture = previewFixture
+        edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
         edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
         showInDock = pathDefaults.bool(forKey: "showInDock")
         showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true
@@ -355,6 +358,7 @@ final class UsageModel {
 
     var fixtureURL: URL? {
         if isDemo { return nil }
+        if let previewFixture { return previewFixture }
         if let path = ProcessInfo.processInfo.environment["AIMS_USAGE_FIXTURE"] { return URL(fileURLWithPath: path) }
         if Bundle.main.object(forInfoDictionaryKey: "AimsUsagePreview") as? Bool == true {
             return Bundle.main.url(forResource: "usage-preview", withExtension: "json")

@@ -293,3 +293,23 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     #expect(GettingStartedStage(existing) == .configured)
     #expect(!GettingStartedStage(existing).shouldIntroduce)
 }
+
+@MainActor @Test func documentationPreviewDoesNotChangeAnotherSetupWindow() throws {
+    let previewSuite = UUID().uuidString
+    let setupSuite = UUID().uuidString
+    let previewDefaults = try #require(UserDefaults(suiteName: previewSuite))
+    let setupDefaults = try #require(UserDefaults(suiteName: setupSuite))
+    defer {
+        previewDefaults.removePersistentDomain(forName: previewSuite)
+        setupDefaults.removePersistentDomain(forName: setupSuite)
+    }
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let setup = UsageModel(configHomeOverride: "", pathDefaults: setupDefaults)
+    let original = setup.fixtureURL
+    let preview = UsageModel(configHomeOverride: "", pathDefaults: previewDefaults, previewFixture: fixture)
+    preview.edgeDockPinned = true
+    #expect(preview.fixtureURL == fixture)
+    #expect(setup.fixtureURL == original)
+    #expect(previewDefaults.bool(forKey: "edgeDockPinned"))
+    #expect(setupDefaults.object(forKey: "edgeDockPinned") == nil)
+}
