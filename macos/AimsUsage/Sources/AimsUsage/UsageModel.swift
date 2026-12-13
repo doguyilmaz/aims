@@ -331,6 +331,20 @@ final class UsageModel {
         if stored == nil && !configHome.isEmpty { pathDefaults.set(configHome, forKey: "configHome") }
     }
 
+    var autoLimitHint: String {
+        quotaOrder == .manual
+            ? "Auto limit shows the quota closest to its limit."
+            : "Auto limit follows the ranking when available. A selected limit overrides it."
+    }
+
+    func dockSummary(for provider: UsageProvider, now: Date) -> DockSummary {
+        let focus = dockFocus(for: provider.id)
+        return DockSummary(
+            provider: provider, now: now, globalError: error, focus: focus, valueMode: edgeDockValueMode,
+            account: dockAccount(for: provider), deadlines: snapshot?.resetDeadlines ?? [],
+            resetThresholds: edgeDockResetThresholds, ranked: focus == .automatic ? orderingBasis(provider) : nil)
+    }
+
     func dockFocus(for providerID: String) -> DockWindowFocus {
         DockWindowFocus(savedValue: edgeDockWindowFocus[providerID])
     }

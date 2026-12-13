@@ -17,18 +17,13 @@ struct EdgeDockView: View {
                 NoVisibleProvidersView(model: model, compact: true)
             } else if model.snapshot != nil {
                 let providers = model.displayProviders
-                let deadlines = model.snapshot?.resetDeadlines ?? []
                 let fits = CGFloat(providers.count) * size.rowStride - 4 <= maximumHeight - size.chromeHeight - 4
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in
                             TimelineView(.periodic(from: .now, by: 60)) { context in
                                 let account = model.dockAccount(for: provider)
-                                let summary = DockSummary(
-                                    provider: provider, now: context.date, globalError: model.error,
-                                    focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,
-                                    account: account, deadlines: deadlines,
-                                    resetThresholds: model.edgeDockResetThresholds)
+                                let summary = model.dockSummary(for: provider, now: context.date)
                                 Button {
                                     selectProvider(provider.id)
                                 } label: {

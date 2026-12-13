@@ -71,7 +71,7 @@ In **Settings → Providers**, each ring previews the Dock value for the selecte
 
 Choose **Least remaining**, **Most remaining** or **Reset soonest** in **Providers → Order**. The overview and Edge Dock follow this order. **Manual** restores your saved positions. The setting only changes presentation. It makes no provider requests and leaves account switching and the menu bar warning unchanged.
 
-- **Weekly or monthly** uses each account's weekly window first and falls back to monthly when there is no weekly window. You can also choose a single period. The Dock ring keeps its own limit selection.
+- **Weekly or monthly** uses each account's weekly window first and falls back to monthly when there is no weekly window. You can also choose a single period. With **Auto limit**, the Dock ring and its preview use the account and window that determine the rank. In manual order or without an eligible reading, they show the tightest available window. An explicit Dock limit always takes priority.
 - With **All accounts**, the best matching account determines the provider's position. Select an account to use only its reading. Equal percentages favor earlier resets, then your manual order.
 - Missing, stale, paused and exhausted readings go last. A blocked five-hour window still excludes an account from weekly ranking. After a reset, Aims waits for a fresh reading. Dollar budgets stay separate. **Reset soonest** requires a future reset date. While you inspect the Dock or overview, readings update in place.
 - With local analytics enabled, **Analytics → Capacity** shares the order and period settings and ranks accounts individually, including hidden providers. Unranked rows keep their tightest reading. A forecast appears only with the window it describes.

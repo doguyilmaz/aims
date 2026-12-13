@@ -151,7 +151,7 @@ struct ProviderSettings: View {
         } footer: {
             Text(reordering
                 ? "Drag a provider onto another row or use the arrows. Changes apply immediately."
-                : "Auto limit shows the quota closest to its limit. Hiding a provider keeps refreshes, history and alerts active.")
+                : "\(model.autoLimitHint) Hiding a provider keeps refreshes, history and alerts active.")
                 .font(.callout)
         }
     }
@@ -177,11 +177,7 @@ struct ProviderSettings: View {
     private func preview(_ provider: UsageProvider, hidden: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let account = model.dockAccount(for: provider)
-            let summary = DockSummary(
-                provider: provider, now: context.date, globalError: model.error,
-                focus: model.dockFocus(for: provider.id), valueMode: model.edgeDockValueMode,
-                account: account, deadlines: model.snapshot?.resetDeadlines ?? [],
-                resetThresholds: model.edgeDockResetThresholds)
+            let summary = model.dockSummary(for: provider, now: context.date)
             HStack(spacing: 12) {
                 EdgeDockRing(provider: provider, summary: summary, account: account, size: .mini)
                     .dial.accessibilityHidden(true).opacity(hidden ? 0.45 : 1)

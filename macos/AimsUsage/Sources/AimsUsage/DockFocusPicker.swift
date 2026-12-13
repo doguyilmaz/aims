@@ -27,7 +27,7 @@ struct DockFocusPicker: View {
         }
         .settingsControlSizing(width: 120)
         .help(reported.contains(selected)
-            ? "Auto limit shows the window closest to its limit."
+            ? model.autoLimitHint
             : "\(selected.title) is not reported for this selection. Choose Auto limit or another account.")
     }
 }

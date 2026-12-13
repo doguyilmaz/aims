@@ -166,3 +166,31 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
         }
     }
 }
+
+@MainActor @Test func automaticDockLimitUsesRankedRowAndPeriodWithoutChangingPreferences() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let m = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let now = m.summaryDate
+    m.snapshot = try quotas(at: now)
+    let provider = try #require(m.displayProviders.first)
+    func ring() -> DockSummary { m.dockSummary(for: provider, now: now) }
+    #expect(ring().percent == 99)
+    m.quotaOrder = .least
+    #expect(ring().percent == 92)
+    #expect(ring().explanation.contains("Weekly"))
+    m.quotaOrder = .most
+    #expect(ring().percent == 23)
+    m.setDockFocus(.window("5h"), for: provider.id)
+    #expect(ring().percent == 94)
+    m.setDockFocus(.automatic, for: provider.id)
+    m.setDockAccount(.account("work"), for: provider)
+    m.quotaOrder = .least
+    #expect(ring().percent == 23)
+    m.setDockAccount(.all, for: provider)
+    m.quotaOrder = .manual
+    #expect(ring().percent == 99)
+    #expect(m.dockAccount(for: provider) == .all)
+    #expect(m.dockFocus(for: provider.id) == .automatic)
+}
