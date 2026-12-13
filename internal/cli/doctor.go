@@ -142,6 +142,9 @@ func newDoctorCmd(version string) *cobra.Command {
 				for _, ev := range evaluations {
 					name := ev.Name
 					label := string(id) + "/" + name
+					if w := profiles.BackendWarning(id, cfg.Tools[id].Profiles[name]); w != "" {
+						fmt.Println("  " + label + " · " + w)
+					}
 					if ev.Account.Email != "" {
 						label += " " + s.Dim.Render(ev.Account.Email)
 					}

@@ -1145,3 +1145,31 @@ func updateState(snapshots []*config.Config, id tool.ID, name string, fn func(*c
 	}
 	return config.UpdateState(id, name, fn)
 }
+
+// BackendWarning reports only names. A gateway can legitimately be part of
+// a profile, so diagnostics must not change routing or disclose endpoint URLs.
+func BackendWarning(id tool.ID, p *config.Profile) string {
+	keys := []string{}
+	switch id {
+	case "claude":
+		keys = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_AWS_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_AWS"}
+	case "codex":
+		keys = []string{"OPENAI_BASE_URL", "OPENAI_API_BASE"}
+	}
+	var active []string
+	for _, k := range keys {
+		v, ok := EnvOverride(p, k)
+		if !ok {
+			v = os.Getenv(k)
+		}
+		v = strings.TrimSpace(v)
+		if v == "" || strings.HasPrefix(k, "CLAUDE_CODE_USE_") && (v == "0" || strings.EqualFold(v, "false")) {
+			continue
+		}
+		active = append(active, k)
+	}
+	if len(active) == 0 {
+		return ""
+	}
+	return strings.Join(active, ", ") + " may route requests to a different backend. Confirm the displayed quota applies to this profile."
+}

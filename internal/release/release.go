@@ -100,7 +100,7 @@ func ScriptDir(goos, home string) string {
 }
 
 // UpgradeCommand is the command that upgrades an install in dir, as argv.
-func UpgradeCommand(m Method, goos, dir string) [][]string {
+func UpgradeCommand(m Method, goos, dir, tag string) [][]string {
 	switch m {
 	case Homebrew:
 		// `brew update` refreshes the tap clone; without it upgrade can report
@@ -108,15 +108,19 @@ func UpgradeCommand(m Method, goos, dir string) [][]string {
 		// in full: another tap may have one called aims too.
 		return [][]string{{"brew", "update"}, {"brew", "upgrade", "--cask", Cask}}
 	case Script:
+		if !stableTag(tag) {
+			return nil
+		}
+		base := "https://raw.githubusercontent.com/" + repo + "/" + tag + "/scripts/install."
 		if goos == "windows" {
-			return [][]string{{"powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; $env:AIMS_BIN_DIR=" + shell.Quote(shell.PowerShell, dir) + "; " + InstallLine(goos)}}
+			return [][]string{{"powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; $env:AIMS_BIN_DIR=" + shell.Quote(shell.PowerShell, dir) + "; $env:AIMS_VERSION='" + tag + "'; irm " + base + "ps1 | iex"}}
 		}
 		// Download fully before invoking sh so a transfer error propagates.
 		return [][]string{{"sh", "-c", `set -e
 script=$(mktemp)
 trap 'rm -f "$script"' EXIT
 curl -fsSL "$1" -o "$script"
-AIMS_BIN_DIR="$2" sh "$script"`, "aims-upgrade", "https://raw.githubusercontent.com/" + repo + "/main/scripts/install.sh", dir}}
+AIMS_BIN_DIR="$3" AIMS_VERSION="$2" sh "$script"`, "aims-upgrade", base + "sh", tag, dir}}
 	case GoInstall:
 		return [][]string{{"go", "install", ModulePath + "@latest"}}
 	case Npm:

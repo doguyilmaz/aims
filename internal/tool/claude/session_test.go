@@ -223,3 +223,25 @@ func TestContinues(t *testing.T) {
 		}
 	}
 }
+
+func TestStopFailureRespectsErrorType(t *testing.T) {
+	for _, tc := range []struct {
+		kind, text string
+		want       tool.Failure
+	}{
+		{"server_error", "upstream returned 401", tool.FailNone},
+		{"invalid_request", "rate limit", tool.FailNone},
+		{"model_not_found", "unauthorized", tool.FailNone},
+		{"unknown", "weekly limit", tool.FailNone},
+		{"rate_limit", "401", tool.FailBusy},
+		{"authentication_failed", "rate limit", tool.FailLogin},
+		{"billing_error", "credit balance is too low", tool.FailLimit},
+		{"", "usage limit reached", tool.FailLimit},
+	} {
+		raw := []byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"` + tc.kind + `","error_details":"` + tc.text + `"}`)
+		ev, ok := (&Adapter{}).HookEvent(raw)
+		if ev.Failure != tc.want || ok != (tc.want != tool.FailNone) {
+			t.Errorf("%q: got %v, %v", tc.kind, ev.Failure, ok)
+		}
+	}
+}

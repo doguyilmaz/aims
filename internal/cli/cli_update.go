@@ -58,7 +58,7 @@ func terminalCLIUpgrade(ctx context.Context, version, path string) [][]string {
 	if err != nil || !ok || !releaseTag.MatchString(installed) || release.Compare(installed, version) >= 0 {
 		return nil
 	}
-	return release.UpgradeCommand(method, runtime.GOOS, filepath.Dir(real))
+	return release.UpgradeCommand(method, runtime.GOOS, filepath.Dir(real), version)
 }
 
 func newCLIUpdateCmd() *cobra.Command {
