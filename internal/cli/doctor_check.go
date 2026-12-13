@@ -301,15 +301,19 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins, bri
 	} else {
 		add("keepalive", "info", "no login keepalive", "aims keepalive on")
 	}
+	if r.UpdatesPending {
+		r.UpdatesPending = startProviderVersionRefresh()
+	}
+	return printDoctorReport(cmd, r, asJSON)
+}
+
+func printDoctorReport(cmd *cobra.Command, r doctorReport, asJSON bool) error {
 	problems := false
 	for _, c := range r.Checks {
 		problems = problems || c.Status == "fail" || c.Status == "warn"
 	}
 	for _, c := range r.Repairs {
 		problems = problems || c.Status == string(links.Conflict)
-	}
-	if r.UpdatesPending {
-		r.UpdatesPending = startProviderVersionRefresh()
 	}
 	if asJSON {
 		if err := writeJSON(cmd, r); err != nil {
@@ -327,7 +331,9 @@ func runDoctorCheck(cmd *cobra.Command, version string, fix, asJSON, logins, bri
 				fmt.Fprintln(out, "  → "+c.Command)
 			}
 		}
-		fmt.Fprintln(out, "Login validity was not probed. Use aims doctor --logins for local login inspection.")
+		if r.Mode != "handoff-logins" {
+			fmt.Fprintln(out, "Login validity was not probed. Use aims doctor --logins for local login inspection.")
+		}
 	}
 	if problems {
 		return exitCode(1)

@@ -6,6 +6,16 @@ aliases: ["/docs/failover/"]
 
 Plans have usage windows (five hours, a week) and logins expire. aims keeps track of both, steers new sessions away from accounts that cannot work right now, and repeats a headless run on another account when that is safe.
 
+## Check a move before you need it
+
+Run `aims doctor --handoff` in your project. Each line describes one direction between two profiles of the same tool. A blocked pair cannot move safely. A warning identifies differences that can affect tools or require approval, such as a missing MCP server, a missing bearer token variable or a separate Codex hook trust directory.
+
+The check reads local settings without starting providers or MCP servers. Add `--logins` to inspect local sign-ins through the native credential store or CLI. Neither check can guarantee remote access, OAuth validity or a prompt-free restart.
+
+During an automatic move, a return or `aims move`, aims checks the saved conversation before stopping the current process. Claude Code must report a matching transcript. Codex must have one matching rollout with the same session ID. If the evidence is missing or ambiguous, the session stays open. If a message was held and could not be sent, aims tells you to resend it.
+
+A restart uses the explicit ID and checks the first observed session against the original file. If they disagree, aims stops the restarted process and reports the original ID. Claude's prompt hook can block a mismatched first message. Codex reports the session after launch, so aims cannot guarantee that a turn has not already started.
+
 ## When an account counts as unusable
 
 | Mark | Set by | Cleared |

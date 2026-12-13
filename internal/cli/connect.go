@@ -376,6 +376,13 @@ func newHookCmd() *cobra.Command {
 			if !ok {
 				return
 			}
+			if ev.Started {
+				if b, err := os.ReadFile(filepath.Join(dir, tool.ExpectedFile)); err == nil && ev.Session != strings.TrimSpace(string(b)) {
+					_ = tool.RecordEvent(dir, tool.SessionEvent{Session: ev.Session})
+					_, _ = os.Stdout.Write(h.HoldPrompt("aims: the original conversation did not resume. Message blocked."))
+					return
+				}
+			}
 			if b, err := os.ReadFile(filepath.Join(dir, tool.HoldFile)); err == nil && ev.Started {
 				ev.HeldFor = strings.TrimSpace(string(b))
 				if err := tool.RecordEvent(dir, ev); err == nil {

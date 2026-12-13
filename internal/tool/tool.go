@@ -169,6 +169,9 @@ type Hooker interface {
 // hook then holds the user's next prompt for it.
 const HoldFile = "hold"
 
+// ExpectedFile guards the first message sent by a supervised Claude resume.
+const ExpectedFile = "expected"
+
 // Reviver sets back to work what a limit stopped in a conversation, which
 // the tool would otherwise ask about when it resumes it.
 type Reviver interface {

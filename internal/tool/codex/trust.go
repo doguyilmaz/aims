@@ -29,7 +29,7 @@ var folderSettings = []string{".codex", ".agents", ".mcp.json"}
 // a restart. An entry in the config is the user's answer and stays, and so
 // does the question for a folder with settings that trusting would load.
 func (*Adapter) TrustArgs(h tool.Home, dir string, args []string) ([]string, error) {
-	dir = fsx.Real(sessionDir(dir, args))
+	dir = fsx.Real(SessionDir(dir, args))
 	out, code, err := proc.Output("git", []string{"-C", dir, "rev-parse", "--git-common-dir"}, nil, 5*time.Second)
 	lines := proc.Lines(out)
 	if err != nil || code != 0 || len(lines) != 1 {
@@ -40,7 +40,7 @@ func (*Adapter) TrustArgs(h tool.Home, dir string, args []string) ([]string, err
 		common = filepath.Join(dir, common)
 	}
 	scopes := trustScopes(dir, fsx.Real(common))
-	if hasFolderSettings(scopes) {
+	if HasFolderSettings(scopes) {
 		return nil, nil
 	}
 	b, err := os.ReadFile(filepath.Join(h.Dir, "config.toml"))
@@ -56,8 +56,8 @@ func (*Adapter) TrustArgs(h tool.Home, dir string, args []string) ([]string, err
 	return []string{"-c", "projects={" + strconv.Quote(dir) + "={trust_level=\"trusted\"}}"}, nil
 }
 
-// sessionDir is the folder Codex runs in: dir, unless args name another.
-func sessionDir(dir string, args []string) string {
+// SessionDir is the folder Codex runs in: dir, unless args name another.
+func SessionDir(dir string, args []string) string {
 	for i, a := range args {
 		cd, ok := "", false
 		switch {
@@ -94,7 +94,8 @@ func trustScopes(dir, commonDir string) []string {
 	}
 }
 
-func hasFolderSettings(folders []string) bool {
+// HasFolderSettings reports whether trust could activate project configuration.
+func HasFolderSettings(folders []string) bool {
 	for _, p := range folders {
 		for _, name := range folderSettings {
 			if fsx.Lstat(filepath.Join(p, name)) != nil {

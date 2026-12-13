@@ -15,6 +15,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/analytics"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -99,6 +100,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	var tracker profiles.Tracker
 	var ownership analytics.Watch
 	defer ownership.Close()
+	var expected *handoff.Conversation
+	var source string
+	var prepared *config.Config
 	transition := "start"
 	publish := func(name, dir, session string, state profiles.SessionState, waiting *profiles.WaitingFor, moving *profiles.MovingTo) {
 		if !tool.ValidSessionID(session) {
@@ -113,6 +117,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		cfg, err := config.LoadIn(o.Dir)
 		if err != nil {
 			return Result{Code: 1, Profile: name}, err
+		}
+		if expected != nil && (!handoff.SameProfiles(prepared, cfg, a.ID(), source, name) || !expected.Available(cfg, a, name) || handoff.Blocked(cfg, a, source, name) != "") {
+			return Result{Code: 1, Profile: name}, fmt.Errorf("%s: sharing or session changed during restart; recover the original conversation %s on %s", a.ID(), expected.ID, source)
 		}
 		// Each start of the tool has its own directory, so a hook of the
 		// one stopped cannot speak for the next.
@@ -140,6 +147,16 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		if err != nil {
 			return Result{Code: 1, Profile: name}, err
 		}
+		if expected != nil {
+			if !expected.Available(cfg, a, name) {
+				return Result{Code: 1, Profile: name}, fmt.Errorf("%s: conversation %s is no longer available on %s", a.ID(), expected.ID, name)
+			}
+			if _, ok := sv.(tool.Hooker); ok {
+				if err := fsx.WriteFile(filepath.Join(dir, tool.ExpectedFile), []byte(expected.ID), 0600); err != nil {
+					return Result{Code: 1, Profile: name}, err
+				}
+			}
+		}
 		env = append(env, profiles.RunVar+"="+dir)
 		successState := config.LoadStateFor(cfg).Get(a.ID(), name)
 		childStarted := time.Now()
@@ -149,7 +166,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 
 		var session, transcript, mode string
-		ambiguous := false
+		ambiguous, unconfirmed := false, false
+		var warnedFor string
 		// The first confirmed ID can arrive after an entire turn. Its earliest
 		// possible owner is this child, never the supervisor's previous child.
 		// A subsequent in-process /resume only starts at the observed change.
@@ -183,12 +201,26 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		var next, prompt, why, revive string
 		var moveWhy profiles.MoveWhy
 		var resume []string
+		confirm := func(ev tool.SessionEvent) error {
+			if expected == nil {
+				return nil
+			}
+			if !expected.Confirm(ev) {
+				return fmt.Errorf("%s: could not confirm the original conversation %s on %s; stopped the restart (original profile: %s)", a.ID(), expected.ID, name, source)
+			}
+			_ = os.Remove(filepath.Join(dir, tool.ExpectedFile))
+			expected = nil
+			return nil
+		}
 		finish := func() (Result, error) {
 			code := child.Code()
-			if code == 0 && a.ID() == "claude" {
+			if expected != nil || code == 0 && a.ID() == "claude" {
 				// Claude can exit before the next poll, including after /resume.
 				// Read the final hooks before the run directory is removed.
 				for _, ev := range append(carry, poll()...) {
+					if err := confirm(ev); err != nil {
+						return Result{Code: 1, Profile: name}, err
+					}
 					observe(ev)
 					if ev.Session != "" && ev.Session != session {
 						session, transcript = ev.Session, ""
@@ -197,7 +229,10 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 						transcript = ev.Transcript
 					}
 				}
-				if fi := fsx.Stat(transcript); tool.ValidSessionID(session) && fi != nil && fi.Mode().IsRegular() && fi.Size() > 0 {
+				if expected != nil {
+					return Result{Code: 1, Profile: name}, fmt.Errorf("%s: exited before confirming conversation %s on %s (original profile: %s)", a.ID(), expected.ID, name, source)
+				}
+				if fi := fsx.Stat(transcript); code == 0 && a.ID() == "claude" && tool.ValidSessionID(session) && fi != nil && fi.Mode().IsRegular() && fi.Size() > 0 {
 					printClaudeResume(o, cfg, name, session, hookSettings)
 				}
 			}
@@ -211,22 +246,43 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				return finish()
 			case <-ticker.C:
 			}
-			if to := takeMove(dir); to != "" && validMove(a.ID(), name, to) {
-				asked = to
+			if expected != nil && !unconfirmed && time.Since(childStarted) > 15*time.Second {
+				o.tell(Warn, "%s: resume on %s is still unconfirmed; check for a login or approval prompt", a.ID(), name)
+				unconfirmed = true
+			}
+			if to := takeMove(dir); to != "" {
+				if validMove(a.ID(), name, to) {
+					asked = to
+				} else {
+					o.tell(Warn, "%s: move cancelled; check the target profile and shared history (aims doctor --handoff)", a.ID())
+				}
 			}
 			evs := append(carry, poll()...)
 			carry, next, prompt, why = nil, "", "", ""
 			var heldFor, heldPrompt string
 			for _, ev := range evs {
+				if err := confirm(ev); err != nil {
+					ticker.Stop()
+					child.Stop(stopGrace)
+					return Result{Code: 1, Profile: name}, err
+				}
 				lastEvent = time.Now()
+				warnedFor = ""
 				// Another conversation was opened in the tool: a continue
 				// waiting for a reset was the last one's.
-				if ev.Opened && ev.Session != "" && ev.Session != session {
-					running, wake = false, nil
+				if ev.Session != "" && session != "" && ev.Session != session {
+					// Never forward a pending prompt or a continuation to a
+					// different conversation opened in the same polling interval.
+					if heldFor != "" {
+						o.tell(Warn, "%s: conversation changed; your held message was not sent", a.ID())
+					}
+					running, wake, chosen, next, prompt, heldFor = false, nil, "", "", "", ""
+					checked = time.Now()
+					hold(dir, false, "")
 				}
 				observe(ev)
-				if ev.Session != "" {
-					session = ev.Session
+				if ev.Session != "" && ev.Session != session {
+					session, transcript, mode = ev.Session, "", ""
 				}
 				if ev.Transcript != "" {
 					transcript = ev.Transcript
@@ -335,39 +391,65 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			}
 			// With hooks, a move aims chose waits for the user's next
 			// prompt, which the hook holds and the move takes along.
+			if gated && chosen != "" && !running && next == "" && fsx.Stat(filepath.Join(dir, tool.HoldFile)) == nil && handoff.Capture(cfg, a, name, chosen, session, transcript) == nil {
+				if warnedFor != chosen {
+					o.tell(Warn, "%s: cannot verify saved conversation on %s; staying on %s", a.ID(), chosen, name)
+					warnedFor = chosen
+				}
+				chosen = ""
+			}
 			hold(dir, gated && chosen != "" && !running && next == "", chosen)
 			if next == "" || session == "" || (next == name && prompt == "") {
 				continue
 			}
-			if prompt == "" && heldFor == "" {
-				// The user may have sent the next prompt meanwhile.
-				if carry = poll(); len(carry) > 0 {
-					continue
+			cancelMove := func(reason string) {
+				if heldFor != "" {
+					reason += ". Your message was not sent; please resend it"
 				}
-			}
-			if !tool.ValidSessionID(session) {
-				continue // not one aims would put in a command line
-			}
-			// A conversation with nothing saved yet cannot be resumed: start
-			// a new one instead.
-			id := session
-			if transcript != "" && fsx.Stat(transcript) == nil {
-				id = ""
-				if heldFor == "" {
-					prompt = ""
+				if warnedFor != next || moveWhy != profiles.MoveHold || heldFor != "" {
+					o.tell(Warn, "%s: %s; staying on %s (aims doctor --handoff)", a.ID(), reason, name)
+					warnedFor = next
 				}
+				wake, chosen, held, checked = nil, "", "", time.Now()
+			}
+			if ambiguous || !tool.ValidSessionID(session) {
+				cancelMove("cannot identify the conversation")
+				continue
 			}
 			var err error
-			if resume, err = sv.ResumeArgs(bin, o.Args, tool.Resume{ID: id, Prompt: prompt, Transcript: transcript, Mode: mode, TrustHooks: cfg.Failover.TrustHooks}); err != nil {
-				wake = nil
-				continue // stay: a resume that cannot be built would lose the conversation
-			}
-			// A pending move can outlive a change to sharing or a tool replacing
-			// a link. Recheck before stopping the process that owns the conversation.
-			if next != name && !validMove(a.ID(), name, next) {
-				o.tell(Warn, "%s: history is no longer shared with %s; staying on %s (aims doctor)", a.ID(), next, name)
-				wake, chosen = nil, ""
+			resume, err = sv.ResumeArgs(bin, o.Args, tool.Resume{ID: session, Prompt: prompt, Transcript: transcript, Mode: mode, TrustHooks: cfg.Failover.TrustHooks})
+			if err != nil {
+				cancelMove("cannot build a resume command")
 				continue
+			}
+			// Recheck after reading the CLI's options, while the owner is still alive.
+			current, err := config.LoadIn(o.Dir)
+			if err != nil || !handoff.SameProfiles(cfg, current, a.ID(), name, next) {
+				cancelMove("profile changed during the session")
+				continue
+			}
+			if reason := handoff.Blocked(current, a, name, next); reason != "" {
+				cancelMove(reason)
+				continue
+			}
+			proof := handoff.Capture(current, a, name, next, session, transcript)
+			if proof == nil {
+				cancelMove("cannot verify the saved conversation on " + next)
+				continue
+			}
+			if next != name {
+				if warnings := handoff.Warnings(current, a, name, next, workDir(o), resume); len(warnings) > 0 {
+					o.tell(Warn, "%s/%s: %s", a.ID(), next, strings.Join(warnings, "; "))
+				}
+			}
+			// An idle move must not interrupt a prompt sent during preflight.
+			if heldFor == "" && prompt == "" {
+				if carry = poll(); len(carry) > 0 {
+					if moveWhy == profiles.MoveAsked {
+						asked = next
+					}
+					continue
+				}
 			}
 			select {
 			case <-child.Done():
@@ -377,8 +459,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			}
 			// A limit stopped the conversation: what it was set to do goes on too.
 			if prompt == continuePrompt {
-				revive = id
+				revive = session
 			}
+			expected, source, prepared = proof, name, current
 			early = sooner
 			break watch
 		}
@@ -387,6 +470,10 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		child.Stop(stopGrace)
 		ownership.Close()
 		transition = string(moveWhy)
+		cfg = prepared
+		if !expected.Available(cfg, a, next) {
+			return Result{Code: 1, Profile: name}, fmt.Errorf("%s: conversation %s changed while stopping %s; cancelled restart", a.ID(), session, name)
+		}
 		o.tell(Info, "%s: %s", a.ID(), why)
 		if t, ok := sv.(tool.FolderTruster); ok {
 			trust, err := t.TrustArgs(profiles.Home(cfg, a, next), workDir(o), resume)

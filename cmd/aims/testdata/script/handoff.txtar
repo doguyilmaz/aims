@@ -1,0 +1,66 @@
+[windows] skip 'uses Unix hooks and signals'
+exec claude auth login --email first@example.com
+exec aims init --yes --tools claude --integrations none
+exec aims login claude other
+exec aims doctor --handoff --json
+stdout '"mode": "handoff"'
+stdout 'claude/handoff/personal/other'
+stdout 'claude/handoff/other/personal'
+# Init also creates work without a login. Only an explicit inspection
+# should flag the missing sign-in, and only for moves towards work.
+! exec aims doctor --handoff --logins
+stdout 'personal → work: no local login on target'
+stdout 'work → personal: .*local login found'
+stdout 'personal → other: .*local login found'
+! exec aims doctor --handoff --fix
+stderr 'read-only'
+
+# A missing transcript never turns a move into a fresh conversation.
+env FAKE_LINGER=3s
+cp flag $HOME/.claude/NO_TRANSCRIPT
+cp flag $HOME/.claude/LIMITED
+exec aims claude
+stderr 'cannot verify the saved conversation on other; staying on personal'
+! stdout 'stopped as default|interactive as other'
+rm $HOME/.claude/NO_TRANSCRIPT
+exec aims clear claude
+
+# An explicit resume which opens a different ID cannot claim a successful move.
+cp flag $HOME/.aims/profiles/claude/other/WRONG_RESUME
+! exec aims claude
+stderr 'could not confirm the original conversation s-default on other'
+! stderr 'Resume with Aims: .*unexpected'
+rm $HOME/.aims/profiles/claude/other/WRONG_RESUME
+rm $HOME/.claude/LIMITED
+exec aims clear claude
+
+# Move and return within one supervisor. Both restarts must use the initial ID.
+env FAKE_BEFORE_TURN='if ! test -e "$WORK/out"; then touch "$WORK/out"; aims move other; elif ! test -e "$WORK/back"; then touch "$WORK/back"; aims move personal; fi'
+exec aims claude
+stdout 'interactive as other args=\["--resume" "s-default"\]'
+stdout 'interactive as default args=\["--resume" "s-default"\]'
+stderr 'Resume with Aims: aims claude --resume s-default'
+! stderr 'could not confirm|cannot verify'
+
+# The first prompt is blocked by the hook itself, before the supervisor polls.
+env AIMS_RUN=$WORK
+cp expected-id expected
+stdin wrong
+exec aims hook claude
+stdout '"decision":"block"'
+! stdout 'unsent text'
+! grep 'unsent text' events
+stdin correct
+exec aims hook claude
+! stdout 'block'
+grep 's-default' events
+
+-- correct --
+{"hook_event_name":"UserPromptSubmit","session_id":"s-default","prompt":"right conversation"}
+
+-- flag --
+yes
+-- expected-id --
+s-default
+-- wrong --
+{"hook_event_name":"UserPromptSubmit","session_id":"unexpected","prompt":"unsent text"}

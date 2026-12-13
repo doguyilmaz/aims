@@ -2,7 +2,6 @@
 exec claude auth login --email me@gmail.com
 exec aims init --yes --tools claude --integrations none
 exec aims login claude work
-env FAKE_CLAUDE_SAVE_TRANSCRIPT=1
 env FAKE_CLAUDE_NATIVE_RESUME=$WORK/resume.sh
 
 # Replay the exact command Claude printed after aims has cleaned up.
