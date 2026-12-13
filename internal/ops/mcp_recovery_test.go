@@ -71,3 +71,40 @@ func TestMCPRecoveryRefusesConflictingLoginHome(t *testing.T) {
 		t.Fatal("changed MCP registration despite ambiguous login routing")
 	}
 }
+
+type firstRunCodex struct{ tool.Adapter }
+
+func (firstRunCodex) MCPConfigPath(h tool.Home) string { return filepath.Join(h.Dir, "config.toml") }
+
+func (firstRunCodex) UnregisterMCP(_ context.Context, h tool.Home, _ string) (bool, error) {
+	_, err := os.Stat(h.Dir)
+	return false, err
+}
+
+func (firstRunCodex) RegisterMCP(_ context.Context, h tool.Home, _ tool.MCPServer) error {
+	return os.WriteFile(filepath.Join(h.Dir, "config.toml"), []byte("[mcp_servers.aims]\n"), 0o600)
+}
+
+func TestMCPOnlySetupCreatesCodexHomeOnlyOnRequest(t *testing.T) {
+	dir := filepath.Join(testutil.Sandbox(t), "new", ".codex")
+	h := tool.Home{Dir: dir, EnvValue: dir, Env: []string{"CODEX_HOME=" + dir}}
+	a := firstRunCodex{tools.Get("codex")}
+	if err := updateMCP(t.Context(), a, h, MCPServer(), false); err == nil {
+		t.Fatal("refresh wrote settings into a missing home")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("refresh created a missing home")
+	}
+	if err := updateMCP(t.Context(), a, h, MCPServer(), true); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		t.Fatal("expected private Codex home", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "skills")); !os.IsNotExist(err) {
+		t.Fatal("MCP-only setup created skills")
+	}
+	if _, err := os.Stat(a.MCPConfigPath(h)); err != nil {
+		t.Fatal(err)
+	}
+}

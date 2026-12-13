@@ -106,6 +106,16 @@ func updateMCP(ctx context.Context, a tool.Adapter, h tool.Home, server tool.MCP
 		return err
 	}
 	if replace {
+		// Codex requires an existing CODEX_HOME even for "mcp remove".
+		// Only explicit setup may create it when skill installation is skipped.
+		if a.ID() == "codex" && h.Dir != "" && backup == "" {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := fsx.MkdirAllPrivate(h.Dir); err != nil {
+				return err
+			}
+		}
 		_, err = a.UnregisterMCP(ctx, h, server.Name)
 	}
 	if err == nil {
