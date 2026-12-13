@@ -10,6 +10,7 @@ Choose the interface you need:
 | --- | --- |
 | **aims CLI** | Released for macOS, Linux and Windows; installation methods below |
 | **Aims Usage for macOS** | [Signed app](#aims-usage-for-macos) with menu bar, optional Edge Dock and pinned overview |
+| **Skill, MCP server and plugins** | [Connect Claude Code or Codex](../ai-integration) after installing the CLI |
 
 The CLI is one static binary with no runtime to install. It needs Claude Code, Codex, or both; provider CLIs are installed separately.
 
