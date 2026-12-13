@@ -229,6 +229,10 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 	case "":
 		// Older hooks may only supply rendered error text.
 		ev.Failure = tool.Classify(ev.Text)
+	default:
+		// Even "unknown" can be a cloud credential failure. A message
+		// alone cannot justify changing a subscription login here.
+		return ev, false
 	}
 	return ev, ev.Failure != tool.FailNone
 }
