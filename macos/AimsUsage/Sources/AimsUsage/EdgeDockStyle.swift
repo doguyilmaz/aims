@@ -4,19 +4,20 @@ enum EdgeDockStyle: String, CaseIterable, Identifiable {
     case rings, slim, bars, timed, adaptive, grid, focus, dual, horizontal, horizontalFocus
 
     var id: String { rawValue }
+    var floatsByDefault: Bool { self != .rings && self != .timed && self != .dual }
     var horizontal: Bool { self == .horizontal || self == .horizontalFocus }
     var title: String {
         switch self {
-        case .rings: "Rings"
-        case .slim: "Slim"
-        case .bars: "Bars"
-        case .timed: "Countdown"
-        case .adaptive: "Adaptive"
-        case .grid: "Grid"
-        case .focus: "Focus"
-        case .dual: "Dual"
-        case .horizontal: "Horizontal"
-        case .horizontalFocus: "Focus strip"
+        case .rings: "Orbit"
+        case .slim: "Silk"
+        case .bars: "Pulse"
+        case .timed: "Tempo"
+        case .adaptive: "Bloom"
+        case .grid: "Mosaic"
+        case .focus: "Spotlight"
+        case .dual: "Duo"
+        case .horizontal: "Ribbon"
+        case .horizontalFocus: "Horizon"
         }
     }
 
@@ -30,7 +31,7 @@ enum EdgeDockStyle: String, CaseIterable, Identifiable {
         case .grid: "Two columns of rings for shorter screens."
         case .focus: "Show a larger reading for the hovered or pinned provider."
         case .dual: "Compare two limits on the same account when available."
-        case .horizontal: "Show rings and percentages along the bottom edge."
+        case .horizontal: "Show rings and percentages in a movable strip."
         case .horizontalFocus: "Show one reading alongside a row of provider rings."
         }
     }
@@ -42,67 +43,95 @@ struct DockMetrics {
     let size: EdgeDockSize
     let wide: Bool
 
+    var floatingOverride: Bool?
+    var lift: Double = 0
+
     var mini: Bool { size == .mini }
+    var floating: Bool { floatingOverride ?? style.floatsByDefault }
+    // Keep the gap within the pointer's 14 pt reveal margin.
+    var edgeGap: CGFloat { floating ? (mini ? 8 : 10) : 0 }
     var columns: Int { style == .grid ? 2 : 1 }
+    var dialSlot: CGFloat { mini ? 48 : 60 }
+    var markSize: CGFloat { style == .slim ? (mini ? 21 : 26) : (mini ? 18 : 22) }
     var width: CGFloat {
         switch style {
         case .rings: size.width
-        case .slim: mini ? 32 : 36
-        case .bars: mini ? 76 : 84
-        case .timed: mini ? 103 : 115
-        case .adaptive: wide ? (mini ? 110 : 125) : 44
-        case .grid: mini ? 100 : 122
-        case .focus: mini ? 118 : 132
-        case .dual: mini ? 126 : 140
+        case .slim: mini ? 40 : 48
+        case .bars: mini ? 86 : 104
+        case .timed: mini ? 116 : 142
+        case .adaptive: wide ? (mini ? 120 : 146) : dialSlot
+        case .grid: mini ? 108 : 136
+        case .focus: mini ? 126 : 154
+        case .dual: mini ? 138 : 164
         case .horizontal, .horizontalFocus: 0
         }
     }
     var stride: CGFloat {
         switch style {
         case .rings: size.rowStride
-        case .slim: mini ? 36 : 42
-        case .bars, .focus: mini ? 36 : 42
-        case .adaptive, .dual, .timed: mini ? 42 : 48
-        case .grid: mini ? 52 : 60
-        case .horizontal: mini ? 78 : 86
-        case .horizontalFocus: mini ? 42 : 48
+        case .slim: mini ? 46 : 56
+        case .bars, .focus: mini ? 44 : 52
+        case .adaptive, .dual, .timed: mini ? 48 : 60
+        case .grid: mini ? 56 : 70
+        case .horizontal: mini ? 88 : 108
+        case .horizontalFocus: dialSlot
         }
     }
     var header: CGFloat {
         switch style {
-        case .focus: mini ? 74 : 82
-        case .horizontalFocus: mini ? 105 : 120
+        case .focus: mini ? 78 : 92
+        case .horizontalFocus: mini ? 118 : 138
         default: 0
         }
     }
-    var footer: CGFloat { style == .slim || style == .adaptive || style.horizontal ? 48 : 28 }
-    var inset: CGFloat { mini ? 6 : 9 }
-    var stripHeight: CGFloat { mini ? 52 : 60 }
+    var stackedControls: Bool { style == .slim || style == .adaptive || style.horizontal }
+    var controlSize: CGFloat { mini ? 24 : 28 }
+    var footer: CGFloat { stackedControls ? 2 * controlSize : controlSize + 4 }
+    var inset: CGFloat { mini ? 8 : 12 }
+    var grip: CGFloat { style.horizontal ? 20 : 0 }
+    var stripHeight: CGFloat { mini ? 58 : 72 }
 
     func frame(in screen: CGRect, count: Int, side: EdgeDockSide, position: Double) -> CGRect {
+        let gap = min(edgeGap, max(0, style.horizontal ? screen.height - stripHeight : screen.width - width))
         if style == .rings {
             return EdgeDockLayout.frame(in: screen, providerCount: count, side: side, size: size, position: position)
+                .offsetBy(dx: side == .right ? -gap : gap, dy: 0)
         }
         let fraction = EdgeDockLayout.normalizedPosition(position)
         let rows = CGFloat((max(count, 1) + columns - 1) / columns)
-        let extent = rows * stride + header + footer + 2 * inset
+        let extent = rows * stride + header + footer + grip + 2 * inset
         if style.horizontal {
-            let w = min(extent, max(0, screen.width - 16))
-            return CGRect(x: screen.minX + (screen.width - w) * fraction, y: screen.minY,
-                          width: w, height: min(screen.height, stripHeight))
+            let margin = min(gap, screen.width / 2)
+            let w = min(extent, max(0, screen.width - max(16, margin * 2)))
+            let h = min(screen.height, stripHeight)
+            let travel = max(0, screen.height - h - 2 * gap)
+            return CGRect(
+                x: screen.minX + margin + (screen.width - w - 2 * margin) * fraction,
+                y: screen.minY + gap + (floating ? travel * EdgeDockLayout.normalizedPosition(lift) : 0),
+                width: w, height: h)
         }
         let w = min(width, screen.width)
         let h = min(extent, max(0, screen.height - 16))
-        return CGRect(x: side == .right ? screen.maxX - w : screen.minX,
+        return CGRect(x: side == .right ? screen.maxX - w - gap : screen.minX + gap,
                       y: screen.maxY - h - min(8, screen.height / 2) - max(0, screen.height - h - 16) * fraction,
                       width: w, height: h)
+    }
+
+    func stripPosition(origin: CGPoint, size: CGSize, in screen: CGRect) -> CGPoint {
+        func fraction(_ offset: CGFloat, _ span: CGFloat, fallback: CGFloat) -> CGFloat {
+            let travel = span - 2 * edgeGap
+            return travel > 0 ? min(1, max(0, (offset - edgeGap) / travel)) : fallback
+        }
+        return CGPoint(
+            x: fraction(origin.x - screen.minX, screen.width - size.width, fallback: 0.5),
+            y: floating ? fraction(origin.y - screen.minY, screen.height - size.height, fallback: lift) : lift)
     }
 
     func anchor(in dock: CGRect, index: Int) -> CGPoint {
         if style == .rings {
             return CGPoint(x: dock.midX, y: dock.maxY - size.contentInset - (size.rowStride - 4) / 2 - CGFloat(index) * size.rowStride)
         }
-        let mid = header + inset + (CGFloat(index / columns) + 0.5) * stride
+        let mid = grip + header + inset + (CGFloat(index / columns) + 0.5) * stride
         return style.horizontal
             ? CGPoint(x: dock.minX + min(dock.width, mid), y: dock.midY)
             : CGPoint(x: dock.midX, y: max(dock.minY, dock.maxY - mid))
@@ -116,14 +145,14 @@ struct DockMetrics {
         let y: CGFloat
         if style.horizontal {
             x = bounds.maxX - inset - footer / 2
-            y = bounds.midY + (flipped ? -12 : 12)
+            y = bounds.midY + (flipped ? -controlSize : controlSize) / 2
         } else {
             if style == .adaptive {
-                x = side == .right ? bounds.maxX - 22 : bounds.minX + 22
+                x = side == .right ? bounds.maxX - dialSlot / 2 : bounds.minX + dialSlot / 2
             } else {
-                x = footer == 48 ? bounds.midX : bounds.midX - 12
+                x = stackedControls ? bounds.midX : bounds.midX - controlSize / 2
             }
-            let offset = inset + (footer == 48 ? 36 : 14)
+            let offset = inset + (stackedControls ? 1.5 * controlSize : footer / 2)
             y = flipped ? bounds.maxY - offset : bounds.minY + offset
         }
         return CGRect(x: x - 10, y: y - 10, width: 20, height: 20)

@@ -4,27 +4,33 @@ import Testing
 @testable import AimsUsage
 @testable import UsageCore
 
-@MainActor @Test func dockLayoutsStayOnSelectedDisplayAndKeepPanelsClear() {
+@MainActor @Test(arguments: [false, true]) func dockLayoutsStayOnSelectedDisplayAndKeepPanelsClear(floating: Bool) {
     let screen = CGRect(x: -1440, y: 70, width: 1280, height: 720)
     for style in EdgeDockStyle.allCases {
         for size in EdgeDockSize.allCases {
-            let metrics = DockMetrics(style: style, size: size, wide: true)
+            let metrics = DockMetrics(style: style, size: size, wide: true, floatingOverride: floating)
             for side in EdgeDockSide.allCases {
                 for count in [0, 1, 3, 6, 24] {
                     let dock = metrics.frame(in: screen, count: count, side: side, position: side == .left ? 0 : 1)
                     #expect(screen.contains(dock))
                     if style.horizontal {
-                        #expect(dock.minY == screen.minY)
+                        #expect(dock.minY == screen.minY + metrics.edgeGap)
                     } else if side == .left {
-                        #expect(dock.minX == screen.minX)
+                        #expect(dock.minX == screen.minX + metrics.edgeGap)
                     } else {
-                        #expect(dock.maxX == screen.maxX)
+                        #expect(dock.maxX == screen.maxX - metrics.edgeGap)
                     }
                     for marker in EdgeDockMarkerStyle.allCases {
                         let handle = EdgeDockLayout.handleFrame(
-                            for: dock, side: side, marker: marker, size: size, horizontal: style.horizontal)
+                            for: dock, side: side, marker: marker, size: size, horizontal: style.horizontal, screen: screen)
                         let mark = marker.visualSize(for: size, horizontal: style.horizontal)
-                        #expect(dock.contains(handle))
+                        #expect(screen.contains(handle))
+                        if style.horizontal {
+                            #expect(handle.minY == screen.minY)
+                        } else {
+                            #expect(side == .right ? handle.maxX == screen.maxX : handle.minX == screen.minX)
+                        }
+                        #expect(dock.insetBy(dx: -14, dy: -14).intersects(handle))
                         #expect(handle.width >= mark.width && handle.height >= mark.height)
                     }
                     for flipped in [false, true] {
@@ -50,7 +56,7 @@ import Testing
 @MainActor @Test func narrowDockAndAdaptiveTargetsStayAligned() {
     let screen = CGRect(x: 10, y: 60, width: 1200, height: 800)
     for size in EdgeDockSize.allCases {
-        #expect(DockMetrics(style: .slim, size: size, wide: false).width == (size == .mini ? 32 : 36))
+        #expect(DockMetrics(style: .slim, size: size, wide: false).width == (size == .mini ? 40 : 48))
         let grid = DockMetrics(style: .grid, size: size, wide: false)
         #expect(grid.anchor(in: screen, index: 0).y == grid.anchor(in: screen, index: 1).y)
         #expect(grid.anchor(in: screen, index: 2).y < grid.anchor(in: screen, index: 1).y)
@@ -76,24 +82,42 @@ import Testing
     let model = make()
     #expect(model.edgeDockStyle == .rings)
     #expect(!model.edgeDockOpaque && !model.edgeDockExpanded && !model.edgeDockReduceMotion)
+    for style in EdgeDockStyle.allCases {
+        model.edgeDockStyle = style
+        let attached: Set<EdgeDockStyle> = [.rings, .timed, .dual]
+        #expect(model.edgeDockFloating == !attached.contains(style))
+    }
+    model.edgeDockStyle = .slim
+    model.edgeDockFloating = false
     model.edgeDockStyle = .horizontal
+    model.moveStrip(to: CGPoint(x: 0.5, y: 0.3), save: false)
+    #expect(model.movingStrip && model.edgeDockLift == 0.3)
+    #expect(make().edgeDockLift == 0)
+    model.moveStrip(to: CGPoint(x: 0.5, y: 0.7), save: true)
+    #expect(!model.movingStrip)
+    #expect(model.edgeDockFloating)
     #expect(model.edgeDockPosition == 0.5)
     model.edgeDockPosition = 0.75
     model.edgeDockStyle = .adaptive
     #expect(model.edgeDockPosition == 0.125)
-    #expect(model.dockMetrics.width == 44)
+    #expect(model.dockMetrics.width == model.dockMetrics.dialSlot)
     model.dockProvider = "claude"
-    #expect(model.dockMetrics.width > 44)
+    #expect(model.dockMetrics.width > model.dockMetrics.dialSlot)
     model.dockProvider = nil
-    #expect(model.dockMetrics.width == 44)
+    #expect(model.dockMetrics.width == model.dockMetrics.dialSlot)
     model.edgeDockExpanded = true
     model.edgeDockOpaque = true
     model.edgeDockReduceMotion = true
     let restored = make()
     #expect(restored.edgeDockStyle == .adaptive)
-    #expect(restored.edgeDockOpaque && restored.edgeDockReduceMotion && restored.dockMetrics.width > 44)
+    #expect(restored.edgeDockOpaque && restored.edgeDockReduceMotion && restored.dockMetrics.width > restored.dockMetrics.dialSlot)
     restored.edgeDockStyle = .horizontalFocus
     #expect(restored.edgeDockPosition == 0.75)
+    #expect(restored.edgeDockLift == 0.7)
+    restored.edgeDockStyle = .slim
+    #expect(!restored.edgeDockFloating)
+    restored.edgeDockFloating = true
+    #expect(make().edgeDockFloating)
     defaults.set("unrecognized", forKey: "edgeDockStyle")
     #expect(make().edgeDockStyle == .rings)
 }
@@ -125,4 +149,28 @@ import Testing
     #expect(stale.isCached)
     #expect(stale.primaryLimit == nil)
     #expect(stale.companionLimit == nil)
+}
+
+@MainActor @Test func floatingStripsRoundTripDesktopCoordinatesAndFlipPanels() {
+    let screen = CGRect(x: -1728, y: -600, width: 1440, height: 720)
+    for style in [EdgeDockStyle.horizontal, .horizontalFocus] {
+        for lift in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let metrics = DockMetrics(style: style, size: .standard, wide: false, lift: lift)
+            let dock = metrics.frame(in: screen, count: 6, side: .left, position: 0.25)
+            let position = metrics.stripPosition(origin: dock.origin, size: dock.size, in: screen)
+            #expect(position == CGPoint(x: 0.25, y: lift))
+            let frame = EdgeDockLayout.peekFrame(
+                in: screen, dock: dock, side: .right, size: .standard, providerIndex: 2, height: 600, metrics: metrics)
+            let options = DockOptionsLayout.frame(
+                in: screen, dock: dock, side: .right, pointerY: 0, height: 600, bottomX: dock.midX)
+            for panel in [frame, options] {
+                #expect(screen.contains(panel))
+                #expect(lift > 0.5 ? panel.maxY < dock.minY : panel.minY > dock.maxY)
+            }
+            let handle = EdgeDockLayout.handleFrame(for: dock, side: .right, horizontal: true, screen: screen)
+            #expect(dock.insetBy(dx: -14, dy: -14).contains(handle))
+            let outside = metrics.stripPosition(origin: CGPoint(x: -5000, y: 2000), size: dock.size, in: screen)
+            #expect(outside == CGPoint(x: 0, y: 1))
+        }
+    }
 }

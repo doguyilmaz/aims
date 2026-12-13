@@ -23,6 +23,15 @@ enum EdgeDockLayout {
         max(0, visibleFrame.height - size.peekChromeHeight - 24)
     }
 
+    /// Use the larger half of the desktop for panels next to a freely positioned strip.
+    static func stripPanelSpace(in screen: CGRect, dock: CGRect, gap: CGFloat) -> CGFloat {
+        max(0, max(screen.maxY - dock.maxY, dock.minY - screen.minY) - gap - 12)
+    }
+
+    static func stripPanelY(in screen: CGRect, dock: CGRect, gap: CGFloat, height: CGFloat) -> CGFloat {
+        dock.midY <= screen.midY ? dock.maxY + gap : dock.minY - gap - height
+    }
+
     static func peekFrame(
         in visibleFrame: CGRect, dock: CGRect, side: EdgeDockSide, size: EdgeDockSize,
         providerIndex: Int, height: CGFloat, metrics: DockMetrics? = nil
@@ -31,14 +40,15 @@ enum EdgeDockLayout {
         let layout = metrics ?? DockMetrics(style: .rings, size: size, wide: false)
         let anchor = layout.anchor(in: dock, index: providerIndex)
         let horizontal = layout.style.horizontal
-        let reserved = horizontal ? dock.height + size.peekGap : 0
-        let height = min(max(0, height), max(0, visibleFrame.height - 24 - reserved))
-        let anchorY = horizontal ? dock.maxY + size.peekGap + height / 2 : anchor.y
+        let maximum = horizontal ? stripPanelSpace(in: visibleFrame, dock: dock, gap: size.peekGap) : visibleFrame.height - 24
+        let height = min(max(0, height), max(0, maximum))
+        let preferredY = horizontal ? stripPanelY(in: visibleFrame, dock: dock, gap: size.peekGap, height: height)
+            : anchor.y - height / 2
         let preferredX = horizontal ? anchor.x - width / 2
             : side == .right ? dock.minX - width - size.peekGap : dock.maxX + size.peekGap
         return CGRect(
             x: min(visibleFrame.maxX - width - 12, max(visibleFrame.minX + 12, preferredX)),
-            y: min(visibleFrame.maxY - height - 12, max(visibleFrame.minY + 12, anchorY - height / 2)),
+            y: min(visibleFrame.maxY - height - 12, max(visibleFrame.minY + 12, preferredY)),
             width: width, height: height)
     }
 
@@ -64,14 +74,21 @@ enum EdgeDockLayout {
     }
 
     static func handleFrame(
-        for dock: CGRect, side: EdgeDockSide, marker: EdgeDockMarkerStyle = .line, size: EdgeDockSize = .standard, horizontal: Bool = false
+        for dock: CGRect, side: EdgeDockSide, marker: EdgeDockMarkerStyle = .line, size: EdgeDockSize = .standard,
+        horizontal: Bool = false, screen: CGRect? = nil
     ) -> CGRect {
+        // The hidden marker must remain reachable at the physical edge even for floating layouts.
+        let edge = screen ?? dock
         if horizontal {
-            return CGRect(x: dock.minX, y: dock.minY, width: dock.width, height: min(dock.height, marker.activationWidth(for: size, horizontal: true)))
+            // Leave only a short handle at the saved position when floating over another app.
+            let raised = dock.minY - edge.minY > 12
+            let width = raised ? min(64, dock.width) : dock.width
+            return CGRect(x: dock.midX - width / 2, y: raised ? dock.minY : edge.minY, width: width,
+                          height: min(dock.height, marker.activationWidth(for: size, horizontal: true)))
         }
         let width = min(marker.activationWidth(for: size), max(0, dock.width))
         return CGRect(
-            x: side == .right ? dock.maxX - width : dock.minX, y: dock.minY,
+            x: side == .right ? edge.maxX - width : edge.minX, y: dock.minY,
             width: width, height: dock.height)
     }
 }

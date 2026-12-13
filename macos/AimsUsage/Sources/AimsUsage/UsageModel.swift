@@ -167,6 +167,25 @@ final class UsageModel {
 
     private var verticalPosition: Double
     private var horizontalPosition: Double
+    private var stripLift: Double
+    var edgeDockLift: Double {
+        get { stripLift }
+        set { moveStrip(to: CGPoint(x: horizontalPosition, y: newValue), save: true) }
+    }
+
+    @ObservationIgnored private(set) var movingStrip = false
+
+    func moveStrip(to position: CGPoint, save: Bool) {
+        movingStrip = !save
+        horizontalPosition = EdgeDockLayout.normalizedPosition(position.x)
+        stripLift = EdgeDockLayout.normalizedPosition(position.y)
+        if save {
+            pathDefaults.set(horizontalPosition, forKey: "edgeDockHorizontalPosition")
+            pathDefaults.set(stripLift, forKey: "edgeDockLift")
+        }
+        dockPositionDidChange?()
+    }
+
     var edgeDockPosition: Double {
         get { edgeDockStyle.horizontal ? horizontalPosition : verticalPosition }
         set {
@@ -189,7 +208,20 @@ final class UsageModel {
     }
     var edgeDockStyle: EdgeDockStyle {
         didSet {
+            movingStrip = false
             pathDefaults.set(edgeDockStyle.rawValue, forKey: "edgeDockStyle")
+            dockConfigurationDidChange?()
+        }
+    }
+    private var floatingOverrides: [String: Bool]
+    func floats(_ style: EdgeDockStyle) -> Bool {
+        floatingOverrides[style.rawValue] ?? style.floatsByDefault
+    }
+    var edgeDockFloating: Bool {
+        get { floats(edgeDockStyle) }
+        set {
+            floatingOverrides[edgeDockStyle.rawValue] = newValue == edgeDockStyle.floatsByDefault ? nil : newValue
+            pathDefaults.set(floatingOverrides, forKey: "edgeDockFloatingOverrides")
             dockConfigurationDidChange?()
         }
     }
@@ -210,7 +242,7 @@ final class UsageModel {
     }
     var dockMetrics: DockMetrics {
         DockMetrics(style: edgeDockStyle, size: edgeDockSize,
-                    wide: edgeDockExpanded || dockProvider != nil)
+                    wide: edgeDockExpanded || dockProvider != nil, floatingOverride: edgeDockFloating, lift: stripLift)
     }
     var edgeDockSize: EdgeDockSize {
         didSet {
@@ -339,9 +371,11 @@ final class UsageModel {
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
         verticalPosition = EdgeDockLayout.normalizedPosition(
             pathDefaults.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
+        stripLift = EdgeDockLayout.normalizedPosition(pathDefaults.double(forKey: "edgeDockLift"))
         horizontalPosition = EdgeDockLayout.normalizedPosition(
             pathDefaults.object(forKey: "edgeDockHorizontalPosition") as? Double ?? 0.5)
         edgeDockStyle = EdgeDockStyle(rawValue: pathDefaults.string(forKey: "edgeDockStyle") ?? "") ?? .rings
+        floatingOverrides = pathDefaults.dictionary(forKey: "edgeDockFloatingOverrides") as? [String: Bool] ?? [:]
         edgeDockExpanded = pathDefaults.bool(forKey: "edgeDockExpanded")
         edgeDockOpaque = pathDefaults.bool(forKey: "edgeDockOpaque")
         edgeDockReduceMotion = pathDefaults.bool(forKey: "edgeDockReduceMotion")

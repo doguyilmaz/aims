@@ -82,7 +82,28 @@ final class EdgeDockController: NSObject {
         return UsageOverviewAnchor(
             view: view,
             rect: model.dockMetrics.overview(in: view.bounds, flipped: view.isFlipped, side: model.edgeDockSide),
-            edge: model.edgeDockStyle.horizontal ? .maxY : model.edgeDockSide == .right ? .minX : .maxX)
+            edge: model.edgeDockStyle.horizontal
+                ? (model.edgeDockFloating && model.edgeDockLift > 0.5 ? .minY : .maxY)
+                : model.edgeDockSide == .right ? .minX : .maxX)
+    }
+
+    func positionChanged() {
+        if let model, model.edgeDockStyle.horizontal {
+            if model.movingStrip, let dock, let screen = configuredDisplay?.visibleFrame {
+                // Keep expensive display discovery and SwiftUI hosting changes off the drag path.
+                let target = model.dockMetrics.frame(
+                    in: screen, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
+                dock.setFrameOrigin(target.origin)
+                if model.dockPeekPinned { positionPeek() } else { dismissPeek() }
+                return
+            }
+            if model.dockPeekPinned {
+                configurePeekContent()
+            } else {
+                dismissPeek()
+            }
+        }
+        update()
     }
 
     func configurationChanged() {
@@ -134,7 +155,7 @@ final class EdgeDockController: NSObject {
         handle?.setFrame(
             EdgeDockLayout.handleFrame(
                 for: dockFrame, side: model.edgeDockSide, marker: model.edgeDockMarkerStyle,
-                size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal), display: true)
+                size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal, screen: frame), display: true)
         if let id = model.dockProvider, !model.displayProviders.contains(where: { $0.id == id }) {
             dismissPeek()
         }
@@ -245,8 +266,15 @@ final class EdgeDockController: NSObject {
         guard let peek, let model, let id = model.dockProvider,
             let frame = currentDisplay?.visibleFrame
         else { return }
-        let reserved = model.edgeDockStyle.horizontal ? model.dockMetrics.stripHeight + model.edgeDockSize.peekGap : 0
-        let maximum = max(0, EdgeDockLayout.peekMaximumBodyHeight(in: frame, size: model.edgeDockSize) - reserved)
+        let maximum: CGFloat
+        if model.edgeDockStyle.horizontal {
+            let target = model.dockMetrics.frame(
+                in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
+            let space = EdgeDockLayout.stripPanelSpace(in: frame, dock: target, gap: model.edgeDockSize.peekGap)
+            maximum = max(0, space - model.edgeDockSize.peekChromeHeight)
+        } else {
+            maximum = EdgeDockLayout.peekMaximumBodyHeight(in: frame, size: model.edgeDockSize)
+        }
         let root = AnyView(
             ProviderPeekView(
                 model: model, providerID: id,
@@ -270,11 +298,11 @@ final class EdgeDockController: NSObject {
     }
 
     private func positionPeek() {
-        guard let peek, let model, let frame = currentDisplay?.visibleFrame,
+        guard let peek, let model, let frame = configuredDisplay?.visibleFrame,
             let id = model.dockProvider,
             let index = model.displayProviders.firstIndex(where: { $0.id == id })
         else { return }
-        // Use the final frame even while Adaptive is animating into place.
+        // Use the final frame even while Bloom is animating into place.
         let metrics = model.dockMetrics
         let target = metrics.frame(
             in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
@@ -297,7 +325,7 @@ final class EdgeDockController: NSObject {
     }
 
     private func pointerChanged(animated: Bool = true) {
-        guard !shuttingDown, let model, model.edgeDockEnabled, let dock, let handle else { return }
+        guard !shuttingDown, let model, model.edgeDockEnabled, !model.movingStrip, let dock, let handle else { return }
         let point = NSEvent.mouseLocation
         let peekFrame = peek?.isVisible == true ? peek.map(Self.interactionRegion(of:)) : nil
         let inside =

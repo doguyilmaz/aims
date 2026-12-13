@@ -12,32 +12,32 @@ struct DockIndicator: View {
     private var tint: Color { ProviderStyle.tint(provider.id) }
     private var compact: Bool { metrics.mini }
     private var dial: some View {
-        EdgeDockRing(provider: provider, summary: summary, account: account, size: .mini).dial
-            .frame(width: 40, height: 34)
+        EdgeDockRing(provider: provider, summary: summary, account: account, size: metrics.size).dial
+            .frame(width: metrics.dialSlot - 4, height: metrics.size.ringSize + 6)
             .overlay(alignment: .bottomLeading) {
                 if summary.blocked { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).font(.caption) }
             }
     }
 
     private var mark: some View {
-        ProviderMark(id: provider.id, size: compact ? 15 : 17)
-            .frame(width: 23, height: 22)
+        ProviderMark(id: provider.id, size: metrics.markSize)
+            .frame(width: metrics.markSize + 6, height: metrics.markSize + 4)
             .overlay(alignment: .bottomTrailing) {
-                if let badge = summary.badge { DockStatusBadge(badge: badge, mini: true).offset(x: 3, y: 2) }
+                if let badge = summary.badge { DockStatusBadge(badge: badge, mini: compact).offset(x: 3, y: 2) }
             }
             .overlay(alignment: .topLeading) {
-                if let reset = summary.resetAlert { DockResetBadge(alert: reset, mini: true).offset(x: -3, y: -3) }
+                if let reset = summary.resetAlert { DockResetBadge(alert: reset, mini: compact).offset(x: -3, y: -3) }
             }
             .overlay(alignment: .topTrailing) {
                 if let letter = account.monogram(in: provider) {
-                    DockAccountChip(monogram: letter, tint: tint, mini: true).offset(x: 4, y: -3)
+                    DockAccountChip(monogram: letter, tint: tint, mini: compact).offset(x: 4, y: -3)
                 }
             }
     }
 
     private var value: some View {
         Text(summary.blocked ? "!" : summary.value)
-            .font(.system(size: compact ? 11 : 12, weight: .semibold))
+            .font(.system(size: compact ? 12 : 13, weight: .semibold))
             .foregroundStyle(summary.blocked ? Color.orange : summary.isCached ? .secondary : .primary)
             .lineLimit(1).minimumScaleFactor(0.78).monospacedDigit()
     }
@@ -54,13 +54,13 @@ struct DockIndicator: View {
             } else {
                 Capsule().fill(.secondary).frame(width: 7).frame(maxWidth: .infinity)
             }
-        }.frame(height: 3)
+        }.frame(height: compact ? 3 : 4)
     }
 
     private var time: some View {
         VStack(alignment: .leading, spacing: 2) {
             value
-            Text(summary.resetText(now: now)).font(.system(size: compact ? 10 : 11))
+            Text(summary.resetText(now: now)).font(.system(size: compact ? 11 : 12))
                 .foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
         }
     }
@@ -75,7 +75,7 @@ struct DockIndicator: View {
                 if summary.blocked {
                     Image(systemName: "exclamationmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.orange)
                 } else {
-                    bar(summary.displayPercent).frame(width: 20)
+                    bar(summary.displayPercent).frame(width: compact ? 26 : 32)
                 }
             }
         case .bars:
@@ -84,7 +84,7 @@ struct DockIndicator: View {
                 bar(summary.displayPercent)
             }.padding(.horizontal, compact ? 5 : 8)
         case .timed:
-            HStack(spacing: 5) { dial; time.frame(width: compact ? 46 : 54, alignment: .leading) }
+            HStack(spacing: 5) { dial; time.frame(width: compact ? 54 : 66, alignment: .leading) }
         case .adaptive:
             HStack(spacing: 0) {
                 if side == .right { adaptiveDetail }
@@ -97,7 +97,7 @@ struct DockIndicator: View {
             HStack(spacing: 6) {
                 mark
                 bar(summary.displayPercent)
-                value.frame(width: 37, alignment: .trailing)
+                value.frame(width: compact ? 38 : 44, alignment: .trailing)
             }.padding(.horizontal, 7)
         case .dual:
             HStack(spacing: 5) {
@@ -106,14 +106,14 @@ struct DockIndicator: View {
                     let limits = ["5h", "1d"].contains(primary.label) ? [primary, other] : [other, primary]
                     ForEach(limits, id: \.label) { limit in
                         VStack(spacing: 2) {
-                            Text(limit.label).font(.system(size: 10)).foregroundStyle(.secondary)
-                            Text(DockSummary.formatted(limit.percent)).font(.system(size: 11, weight: .semibold))
+                            Text(limit.label).font(.system(size: compact ? 11 : 12)).foregroundStyle(.secondary)
+                            Text(DockSummary.formatted(limit.percent)).font(.system(size: compact ? 12 : 13, weight: .semibold))
                                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
                             bar(limit.percent)
                         }
                     }
                 } else {
-                    Text(summary.primaryLimit?.label ?? "").font(.caption2).foregroundStyle(.secondary)
+                    Text(summary.primaryLimit?.label ?? "").font(.system(size: compact ? 11 : 12)).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                     value.layoutPriority(1)
@@ -128,7 +128,7 @@ struct DockIndicator: View {
 
     private var adaptiveDetail: some View {
         GeometryReader { proxy in
-            time.frame(width: 60, height: proxy.size.height)
+            time.frame(width: compact ? 60 : 72, height: proxy.size.height)
                 .opacity(min(1, max(0, (proxy.size.width - 30) / 30)))
                 .frame(width: proxy.size.width)
         }.clipped()

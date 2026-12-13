@@ -4,7 +4,6 @@ import UsageCore
 /// Provider actions and update cadence stay the same across all compact layouts.
 struct DockStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.locale) private var locale
     @Bindable var model: UsageModel
     let hoverProvider: @MainActor (String) -> Void
     let selectProvider: @MainActor (String) -> Void
@@ -20,11 +19,21 @@ struct DockStrip: View {
             let providers = model.displayProviders
             let stack = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             stack {
+                if horizontal {
+                    Image(systemName: "circle.grid.2x3.fill")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .frame(width: metrics.grip).frame(maxHeight: .infinity)
+                        .overlay { DockStripGrip(model: model) }
+                        .help(metrics.floating ? "Drag to move the strip" : "Drag left or right. Choose Floating to move vertically.")
+                        .accessibilityLabel("Move strip in Edge Dock placement settings")
+                }
                 if providers.isEmpty {
                     placeholder
                 } else {
                     if metrics.header > 0, let provider = providers.first(where: { $0.id == model.dockProvider }) ?? providers.first {
-                        header(provider, now: context.date)
+                        DockFocusHeader(
+                            provider: provider, summary: model.dockSummary(for: provider, now: context.date),
+                            metrics: metrics, valueMode: model.edgeDockValueMode, now: context.date)
                     }
                     ScrollView(horizontal ? .horizontal : .vertical) {
                         if horizontal {
@@ -45,7 +54,7 @@ struct DockStrip: View {
             .padding(horizontal ? .horizontal : .vertical, metrics.inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .usagePanelSurface(in: RoundedRectangle(cornerRadius: metrics.mini ? 14 : 18, style: .continuous))
+        .usagePanelSurface(in: DockSurface.shape(metrics: metrics, side: model.edgeDockSide))
     }
 
     @ViewBuilder private var placeholder: some View {
@@ -59,38 +68,6 @@ struct DockStrip: View {
         } else {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private func header(_ provider: UsageProvider, now: Date) -> some View {
-        let summary = model.dockSummary(for: provider, now: now)
-        return VStack(alignment: .leading, spacing: horizontal ? 1 : 3) {
-            HStack(spacing: 5) {
-                ProviderMark(id: provider.id, size: 14)
-                Text(ProviderStyle.title(provider)).font(.system(size: 12, weight: .medium))
-            }
-            HStack(spacing: 5) {
-                Text(summary.value).font(.system(size: horizontal ? 13 : 23, weight: .semibold))
-                    .foregroundStyle(summary.blocked ? Color.orange : summary.isCached ? .secondary : .primary)
-                if horizontal { reset(summary, now: now) }
-            }
-            if !horizontal {
-                if let amount = summary.amount {
-                    Text(model.edgeDockValueMode == .used ? amount.usageRatio(locale: locale) : amount.remainingLabel(locale: locale))
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                } else {
-                    reset(summary, now: now)
-                }
-            }
-        }
-        .lineLimit(1).minimumScaleFactor(0.78).monospacedDigit()
-        .padding(.horizontal, 8).padding(.bottom, horizontal ? 0 : 6)
-        .frame(width: horizontal ? metrics.header : metrics.width, height: horizontal ? nil : metrics.header, alignment: .leading)
-        .overlay(alignment: horizontal ? .trailing : .bottom) { Divider().padding(horizontal ? .vertical : .horizontal, 6) }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func reset(_ summary: DockSummary, now: Date) -> some View {
-        Text(summary.resetText(now: now)).font(.system(size: 11)).foregroundStyle(.secondary)
     }
 
     private func buttons(_ providers: [UsageProvider], now: Date) -> some View {
@@ -124,19 +101,73 @@ struct DockStrip: View {
     }
 
     private var controls: some View {
-        let stacked = metrics.footer == 48
+        let stacked = metrics.stackedControls
         let stack = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return stack {
             UsageIconButton(title: "Open overview", icon: model.error == nil ? .overview : .warning,
-                            tint: model.error == nil ? nil : .orange, symbolSize: 12, width: 24, height: 24, action: openOverview)
+                            tint: model.error == nil ? nil : .orange, symbolSize: metrics.mini ? 12 : 14, width: metrics.controlSize, height: metrics.controlSize, action: openOverview)
                 .overlay { DockContextMenu { showOptions(nil, $0) }.accessibilityHidden(true) }
                 .accessibilityAction(named: Text("Dock options")) { showOptions(nil, nil) }
             UsageIconButton(title: model.edgeDockPinned ? "Unpin Edge Dock" : "Pin Edge Dock",
                             icon: model.edgeDockPinned ? .pinned : .pin, selected: model.edgeDockPinned,
-                            symbolSize: 12, width: 24, height: 24) { model.edgeDockPinned.toggle() }
+                            symbolSize: metrics.mini ? 12 : 14, width: metrics.controlSize, height: metrics.controlSize) { model.edgeDockPinned.toggle() }
         }
-        .frame(width: metrics.style == .adaptive ? 44 : nil)
+        .frame(width: metrics.style == .adaptive ? metrics.dialSlot : nil)
         .frame(width: horizontal ? metrics.footer : nil, height: horizontal ? nil : metrics.footer)
         .frame(maxWidth: horizontal ? nil : .infinity, alignment: metrics.style == .adaptive ? edge : .center)
+    }
+}
+
+enum DockSurface {
+    static func shape(metrics: DockMetrics, side: EdgeDockSide) -> UnevenRoundedRectangle {
+        let horizontal = metrics.style.horizontal
+        let radius: CGFloat = metrics.mini ? 18 : 22
+        let left = !metrics.floating && !horizontal && side == .left
+        let right = !metrics.floating && !horizontal && side == .right
+        let bottom = !metrics.floating && horizontal
+        return UnevenRoundedRectangle(
+            topLeadingRadius: left ? 0 : radius, bottomLeadingRadius: left || bottom ? 0 : radius,
+            bottomTrailingRadius: right || bottom ? 0 : radius, topTrailingRadius: right ? 0 : radius)
+    }
+}
+
+struct DockFocusHeader: View {
+    let provider: UsageProvider
+    let summary: DockSummary
+    let metrics: DockMetrics
+    let valueMode: DockValueMode
+    let now: Date
+    @Environment(\.locale) private var locale
+    private var horizontal: Bool { metrics.style.horizontal }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: horizontal ? 1 : 3) {
+            HStack(spacing: 5) {
+                ProviderMark(id: provider.id, size: metrics.mini ? 15 : 18)
+                Text(ProviderStyle.title(provider)).font(.system(size: metrics.mini ? 12 : 13, weight: .medium))
+            }
+            HStack(spacing: 5) {
+                Text(summary.value).font(.system(size: horizontal ? 14 : 24, weight: .semibold))
+                    .foregroundStyle(summary.blocked ? Color.orange : summary.isCached ? .secondary : .primary)
+                if horizontal { reset }
+            }
+            if !horizontal {
+                if let amount = summary.amount {
+                    Text(valueMode == .used ? amount.usageRatio(locale: locale) : amount.remainingLabel(locale: locale))
+                        .font(.system(size: metrics.mini ? 11 : 12)).foregroundStyle(.secondary)
+                } else {
+                    reset
+                }
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.78).monospacedDigit()
+        .padding(.horizontal, 8).padding(.bottom, horizontal ? 0 : 6)
+        .frame(width: horizontal ? metrics.header : metrics.width, height: horizontal ? nil : metrics.header, alignment: .leading)
+        .overlay(alignment: horizontal ? .trailing : .bottom) { Divider().padding(horizontal ? .vertical : .horizontal, 6) }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var reset: some View {
+        Text(summary.resetText(now: now)).font(.system(size: metrics.mini ? 11 : 12)).foregroundStyle(.secondary)
     }
 }

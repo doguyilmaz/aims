@@ -70,24 +70,28 @@ In **Settings → Providers**, each ring previews the Dock value for the selecte
 
 ### Choose an Edge Dock layout
 
-Open **Settings → Edge Dock → Appearance** to preview and select a layout. For the narrowest Dock, choose **Slim**, then **Placement → Mini** (32 pt wide). **Rings** is the default.
+Open **Settings → Edge Dock → Appearance** to preview and select a layout. For the narrowest Dock, choose **Silk**, then **Placement → Mini** (40 pt wide, or 48 pt in Standard). **Orbit** is the default.
 
 | Layout | What you see |
 | --- | --- |
-| Rings | A ring and percentage for each provider |
-| Slim | Icons and thin bars, with the exact readings on hover |
-| Bars | Percentages alongside icons, with a bar below each pair |
-| Countdown | A percentage and the time until that limit resets |
-| Adaptive | A narrow column of rings that expands on hover or click |
-| Grid | Two columns of rings for shorter screens |
-| Focus | A larger reading above the list for the hovered or pinned provider |
-| Dual | A short and a longer limit from the same account when both are available |
-| Horizontal | Rings with percentages along the bottom of the screen |
-| Focus strip | One detailed reading next to a row of rings along the bottom |
+| Orbit | A ring and percentage for each provider |
+| Silk | Icons and thin bars, with the exact readings on hover |
+| Pulse | Percentages alongside icons, with a bar below each pair |
+| Tempo | A percentage and the time until that limit resets |
+| Bloom | A narrow column of rings that expands on hover or click |
+| Mosaic | Two columns of rings for shorter screens |
+| Spotlight | A larger reading above the list for the hovered or pinned provider |
+| Duo | A short and a longer limit from the same account when both are available |
+| Ribbon | A horizontal strip of rings and percentages |
+| Horizon | One detailed reading next to a horizontal row of rings |
 
-**Keep Adaptive expanded** keeps values visible without hovering. **Opaque surface** gives the Dock and its details a solid background. **Reduce motion** turns off the Dock’s animated transitions. macOS accessibility preferences take priority.
+**Keep Bloom expanded** keeps values visible without hovering. **Opaque surface** gives the Dock and its details a solid background. **Reduce motion** turns off the Dock’s animated transitions. macOS accessibility preferences take priority.
 
-**Placement** remembers the horizontal and vertical positions separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. The Dock only pairs limits or shows a countdown when it can match the reading to one current window. A dash means the reset time is unavailable.
+**Orbit**, **Tempo** and **Duo** start attached to the screen edge. The other layouts float with a small gap. Change **Attached** or **Floating** in Appearance for any layout. Aims remembers each choice separately.
+
+Drag the grip on the left of **Ribbon** or **Horizon** to place the strip anywhere on the selected display. In Attached mode, the strip slides along the bottom edge. **Placement** has position sliders and a **Bottom** button to return a floating strip to the bottom. The two strips share their position. A raised strip hides to a short marker at its saved location.
+
+**Placement** remembers the side Dock’s vertical position separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. The Dock only pairs limits or shows a countdown when it can match the reading to one current window. A dash means the reset time is unavailable.
 
 ### Order providers by quota
 

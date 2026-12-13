@@ -113,6 +113,8 @@ struct EdgeDockView: View {
         }
         .padding(.vertical, size.contentInset).frame(width: size.width)
         .frame(maxHeight: .infinity)
-        .usagePanelSurface(in: EdgeDockShape(side: model.edgeDockSide))
+        .usagePanelSurface(in: model.edgeDockFloating
+            ? AnyShape(RoundedRectangle(cornerRadius: size.width / 2, style: .continuous))
+            : AnyShape(EdgeDockShape(side: model.edgeDockSide)))
     }
 }

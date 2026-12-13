@@ -65,7 +65,7 @@ struct EdgeDockSettings: View {
                 Section {
                     LabeledContent("Screen edge") {
                         if horizontal {
-                            Label("Bottom", systemImage: "rectangle.bottomthird.inset.filled").foregroundStyle(.secondary)
+                            Label(model.edgeDockFloating ? "Floating" : "Bottom", systemImage: "rectangle.bottomthird.inset.filled").foregroundStyle(.secondary)
                         } else {
                             Picker("Screen edge", selection: $model.edgeDockSide) {
                                 ForEach(EdgeDockSide.allCases) { Text($0.title).tag($0) }
@@ -98,6 +98,22 @@ struct EdgeDockSettings: View {
                                 .monospacedDigit().foregroundStyle(.secondary)
                         }
                     }.settingsTarget(.position)
+                    if horizontal && model.edgeDockFloating {
+                        LabeledContent("Height from bottom") {
+                            HStack(spacing: 10) {
+                                Slider(value: $model.edgeDockLift, in: 0...1) {
+                                    Text("Height from bottom")
+                                } minimumValueLabel: {
+                                    Image(systemName: "arrow.down.to.line")
+                                } maximumValueLabel: {
+                                    Image(systemName: "arrow.up.to.line")
+                                }.labelsHidden()
+                                Button("Bottom") { model.edgeDockLift = 0 }.disabled(model.edgeDockLift == 0)
+                            }.frame(width: 220)
+                        }
+                        Text("Drag the grip at the start of the strip to move it anywhere on this display.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text("Position and size")
                 }

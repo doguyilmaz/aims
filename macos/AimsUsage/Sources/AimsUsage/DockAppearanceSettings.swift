@@ -1,4 +1,5 @@
 import SwiftUI
+import UsageCore
 
 struct DockAppearanceSettings: View {
     @Bindable var model: UsageModel
@@ -14,12 +15,21 @@ struct DockAppearanceSettings: View {
                         Button {
                             if !selected { model.edgeDockStyle = style }
                         } label: {
-                            VStack(spacing: 6) {
-                                DockStyleSample(style: style).frame(height: 55)
+                            VStack(spacing: 4) {
+                                DockStyleSample(
+                                    metrics: DockMetrics(style: style, size: model.edgeDockSize,
+                                                         wide: model.edgeDockExpanded, floatingOverride: model.floats(style)),
+                                    side: model.edgeDockSide, mode: model.edgeDockValueMode, opaque: model.edgeDockOpaque)
+                                    .frame(height: 80)
+                                    .background(
+                                        LinearGradient(colors: [.indigo.opacity(0.22), .teal.opacity(0.17)],
+                                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                                    .padding([.top, .horizontal], 5)
                                 Text(style.title).font(.callout.weight(selected ? .semibold : .regular))
                                     .lineLimit(1).minimumScaleFactor(0.8)
                             }
-                            .frame(maxWidth: .infinity).padding(.vertical, 9)
+                            .frame(maxWidth: .infinity).padding(.bottom, 7)
                             .background(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04),
                                         in: RoundedRectangle(cornerRadius: 10))
                             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5) }
@@ -32,13 +42,21 @@ struct DockAppearanceSettings: View {
                     }
                 }.padding(.vertical, 5).settingsTarget(.dockStyle)
             } header: {
-                Text("Dock layout")
+                Text("Dock layout · Sample readings")
             } footer: {
                 Text(model.edgeDockStyle.hint).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             Section {
+                LabeledContent("Placement for this layout") {
+                    Picker("Placement for this layout", selection: $model.edgeDockFloating) {
+                        Text("Attached").tag(false)
+                        Text("Floating").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 220)
+                }
+                .help("Remember this placement separately for each layout.")
+                .settingsTarget(.floating)
                 Toggle(isOn: $model.edgeDockExpanded) {
-                    SettingsRowLabel("Keep Adaptive expanded", "arrow.left.and.right")
+                    SettingsRowLabel("Keep Bloom expanded", "arrow.left.and.right")
                 }.disabled(model.edgeDockStyle != .adaptive).settingsTarget(.expanded)
                 Toggle(isOn: $model.edgeDockOpaque) {
                     SettingsRowLabel("Opaque surface", "circle.lefthalf.filled")
@@ -46,67 +64,95 @@ struct DockAppearanceSettings: View {
                 Toggle(isOn: $model.edgeDockReduceMotion) {
                     SettingsRowLabel("Reduce motion", "figure.walk.motion")
                 }.settingsTarget(.motion)
-            } header: {
-                Text("Surface and motion")
             } footer: {
-                Text(reduceMotion || reduceTransparency
-                     ? "macOS accessibility preferences take priority over these settings."
-                     : "These options apply to the Edge Dock and its details. Size and screen position are in Placement.")
-                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                if reduceMotion || reduceTransparency {
+                    Text("macOS accessibility preferences take priority over these settings.").font(.callout)
+                } else {
+                    Text("Each layout remembers its placement. Adjust size and position in Placement.").font(.callout)
+                }
             }.toggleStyle(.switch)
         }.formStyle(.grouped)
     }
 }
 
+
+/// Scaled native indicators with fixed demo readings, independent of sign-ins and live quotas.
 private struct DockStyleSample: View {
-    let style: EdgeDockStyle
+    let metrics: DockMetrics
+    let side: EdgeDockSide
+    let mode: DockValueMode
+    let opaque: Bool
+    private var style: EdgeDockStyle { metrics.style }
+
+    private static let sample = try? UsageSnapshot.decode(Data(#"""
+        {"schemaVersion":1,"generatedAt":"2026-01-01T00:00:00Z","providers":[
+          {"id":"claude","name":"Claude","installed":true,"rows":[{"id":"sample","name":"Sample","observedAt":"2026-01-01T00:00:00Z","windows":[{"label":"5h","pct":72,"resetsAt":"2026-01-01T02:40:00Z"},{"label":"7d","pct":39}]}]},
+          {"id":"codex","name":"Codex","installed":true,"rows":[{"id":"sample","name":"Sample","observedAt":"2026-01-01T00:00:00Z","windows":[{"label":"5h","pct":54,"resetsAt":"2026-01-01T01:15:00Z"},{"label":"7d","pct":28}]}]},
+          {"id":"kiro","name":"Kiro","installed":true,"rows":[{"id":"sample","name":"Sample","observedAt":"2026-01-01T00:00:00Z","windows":[{"label":"month","pct":43,"resetsAt":"2026-01-10T00:00:00Z"}]}]}
+        ]}
+        """#.utf8))
 
     var body: some View {
-        Canvas { context, size in
-            let horizontal = style.horizontal
-            let grid = style == .grid
-            let focus = style == .focus || style == .horizontalFocus
-            let columns = grid ? 2 : horizontal ? 3 : 1
-            let cell: CGFloat = switch style {
-            case .slim: 8
-            case .rings, .grid: 13
-            case .adaptive: 19
-            case .dual: 32
-            case .horizontal, .horizontalFocus: 14
-            default: 24
+        GeometryReader { proxy in
+            if let sample = Self.sample {
+                let count = style == .dual || style == .horizontal || style == .rings || style == .focus ? 2 : sample.providers.count
+                let dock = metrics.frame(in: CGRect(x: 0, y: 0, width: 900, height: 600), count: count, side: side, position: 0.5)
+                let scale = min((proxy.size.width - 12) / dock.width, (proxy.size.height - 10) / dock.height)
+                let middle = proxy.size.width / 2
+                let edge = side == .right ? proxy.size.width - dock.width * scale / 2 : dock.width * scale / 2
+                let baseline = proxy.size.height - dock.height * scale / 2
+                sampleDock(sample, count: count)
+                    .frame(width: dock.width, height: dock.height)
+                    .background(opaque ? Color(nsColor: .windowBackgroundColor) : Color(nsColor: .windowBackgroundColor).opacity(0.63), in: shape)
+                    .overlay { shape.stroke(.primary.opacity(0.18), lineWidth: 1.5) }
+                    .scaleEffect(scale)
+                    .position(x: metrics.floating || style.horizontal ? middle : edge,
+                              y: !metrics.floating && style.horizontal ? baseline : proxy.size.height / 2)
             }
-            let width = cell * CGFloat(columns) + 6 + (horizontal && focus ? 15 : 0)
-            let height: CGFloat = horizontal ? 19 : grid ? 36 : 54
-            let rect = CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
-            context.fill(Path(roundedRect: rect, cornerRadius: 6), with: .color(.primary.opacity(0.09)))
-            func line(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ color: Color) {
-                context.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: 2), cornerRadius: 1), with: .color(color))
+        }
+        .clipped().allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var shape: AnyShape {
+        if style == .rings {
+            return metrics.floating
+                ? AnyShape(RoundedRectangle(cornerRadius: metrics.width / 2, style: .continuous))
+                : AnyShape(EdgeDockShape(side: side))
+        }
+        return AnyShape(DockSurface.shape(metrics: metrics, side: side))
+    }
+
+    private func sampleDock(_ snapshot: UsageSnapshot, count: Int) -> some View {
+        let horizontal = style.horizontal
+        let stack = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        let date = snapshot.generatedAt
+        let providers = Array(snapshot.providers.prefix(count))
+        let items = ForEach(providers) { provider in
+            DockIndicator(provider: provider, summary: DockSummary(provider: provider, now: date, valueMode: mode),
+                          account: .all, metrics: metrics, side: side, now: date)
+                .padding(2)
+                .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
+        }
+        return stack {
+            if horizontal { Image(systemName: "circle.grid.2x3.fill").frame(width: metrics.grip) }
+            if metrics.header > 0, let first = providers.first {
+                DockFocusHeader(provider: first, summary: DockSummary(provider: first, now: date, valueMode: mode),
+                                metrics: metrics, valueMode: mode, now: date)
             }
-            if focus {
-                line(rect.minX + 5, rect.minY + 6, 10, .primary)
-                line(rect.minX + 5, rect.minY + 10, 7, .secondary)
+            if style == .grid {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 0), GridItem(.flexible())], spacing: 0) { items }
+            } else {
+                items
             }
-            let rowHeight: CGFloat = horizontal ? 13 : focus ? 12 : grid ? 15 : 16
-            for i in 0..<(grid ? 4 : 3) {
-                let x = rect.minX + 3 + CGFloat(i % columns) * cell + (horizontal && focus ? 15 : 0)
-                let y = rect.minY + 3 + (focus && !horizontal ? 12 : 0) + (CGFloat(i / columns) + 0.5) * rowHeight
-                let color = ProviderStyle.tint(["claude", "codex", "kiro", "grok"][i])
-                let radius: CGFloat = style == .slim ? 2 : 3.5
-                let cx = style == .adaptive ? x + cell - 5 : x + (columns > 1 || style == .rings ? cell / 2 : 4)
-                context.stroke(Path(ellipseIn: CGRect(x: cx-radius, y: y-radius, width: radius*2, height: radius*2)),
-                               with: .color(color), lineWidth: 1.8)
-                if style == .slim || style == .rings {
-                    line(cx - 3, y + 5, 6, style == .slim ? color : .secondary)
-                } else if style == .adaptive {
-                    line(x, y - 1, 7, .secondary)
-                } else if !grid && !horizontal {
-                    line(x + 11, y - 2, 8, .primary)
-                    if style == .dual { line(x + 22, y - 2, 8, .secondary) }
-                    if style == .bars || style == .timed || style == .dual {
-                        line(x + 11, y + 2, cell - 12, style == .timed ? .secondary : color)
-                    }
-                }
-            }
-        }.accessibilityHidden(true)
+            let controls = metrics.stackedControls ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 8))
+            controls {
+                Image(systemName: "rectangle.split.2x1")
+                Image(systemName: "pin")
+            }.foregroundStyle(.secondary)
+                .frame(width: style == .adaptive ? metrics.dialSlot : nil)
+                .frame(width: horizontal ? metrics.footer : nil, height: horizontal ? nil : metrics.footer)
+                .frame(maxWidth: style == .adaptive ? .infinity : nil, alignment: side == .right ? .trailing : .leading)
+        }
+        .padding(horizontal ? .horizontal : .vertical, style == .rings ? metrics.size.contentInset : metrics.inset)
     }
 }
