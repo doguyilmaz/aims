@@ -73,6 +73,19 @@ struct DockSummary {
     let issue: UsageIssue?
     let resetAlert: DockResetAlert?
     let deadlineNote: String?
+    struct Limit {
+        let label: String
+        let percent: Double
+        let reset: Date?
+    }
+    private(set) var amount: UsageAmount?
+    private(set) var primaryLimit: Limit?
+    private(set) var companionLimit: Limit?
+
+    func resetText(now: Date) -> String {
+        guard let date = primaryLimit?.reset, date > now else { return "—" }
+        return ResetPresentation.countdown(to: date, now: now).replacingOccurrences(of: "in ", with: "")
+    }
 
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
@@ -121,6 +134,26 @@ struct DockSummary {
             reading = .blocked(currentPercent)
         } else if let currentPercent {
             reading = .current(currentPercent)
+            // A countdown must describe the very same window as the percentage.
+            let matches = readings.filter { $0.window.warns && $0.window.percent == currentPercent }
+            guard matches.count == 1, let item = matches.first else { return }
+            if item.row.windows?.count == 1 { amount = item.row.amount }
+            let window = item.window.window
+            let label = DockWindowFocus.normalized(window.label)
+            primaryLimit = Limit(label: label, percent: valueMode.percent(fromUsed: currentPercent), reset: window.resetsAt)
+            let pair: [String] = switch label {
+            case "5h", "1d": ["7d", "month"]
+            case "7d", "month": ["5h", "1d"]
+            default: []
+            }
+            for other in pair {
+                let candidates = (item.row.windows ?? []).filter { DockWindowFocus.normalized($0.label) == other }
+                guard !candidates.isEmpty else { continue }
+                guard candidates.count == 1, let next = candidates.first, next.limited != true,
+                      let percent = next.periodPercent(at: now) else { break }
+                companionLimit = Limit(label: other, percent: valueMode.percent(fromUsed: percent), reset: next.resetsAt)
+                break
+            }
         } else if let cached = readings.compactMap({ item -> (percent: Double, observedAt: Date?)? in
             guard let percent = item.window.percent else { return nil }
             return (percent, item.row.observedAt)
@@ -187,7 +220,11 @@ struct DockSummary {
 
     var value: String {
         if blocked { return "Blocked" }
-        return displayPercent.map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) } ?? "—"
+        return displayPercent.map(Self.formatted) ?? "—"
+    }
+
+    static func formatted(_ percent: Double) -> String {
+        percent >= 1_000 ? "999+%" : String(format: "%.0f%%", percent)
     }
 
     private var selectionDescription: String {

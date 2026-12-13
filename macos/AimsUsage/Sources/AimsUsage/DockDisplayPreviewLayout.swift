@@ -7,7 +7,7 @@ struct DockDisplayPreviewLayout {
 
     init(
         display: DockDisplay, bounds: CGRect, side: EdgeDockSide, size: EdgeDockSize,
-        position: Double, providerCount: Int
+        position: Double, providerCount: Int, metrics: DockMetrics? = nil
     ) {
         guard display.frame.width > 0, display.frame.height > 0, bounds.width > 0, bounds.height > 0 else {
             screen = .zero
@@ -19,8 +19,9 @@ struct DockDisplayPreviewLayout {
             x: bounds.midX - display.frame.width * scale / 2,
             y: bounds.midY - display.frame.height * scale / 2,
             width: display.frame.width * scale, height: display.frame.height * scale)
-        let rail = EdgeDockLayout.frame(
-            in: display.visibleFrame, providerCount: providerCount, side: side, size: size, position: position)
+        let rail = metrics?.frame(in: display.visibleFrame, count: providerCount, side: side, position: position)
+            ?? EdgeDockLayout.frame(
+                in: display.visibleFrame, providerCount: providerCount, side: side, size: size, position: position)
         dock = CGRect(
             x: screen.minX + (rail.minX - display.frame.minX) * scale,
             y: screen.maxY - (rail.maxY - display.frame.minY) * scale,

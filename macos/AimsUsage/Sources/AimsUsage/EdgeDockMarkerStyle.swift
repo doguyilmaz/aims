@@ -39,7 +39,14 @@ enum EdgeDockMarkerStyle: String, CaseIterable, Identifiable {
         }
     }
 
-    func activationWidth(for size: EdgeDockSize) -> CGFloat {
-        max(EdgeDockLayout.handleWidth, visualSize(for: size).width + 4)
+    func visualSize(for size: EdgeDockSize, horizontal: Bool) -> CGSize {
+        let vertical = visualSize(for: size)
+        guard horizontal, self != .logo else { return vertical }
+        return CGSize(width: vertical.height, height: vertical.width)
+    }
+
+    func activationWidth(for size: EdgeDockSize, horizontal: Bool = false) -> CGFloat {
+        let mark = visualSize(for: size, horizontal: horizontal)
+        return max(EdgeDockLayout.handleWidth, (horizontal ? mark.height : mark.width) + 4)
     }
 }

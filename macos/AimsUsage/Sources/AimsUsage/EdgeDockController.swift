@@ -66,21 +66,23 @@ final class EdgeDockController: NSObject {
             dockHostingView.rootView = root
         } else {
             let host = NSHostingView(rootView: root)
+            host.sizingOptions = []
             dockHostingView = host
             dock.setDockContent(host)
         }
         handle?.setDockContent(NSHostingView(
             rootView: EdgeDockHandleView(
                 side: model.edgeDockSide, style: model.edgeDockMarkerStyle, size: model.edgeDockSize,
-                reveal: { [weak self] in self?.reveal() })))
+                horizontal: model.edgeDockStyle.horizontal,
+                reveal: { [weak self] in self?.reveal() }).dockPresentation(model)))
     }
 
     var overviewAnchor: UsageOverviewAnchor? {
         guard let model, model.edgeDockEnabled, let view = dockHostingView else { return nil }
         return UsageOverviewAnchor(
             view: view,
-            rect: EdgeDockLayout.overviewAnchor(in: view.bounds, flipped: view.isFlipped, size: model.edgeDockSize),
-            edge: model.edgeDockSide == .right ? .minX : .maxX)
+            rect: model.dockMetrics.overview(in: view.bounds, flipped: view.isFlipped, side: model.edgeDockSide),
+            edge: model.edgeDockStyle.horizontal ? .maxY : model.edgeDockSide == .right ? .minX : .maxX)
     }
 
     func configurationChanged() {
@@ -126,14 +128,13 @@ final class EdgeDockController: NSObject {
             configureContent(in: frame)
             configurePeekContent()
         }
-        let dockFrame = EdgeDockLayout.frame(
-            in: frame, providerCount: model.displayProviders.count,
-            side: model.edgeDockSide, size: model.edgeDockSize, position: model.edgeDockPosition)
+        let dockFrame = model.dockMetrics.frame(
+            in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
         dock.setFrame(dockFrame, display: true)
         handle?.setFrame(
             EdgeDockLayout.handleFrame(
                 for: dockFrame, side: model.edgeDockSide, marker: model.edgeDockMarkerStyle,
-                size: model.edgeDockSize), display: true)
+                size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal), display: true)
         if let id = model.dockProvider, !model.displayProviders.contains(where: { $0.id == id }) {
             dismissPeek()
         }
@@ -158,6 +159,7 @@ final class EdgeDockController: NSObject {
         peek?.contentView = nil
         peekHostingView = nil
         model?.dockProvider = nil
+        resizeAdaptive()
         model?.dockPeekPinned = false
     }
 
@@ -175,7 +177,7 @@ final class EdgeDockController: NSObject {
     private func present(_ id: String, pin: Bool) {
         guard !shuttingDown, let model, model.edgeDockEnabled else { return }
         if !pin {
-            guard expanded, dock?.isVisible == true, hoverIntent.acceptsHover(at: NSEvent.mouseLocation) else { return }
+            guard expanded, dock?.isVisible == true, hoverIntent.acceptsHover(at: approachPoint(model)) else { return }
         }
         defer { if pin { hoverIntent = .ready } }
         if options.isPresented {
@@ -191,7 +193,9 @@ final class EdgeDockController: NSObject {
             if pin { togglePeekPin() }
             return
         }
+        let firstHover = model.dockProvider == nil
         model.dockProvider = id
+        if firstHover { resizeAdaptive() }
         setExpanded(true, animated: true)
         if peek == nil {
             peek = makePanel(title: "Aims provider details")
@@ -202,6 +206,22 @@ final class EdgeDockController: NSObject {
         positionPeek()
         presentPeek(peek, pinned: pin)
         reconcileMonitors()
+    }
+
+    private func resizeAdaptive() {
+        guard let model, model.edgeDockStyle == .adaptive, !model.edgeDockExpanded,
+              let dock, let screen = configuredDisplay?.visibleFrame else { return }
+        let target = model.dockMetrics.frame(in: screen, count: model.displayProviders.count,
+                                             side: model.edgeDockSide, position: model.edgeDockPosition)
+        if dock.isVisible && !model.edgeDockReduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                dock.animator().setFrame(target, display: true)
+            }
+        } else {
+            dock.setFrame(target, display: true)
+        }
     }
 
     private func presentPeek(_ peek: UsagePanel, pinned: Bool) {
@@ -225,7 +245,8 @@ final class EdgeDockController: NSObject {
         guard let peek, let model, let id = model.dockProvider,
             let frame = currentDisplay?.visibleFrame
         else { return }
-        let maximum = EdgeDockLayout.peekMaximumBodyHeight(in: frame, size: model.edgeDockSize)
+        let reserved = model.edgeDockStyle.horizontal ? model.dockMetrics.stripHeight + model.edgeDockSize.peekGap : 0
+        let maximum = max(0, EdgeDockLayout.peekMaximumBodyHeight(in: frame, size: model.edgeDockSize) - reserved)
         let root = AnyView(
             ProviderPeekView(
                 model: model, providerID: id,
@@ -249,14 +270,18 @@ final class EdgeDockController: NSObject {
     }
 
     private func positionPeek() {
-        guard let peek, let dock, let model, let frame = currentDisplay?.visibleFrame,
+        guard let peek, let model, let frame = currentDisplay?.visibleFrame,
             let id = model.dockProvider,
             let index = model.displayProviders.firstIndex(where: { $0.id == id })
         else { return }
+        // Use the final frame even while Adaptive is animating into place.
+        let metrics = model.dockMetrics
+        let target = metrics.frame(
+            in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
         peek.setFrame(
             EdgeDockLayout.peekFrame(
-                in: frame, dock: dock.frame, side: model.edgeDockSide, size: model.edgeDockSize,
-                providerIndex: index, height: peekHeight), display: true)
+                in: frame, dock: target, side: model.edgeDockSide, size: model.edgeDockSize,
+                providerIndex: index, height: peekHeight, metrics: metrics), display: true)
     }
 
     private func reconcileMonitors() {
@@ -306,16 +331,22 @@ final class EdgeDockController: NSObject {
         let size = model.edgeDockSize
         let anchorY =
             index.map {
-                dock.frame.maxY - size.contentInset - (size.rowStride - 4) / 2 - CGFloat($0) * size.rowStride
+                model.dockMetrics.anchor(in: dock.frame, index: $0).y
             } ?? (dock.frame.minY + size.contentInset + 10)
         if !model.dockPeekPinned { dismissPeek() }
         options.show(
             model: model, providerID: providerID, dock: dock.frame, side: model.edgeDockSide,
             screen: frame, pointerY: point?.y ?? anchorY,
+            bottomX: model.edgeDockStyle.horizontal ? point?.x ?? model.dockMetrics.anchor(in: dock.frame, index: index ?? 0).x : nil,
             openOverview: { [weak self] in
                 self?.closePeek()
                 self?.openOverview?()
             })
+    }
+
+    private func approachPoint(_ model: UsageModel) -> CGPoint {
+        let mouse = NSEvent.mouseLocation
+        return model.edgeDockStyle.horizontal ? CGPoint(x: mouse.y, y: mouse.x) : mouse
     }
 
     private func setExpanded(_ visible: Bool, animated: Bool) {
@@ -324,14 +355,14 @@ final class EdgeDockController: NSObject {
         if !visible || !automaticEntry { hoverIntent = .ready }
         guard !hasPresented || expanded != visible else { return }
         if visible && automaticEntry, let model {
-            hoverIntent = .awaitingEntry(anchorX: NSEvent.mouseLocation.x, side: model.edgeDockSide)
+            hoverIntent = .awaitingEntry(anchorX: approachPoint(model).x, side: model.edgeDockStyle.horizontal ? .left : model.edgeDockSide)
         }
         hasPresented = true
         expanded = visible
         presentationGeneration += 1
         let generation = presentationGeneration
         let keyboard = NSApp.currentEvent?.type == .keyDown || NSApp.currentEvent?.type == .keyUp
-        let animate = animated && !keyboard && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = animated && model?.edgeDockReduceMotion != true && !keyboard && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if visible {
             handle.orderOut(nil)
             if animate && !dock.isVisible { dock.alphaValue = 0 }

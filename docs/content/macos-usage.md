@@ -52,6 +52,7 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Provider order | Settings → Providers → Order |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
 | Screen, edge, size and position | Settings → Edge Dock → Placement |
+| Layout, opacity and motion | Edge Dock → Appearance |
 | Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
 | Used or Remaining | Edge Dock → Behavior, or Dock options |
 | Yellow and red reset warnings | Edge Dock → Behavior → Reset alerts |
@@ -66,6 +67,27 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
 In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. In **Manual**, use **Reorder** to move a provider with the arrows or by dragging.
+
+### Choose an Edge Dock layout
+
+Open **Settings → Edge Dock → Appearance** to preview and select a layout. For the narrowest Dock, choose **Slim**, then **Placement → Mini** (32 pt wide). **Rings** is the default.
+
+| Layout | What you see |
+| --- | --- |
+| Rings | A ring and percentage for each provider |
+| Slim | Icons and thin bars, with the exact readings on hover |
+| Bars | Percentages alongside icons, with a bar below each pair |
+| Countdown | A percentage and the time until that limit resets |
+| Adaptive | A narrow column of rings that expands on hover or click |
+| Grid | Two columns of rings for shorter screens |
+| Focus | A larger reading above the list for the hovered or pinned provider |
+| Dual | A short and a longer limit from the same account when both are available |
+| Horizontal | Rings with percentages along the bottom of the screen |
+| Focus strip | One detailed reading next to a row of rings along the bottom |
+
+**Keep Adaptive expanded** keeps values visible without hovering. **Opaque surface** gives the Dock and its details a solid background. **Reduce motion** turns off the Dock’s animated transitions. macOS accessibility preferences take priority.
+
+**Placement** remembers the horizontal and vertical positions separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. The Dock only pairs limits or shows a countdown when it can match the reading to one current window. A dash means the reset time is unavailable.
 
 ### Order providers by quota
 

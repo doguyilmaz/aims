@@ -11,7 +11,7 @@ struct EdgeDockMarkerPicker: View {
                     if !selected { model.edgeDockMarkerStyle = style }
                 } label: {
                     HStack(spacing: 5) {
-                        EdgeDockMarkerView(style: style, side: model.edgeDockSide, size: .mini)
+                        EdgeDockMarkerView(style: style, side: model.edgeDockSide, size: .mini, horizontal: model.edgeDockStyle.horizontal)
                             .environment(\.usageOpaqueSurface, true)
                             .scaleEffect(0.65).frame(width: 18, height: 22)
                         Text(style.title).font(.caption.weight(selected ? .semibold : .regular))

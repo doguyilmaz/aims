@@ -25,12 +25,17 @@ enum EdgeDockLayout {
 
     static func peekFrame(
         in visibleFrame: CGRect, dock: CGRect, side: EdgeDockSide, size: EdgeDockSize,
-        providerIndex: Int, height: CGFloat
+        providerIndex: Int, height: CGFloat, metrics: DockMetrics? = nil
     ) -> CGRect {
         let width = peekWidth(in: visibleFrame, size: size)
-        let height = min(max(0, height), max(0, visibleFrame.height - 24))
-        let anchorY = dock.maxY - size.contentInset - (size.rowStride - 4) / 2 - CGFloat(providerIndex) * size.rowStride
-        let preferredX = side == .right ? dock.minX - width - size.peekGap : dock.maxX + size.peekGap
+        let layout = metrics ?? DockMetrics(style: .rings, size: size, wide: false)
+        let anchor = layout.anchor(in: dock, index: providerIndex)
+        let horizontal = layout.style.horizontal
+        let reserved = horizontal ? dock.height + size.peekGap : 0
+        let height = min(max(0, height), max(0, visibleFrame.height - 24 - reserved))
+        let anchorY = horizontal ? dock.maxY + size.peekGap + height / 2 : anchor.y
+        let preferredX = horizontal ? anchor.x - width / 2
+            : side == .right ? dock.minX - width - size.peekGap : dock.maxX + size.peekGap
         return CGRect(
             x: min(visibleFrame.maxX - width - 12, max(visibleFrame.minX + 12, preferredX)),
             y: min(visibleFrame.maxY - height - 12, max(visibleFrame.minY + 12, anchorY - height / 2)),
@@ -59,8 +64,11 @@ enum EdgeDockLayout {
     }
 
     static func handleFrame(
-        for dock: CGRect, side: EdgeDockSide, marker: EdgeDockMarkerStyle = .line, size: EdgeDockSize = .standard
+        for dock: CGRect, side: EdgeDockSide, marker: EdgeDockMarkerStyle = .line, size: EdgeDockSize = .standard, horizontal: Bool = false
     ) -> CGRect {
+        if horizontal {
+            return CGRect(x: dock.minX, y: dock.minY, width: dock.width, height: min(dock.height, marker.activationWidth(for: size, horizontal: true)))
+        }
         let width = min(marker.activationWidth(for: size), max(0, dock.width))
         return CGRect(
             x: side == .right ? dock.maxX - width : dock.minX, y: dock.minY,

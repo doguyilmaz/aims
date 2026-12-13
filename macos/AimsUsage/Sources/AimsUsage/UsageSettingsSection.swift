@@ -57,7 +57,7 @@ enum UsageSettingsSection: String, CaseIterable, Identifiable {
         case .general: [.general]
         case .analytics: [.activity, .capacity, .budgets]
         case .providers: [.providers]
-        case .dock: [.placement, .behavior]
+        case .dock: [.placement, .appearance, .behavior]
         case .accounts: [.profiles, .switching]
         case .terminal: [.terminal]
         case .health: [.tools, .checks]
@@ -74,6 +74,7 @@ enum SettingsPage: String, CaseIterable {
     case providers = "Providers"
     case terminal = "Terminal"
     case placement = "Placement"
+    case appearance = "Appearance"
     case behavior = "Behavior"
     case profiles = "Profiles"
     case switching = "Switching"
@@ -86,7 +87,7 @@ enum SettingsPage: String, CaseIterable {
         case .general: .general
         case .activity, .capacity, .budgets: .analytics
         case .providers: .providers
-        case .placement, .behavior: .dock
+        case .placement, .appearance, .behavior: .dock
         case .profiles, .switching: .accounts
         case .terminal: .terminal
         case .tools, .checks: .health
@@ -100,6 +101,7 @@ enum SettingsPage: String, CaseIterable {
         case .capacity: "gauge.with.dots.needle.50percent"
         case .budgets: "creditcard"
         case .placement: "display"
+        case .appearance: "rectangle.3.group"
         case .behavior: "switch.2"
         case .profiles: "person.2"
         case .switching: "arrow.triangle.swap"

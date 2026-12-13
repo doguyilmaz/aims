@@ -26,6 +26,10 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("RESET alerts").first?.target == .alerts)
     #expect(search("pin dock").first?.target == .pin)
     #expect(search("Dock size").first?.target == .size)
+    #expect(search("slim").first?.target == .dockStyle)
+    #expect(search("genişlet").first?.target == .expanded)
+    #expect(search("opak").first?.target == .opaque)
+    #expect(search("reduce motion").first?.target == .motion)
     #expect(search("   ").isEmpty)
     #expect(search("no-such-setting").isEmpty)
 }

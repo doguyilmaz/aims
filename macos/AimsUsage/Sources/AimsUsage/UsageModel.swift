@@ -165,11 +165,19 @@ final class UsageModel {
         }
     }
 
-    var edgeDockPosition = EdgeDockLayout.normalizedPosition(
-        UserDefaults.standard.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
-    {
-        didSet {
-            UserDefaults.standard.set(EdgeDockLayout.normalizedPosition(edgeDockPosition), forKey: "edgeDockPosition")
+    private var verticalPosition: Double
+    private var horizontalPosition: Double
+    var edgeDockPosition: Double {
+        get { edgeDockStyle.horizontal ? horizontalPosition : verticalPosition }
+        set {
+            let position = EdgeDockLayout.normalizedPosition(newValue)
+            if edgeDockStyle.horizontal {
+                horizontalPosition = position
+                pathDefaults.set(position, forKey: "edgeDockHorizontalPosition")
+            } else {
+                verticalPosition = position
+                pathDefaults.set(position, forKey: "edgeDockPosition")
+            }
             dockPositionDidChange?()
         }
     }
@@ -178,6 +186,31 @@ final class UsageModel {
             UserDefaults.standard.set(edgeDockSide.rawValue, forKey: "edgeDockSide")
             dockConfigurationDidChange?()
         }
+    }
+    var edgeDockStyle: EdgeDockStyle {
+        didSet {
+            pathDefaults.set(edgeDockStyle.rawValue, forKey: "edgeDockStyle")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockExpanded: Bool {
+        didSet {
+            pathDefaults.set(edgeDockExpanded, forKey: "edgeDockExpanded")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockOpaque: Bool {
+        didSet {
+            pathDefaults.set(edgeDockOpaque, forKey: "edgeDockOpaque")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockReduceMotion: Bool {
+        didSet { pathDefaults.set(edgeDockReduceMotion, forKey: "edgeDockReduceMotion") }
+    }
+    var dockMetrics: DockMetrics {
+        DockMetrics(style: edgeDockStyle, size: edgeDockSize,
+                    wide: edgeDockExpanded || dockProvider != nil)
     }
     var edgeDockSize: EdgeDockSize {
         didSet {
@@ -304,6 +337,14 @@ final class UsageModel {
         providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
         hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
+        verticalPosition = EdgeDockLayout.normalizedPosition(
+            pathDefaults.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
+        horizontalPosition = EdgeDockLayout.normalizedPosition(
+            pathDefaults.object(forKey: "edgeDockHorizontalPosition") as? Double ?? 0.5)
+        edgeDockStyle = EdgeDockStyle(rawValue: pathDefaults.string(forKey: "edgeDockStyle") ?? "") ?? .rings
+        edgeDockExpanded = pathDefaults.bool(forKey: "edgeDockExpanded")
+        edgeDockOpaque = pathDefaults.bool(forKey: "edgeDockOpaque")
+        edgeDockReduceMotion = pathDefaults.bool(forKey: "edgeDockReduceMotion")
         edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
         showInDock = pathDefaults.bool(forKey: "showInDock")
         showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true

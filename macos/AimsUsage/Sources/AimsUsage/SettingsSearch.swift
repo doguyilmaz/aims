@@ -50,7 +50,11 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
             Self(.placement, "Screen edge", "left right sağ sol kenar", .edge),
             Self(.placement, "Dock size", "mini standard boyut küçük", .size),
-            Self(.placement, "Vertical position", "center height konum yukarı aşağı hizala", .position),
+            Self(.placement, "Dock position", "vertical horizontal center height konum yukarı aşağı hizala", .position),
+            Self(.appearance, "Dock layout", "style slim rings bars countdown grid dual timed focus horizontal strip adaptive thin row bottom ince halka yatay ikili görünüm düzen", .dockStyle),
+            Self(.appearance, "Keep adaptive layout expanded", "expand hover genişlet", .expanded),
+            Self(.appearance, "Opaque surface", "glass material transparency contrast cam opak şeffaflık", .opaque),
+            Self(.appearance, "Reduce motion", "animation hareket azalt", .motion),
             Self(.behavior, "Automatically hide Edge Dock", "hidden marker hover gizle işaretçi", .hide),
             Self(.behavior, "Pin Edge Dock", "always visible sabitle görünür", .pin),
             Self(.behavior, "Show used or remaining percentages", "values usage quota kalan yüzde kullanım", .percentages),
@@ -158,6 +162,7 @@ struct SettingsTopic: Identifiable, Equatable {
 
 enum SettingsTarget: Hashable {
     case login, menuBar, macDock, refresh, updates, profileFilter, thresholds
+    case dockStyle, expanded, opaque, motion
     case dock, display, edge, size, position, hide, pin, percentages, dockTokens, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)
