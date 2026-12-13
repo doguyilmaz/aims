@@ -73,7 +73,7 @@ Choose **Least remaining**, **Most remaining** or **Reset soonest** in **Provide
 
 - **Weekly or monthly** uses each account's weekly window first and falls back to monthly when there is no weekly window. You can also choose a single period. The Dock ring keeps its own limit selection.
 - With **All accounts**, the best matching account determines the provider's position. Select an account to use only its reading. Equal percentages favor earlier resets, then your manual order.
-- Missing, stale, blocked and exhausted quotas go last. Dollar budgets stay separate. **Reset soonest** requires a future reset date. While you inspect the Dock or overview, readings update in place.
+- Missing, stale, paused and exhausted readings go last. A blocked five-hour window still excludes an account from weekly ranking. After a reset, Aims waits for a fresh reading. Dollar budgets stay separate. **Reset soonest** requires a future reset date. While you inspect the Dock or overview, readings update in place.
 - With local analytics enabled, **Analytics → Capacity** shares the order and period settings and ranks accounts individually, including hidden providers. Unranked rows keep their tightest reading. A forecast appears only with the window it describes.
 
 In **Settings → Accounts → Profiles**, filter the list by provider, name or email. For example, type `codex work` to find the work profile under Codex. **Needs attention** narrows the results to sign-in, identity, verification and update issues. Filtering only affects which rows you see.

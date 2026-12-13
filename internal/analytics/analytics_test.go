@@ -367,3 +367,18 @@ func TestSixProviderFallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestCapacityKeepsHeldMeterProfilesOutOfRanking(t *testing.T) {
+	now := time.Now()
+	for _, id := range []string{"grok", "opencode"} {
+		p := usage.Provider{ID: id, Installed: true, Rows: []usage.Row{
+			{ID: "work", OrderBlocked: true, ObservedAt: now, Windows: []tool.Window{{Label: "7d", Percent: 70}}},
+			{ID: "home", ObservedAt: now, Windows: []tool.Window{{Label: "7d", Percent: 30}}},
+		}}
+		var r Report
+		r.capacity(usage.Snapshot{Providers: []usage.Provider{p}}, &config.Config{}, config.State{}, now)
+		if r.Capacity[0].State != "held" || *r.Capacity[0].Remaining != 30 || r.Capacity[1].State != "measured" {
+			t.Fatal(r.Capacity)
+		}
+	}
+}

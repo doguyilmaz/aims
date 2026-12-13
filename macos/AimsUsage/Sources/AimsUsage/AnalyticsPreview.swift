@@ -126,7 +126,7 @@ extension TokenReport {
                 } else if remaining == nil || windows.contains(where: { $0.pctUnknown == true }) {
                     state = "unknown"
                 } else if row.orderBlocked == true {
-                    state = "limited"
+                    state = routable ? "limited" : "held"
                 } else if routable {
                     state = "ready"
                     report.Ready += 1

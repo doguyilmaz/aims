@@ -143,6 +143,8 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 				} else if r.ErrorKind == "signIn" || p.ErrorKind == "signIn" {
 					c.State = "sign in"
 				}
+			} else if !routable && r.OrderBlocked {
+				c.State = "held"
 			} else if limited {
 				c.State = "limited"
 			} else if !unknown && c.Remaining != nil {

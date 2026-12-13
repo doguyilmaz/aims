@@ -136,3 +136,33 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
     #expect(readings.first?.row.Remaining == 40)
     #expect(report.Capacity.first?.Window == "5h")
 }
+
+@MainActor @Test func equalQuotasAndResetsKeepManualOrderAcrossRefreshes() throws {
+    let suite = UUID().uuidString
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: try #require(UserDefaults(suiteName: suite)))
+    let ids = ["kiro", "claude", "grok", "codex"]
+    let providers = ids.map { id in
+        """
+        {"id":"\(id)","name":"\(id)","installed":true,"rows":[
+          {"id":"work","name":"work","observedAt":"2026-09-01T00:00:00Z","windows":[
+           {"label":"7d","pct":35,"resetsAt":"2026-09-04T00:00:00Z"}]}]}
+        """
+    }
+    for saved in [["grok", "codex", "kiro", "claude"], ["codex", "grok", "claude", "kiro"]] {
+        model.providerOrder = saved
+        for list in [providers, Array(providers.reversed())] {
+            let data = Data("""
+            {"schemaVersion":1,"generatedAt":"2026-09-01T00:00:00Z","providers":[\(list.joined(separator: ","))]}
+            """.utf8)
+            model.snapshot = try UsageSnapshot.decodePreview(data, now: .now.addingTimeInterval(-1))
+            let sample = TokenReport.sample(days: 1, group: "provider", provider: "", preferences: .init(Enabled: true),
+                                            snapshot: model.snapshot)
+            for order in QuotaOrder.allCases {
+                model.quotaOrder = order
+                #expect(model.displayProviders.map(\.id) == saved)
+                #expect(model.capacityReadings(sample.Capacity).map(\.row.Account) == saved.map { $0 + "/work" })
+            }
+        }
+    }
+}

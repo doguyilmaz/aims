@@ -158,6 +158,7 @@ type Status struct {
 	// Profile names the reading's profile; "" is the tool's own login while
 	// no profile adopted it.
 	Profile  string `json:"profile,omitempty"`
+	Held     bool   `json:"-"`
 	existing bool
 	Reading
 }
@@ -248,7 +249,7 @@ func Cached() []Status {
 		if t.profile != "" {
 			title += " · " + t.profile
 		}
-		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, existing: t.key == t.m.ID(), Reading: observedReading(cache[t.key])})
+		out = append(out, Status{ID: t.m.ID(), Title: title, Installed: binOf(t.m.ID(), t.m.Bin()) != "", Profile: t.profile, Held: t.prof != nil && t.prof.Held, existing: t.key == t.m.ID(), Reading: observedReading(cache[t.key])})
 	}
 	return out
 }

@@ -193,7 +193,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 			}
 			continue
 		}
-		row := Row{ID: m.RowPrefix(), Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile}
+		row := Row{ID: m.RowPrefix(), Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile, OrderBlocked: m.Held}
 		if len(m.Rows) == 0 {
 			p.Rows = append(p.Rows, row)
 			continue
