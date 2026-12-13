@@ -22,7 +22,8 @@ import Testing
                     }
                     for marker in EdgeDockMarkerStyle.allCases {
                         let handle = EdgeDockLayout.handleFrame(
-                            for: dock, side: side, marker: marker, size: size, horizontal: style.horizontal, screen: screen)
+                            for: dock, side: side, marker: marker, size: size, horizontal: style.horizontal, screen: screen,
+                            edgeGap: metrics.edgeGap)
                         let mark = marker.visualSize(for: size, horizontal: style.horizontal)
                         #expect(screen.contains(handle))
                         if style.horizontal {
@@ -88,7 +89,12 @@ import Testing
         #expect(model.edgeDockFloating == !attached.contains(style))
     }
     model.edgeDockStyle = .slim
+    #expect(model.edgeDockSpacing == .balanced)
+    #expect(model.dockMetrics.edgeGap == 16)
+    model.edgeDockSpacing = .spacious
+    #expect(make().dockMetrics.edgeGap == 20)
     model.edgeDockFloating = false
+    #expect(model.dockMetrics.edgeGap == 0)
     model.edgeDockStyle = .horizontal
     model.moveStrip(to: CGPoint(x: 0.5, y: 0.3), save: false)
     #expect(model.movingStrip && model.edgeDockLift == 0.3)
@@ -114,10 +120,13 @@ import Testing
     restored.edgeDockStyle = .horizontalFocus
     #expect(restored.edgeDockPosition == 0.75)
     #expect(restored.edgeDockLift == 0.7)
+    #expect(restored.dockMetrics.edgeGap == 20)
     restored.edgeDockStyle = .slim
     #expect(!restored.edgeDockFloating)
     restored.edgeDockFloating = true
     #expect(make().edgeDockFloating)
+    defaults.set("unknown", forKey: "edgeDockSpacing")
+    #expect(make().edgeDockSpacing == .balanced)
     defaults.set("unrecognized", forKey: "edgeDockStyle")
     #expect(make().edgeDockStyle == .rings)
 }
@@ -151,11 +160,11 @@ import Testing
     #expect(stale.companionLimit == nil)
 }
 
-@MainActor @Test func floatingStripsRoundTripDesktopCoordinatesAndFlipPanels() {
+@MainActor @Test(arguments: EdgeDockSpacing.allCases) func floatingStripsRoundTripDesktopCoordinatesAndFlipPanels(spacing: EdgeDockSpacing) {
     let screen = CGRect(x: -1728, y: -600, width: 1440, height: 720)
     for style in [EdgeDockStyle.horizontal, .horizontalFocus] {
         for lift in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            let metrics = DockMetrics(style: style, size: .standard, wide: false, lift: lift)
+            let metrics = DockMetrics(style: style, size: .standard, wide: false, lift: lift, spacing: spacing)
             let dock = metrics.frame(in: screen, count: 6, side: .left, position: 0.25)
             let position = metrics.stripPosition(origin: dock.origin, size: dock.size, in: screen)
             #expect(position == CGPoint(x: 0.25, y: lift))
@@ -167,8 +176,8 @@ import Testing
                 #expect(screen.contains(panel))
                 #expect(lift > 0.5 ? panel.maxY < dock.minY : panel.minY > dock.maxY)
             }
-            let handle = EdgeDockLayout.handleFrame(for: dock, side: .right, horizontal: true, screen: screen)
-            #expect(dock.insetBy(dx: -14, dy: -14).contains(handle))
+            let handle = EdgeDockLayout.handleFrame(for: dock, side: .right, horizontal: true, screen: screen, edgeGap: metrics.edgeGap)
+            #expect(EdgeDockVisibility.contains(CGPoint(x: handle.midX, y: handle.midY), dock: dock, peek: nil, activation: handle))
             let outside = metrics.stripPosition(origin: CGPoint(x: -5000, y: 2000), size: dock.size, in: screen)
             #expect(outside == CGPoint(x: 0, y: 1))
         }

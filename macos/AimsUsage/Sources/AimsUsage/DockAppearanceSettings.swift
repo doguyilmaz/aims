@@ -17,10 +17,11 @@ struct DockAppearanceSettings: View {
                         } label: {
                             VStack(spacing: 4) {
                                 DockStyleSample(
-                                    metrics: DockMetrics(style: style, size: model.edgeDockSize,
-                                                         wide: model.edgeDockExpanded, floatingOverride: model.floats(style)),
+                                    metrics: DockMetrics(
+                                        style: style, size: model.edgeDockSize, wide: model.edgeDockExpanded,
+                                        floatingOverride: model.floats(style), spacing: model.edgeDockSpacing),
                                     side: model.edgeDockSide, mode: model.edgeDockValueMode, opaque: model.edgeDockOpaque)
-                                    .frame(height: 80)
+                                    .frame(height: 76)
                                     .background(
                                         LinearGradient(colors: [.indigo.opacity(0.22), .teal.opacity(0.17)],
                                                        startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -55,6 +56,22 @@ struct DockAppearanceSettings: View {
                 }
                 .help("Remember this placement separately for each layout.")
                 .settingsTarget(.floating)
+                if model.edgeDockFloating {
+                    LabeledContent {
+                        Picker("Edge spacing", selection: $model.edgeDockSpacing) {
+                            ForEach(EdgeDockSpacing.allCases, id: \.self) { spacing in
+                                Text(spacing.rawValue.capitalized).tag(spacing)
+                            }
+                        }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 290)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("Edge spacing").help("Applies to all floating layouts.")
+                            Text("\(Int(model.dockMetrics.edgeGap)) pt")
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                    .help("Sets the distance from the screen edge for all floating layouts.")
+                }
                 Toggle(isOn: $model.edgeDockExpanded) {
                     SettingsRowLabel("Keep Bloom expanded", "arrow.left.and.right")
                 }.disabled(model.edgeDockStyle != .adaptive).settingsTarget(.expanded)
@@ -67,8 +84,6 @@ struct DockAppearanceSettings: View {
             } footer: {
                 if reduceMotion || reduceTransparency {
                     Text("macOS accessibility preferences take priority over these settings.").font(.callout)
-                } else {
-                    Text("Each layout remembers its placement. Adjust size and position in Placement.").font(.callout)
                 }
             }.toggleStyle(.switch)
         }.formStyle(.grouped)
@@ -98,16 +113,16 @@ private struct DockStyleSample: View {
                 let count = style == .dual || style == .horizontal || style == .rings || style == .focus ? 2 : sample.providers.count
                 let dock = metrics.frame(in: CGRect(x: 0, y: 0, width: 900, height: 600), count: count, side: side, position: 0.5)
                 let scale = min((proxy.size.width - 12) / dock.width, (proxy.size.height - 10) / dock.height)
-                let middle = proxy.size.width / 2
-                let edge = side == .right ? proxy.size.width - dock.width * scale / 2 : dock.width * scale / 2
-                let baseline = proxy.size.height - dock.height * scale / 2
+                let offset = (dock.width / 2 + metrics.edgeGap) * scale
+                let edge = side == .right ? proxy.size.width - offset : offset
+                let baseline = proxy.size.height - (dock.height / 2 + metrics.edgeGap) * scale
                 sampleDock(sample, count: count)
                     .frame(width: dock.width, height: dock.height)
                     .background(opaque ? Color(nsColor: .windowBackgroundColor) : Color(nsColor: .windowBackgroundColor).opacity(0.63), in: shape)
                     .overlay { shape.stroke(.primary.opacity(0.18), lineWidth: 1.5) }
                     .scaleEffect(scale)
-                    .position(x: metrics.floating || style.horizontal ? middle : edge,
-                              y: !metrics.floating && style.horizontal ? baseline : proxy.size.height / 2)
+                    .position(x: style.horizontal ? proxy.size.width / 2 : edge,
+                              y: style.horizontal ? baseline : proxy.size.height / 2)
             }
         }
         .clipped().allowsHitTesting(false).accessibilityHidden(true)

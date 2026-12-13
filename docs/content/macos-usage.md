@@ -89,6 +89,8 @@ Open **Settings → Edge Dock → Appearance** to preview and select a layout. F
 
 **Orbit**, **Tempo** and **Duo** start attached to the screen edge. The other layouts float with a small gap. Change **Attached** or **Floating** in Appearance for any layout. Aims remembers each choice separately.
 
+When **Floating** is selected, **Edge spacing** sets the gap for all floating layouts. **Balanced** is the default (16 pt in Standard, 12 pt in Mini). Choose **Compact** (10 pt or 8 pt) or **Spacious** (20 pt or 16 pt) to adjust it. Attached layouts stay flush with the edge.
+
 Drag the grip on the left of **Ribbon** or **Horizon** to place the strip anywhere on the selected display. In Attached mode, the strip slides along the bottom edge. **Placement** has position sliders and a **Bottom** button to return a floating strip to the bottom. The two strips share their position. A raised strip hides to a short marker at its saved location.
 
 **Placement** remembers the side Dock’s vertical position separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. The Dock only pairs limits or shows a countdown when it can match the reading to one current window. A dash means the reset time is unavailable.

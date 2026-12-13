@@ -37,6 +37,18 @@ enum EdgeDockStyle: String, CaseIterable, Identifiable {
     }
 }
 
+enum EdgeDockSpacing: String, CaseIterable {
+    case compact, balanced, spacious
+
+    func points(for size: EdgeDockSize) -> CGFloat {
+        switch self {
+        case .compact: size == .mini ? 8 : 10
+        case .balanced: size == .mini ? 12 : 16
+        case .spacious: size == .mini ? 16 : 20
+        }
+    }
+}
+
 /// Content and window geometry share the same strides, including on a secondary screen.
 struct DockMetrics {
     let style: EdgeDockStyle
@@ -45,11 +57,11 @@ struct DockMetrics {
 
     var floatingOverride: Bool?
     var lift: Double = 0
+    var spacing: EdgeDockSpacing = .balanced
 
     var mini: Bool { size == .mini }
     var floating: Bool { floatingOverride ?? style.floatsByDefault }
-    // Keep the gap within the pointer's 14 pt reveal margin.
-    var edgeGap: CGFloat { floating ? (mini ? 8 : 10) : 0 }
+    var edgeGap: CGFloat { floating ? spacing.points(for: size) : 0 }
     var columns: Int { style == .grid ? 2 : 1 }
     var dialSlot: CGFloat { mini ? 48 : 60 }
     var markSize: CGFloat { style == .slim ? (mini ? 21 : 26) : (mini ? 18 : 22) }

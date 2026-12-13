@@ -31,6 +31,8 @@ private func search(_ query: String) -> [SettingsTopic] {
         #expect(search(style.title).contains { $0.target == .dockStyle })
     }
     #expect(search("floating").first?.target == .floating)
+    #expect(search("balanced").first?.target == .floating)
+    #expect(search("boşluk").first?.target == .floating)
     #expect(search("drag grip").first?.target == .position)
     #expect(search("genişlet").first?.target == .expanded)
     #expect(search("opak").first?.target == .opaque)

@@ -213,6 +213,12 @@ final class UsageModel {
             dockConfigurationDidChange?()
         }
     }
+    var edgeDockSpacing: EdgeDockSpacing {
+        didSet {
+            pathDefaults.set(edgeDockSpacing.rawValue, forKey: "edgeDockSpacing")
+            if edgeDockFloating { dockConfigurationDidChange?() }
+        }
+    }
     private var floatingOverrides: [String: Bool]
     func floats(_ style: EdgeDockStyle) -> Bool {
         floatingOverrides[style.rawValue] ?? style.floatsByDefault
@@ -241,8 +247,9 @@ final class UsageModel {
         didSet { pathDefaults.set(edgeDockReduceMotion, forKey: "edgeDockReduceMotion") }
     }
     var dockMetrics: DockMetrics {
-        DockMetrics(style: edgeDockStyle, size: edgeDockSize,
-                    wide: edgeDockExpanded || dockProvider != nil, floatingOverride: edgeDockFloating, lift: stripLift)
+        DockMetrics(
+            style: edgeDockStyle, size: edgeDockSize, wide: edgeDockExpanded || dockProvider != nil,
+            floatingOverride: edgeDockFloating, lift: stripLift, spacing: edgeDockSpacing)
     }
     var edgeDockSize: EdgeDockSize {
         didSet {
@@ -375,6 +382,7 @@ final class UsageModel {
         horizontalPosition = EdgeDockLayout.normalizedPosition(
             pathDefaults.object(forKey: "edgeDockHorizontalPosition") as? Double ?? 0.5)
         edgeDockStyle = EdgeDockStyle(rawValue: pathDefaults.string(forKey: "edgeDockStyle") ?? "") ?? .rings
+        edgeDockSpacing = EdgeDockSpacing(rawValue: pathDefaults.string(forKey: "edgeDockSpacing") ?? "") ?? .balanced
         floatingOverrides = pathDefaults.dictionary(forKey: "edgeDockFloatingOverrides") as? [String: Bool] ?? [:]
         edgeDockExpanded = pathDefaults.bool(forKey: "edgeDockExpanded")
         edgeDockOpaque = pathDefaults.bool(forKey: "edgeDockOpaque")

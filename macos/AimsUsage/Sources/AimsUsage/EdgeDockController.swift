@@ -155,7 +155,8 @@ final class EdgeDockController: NSObject {
         handle?.setFrame(
             EdgeDockLayout.handleFrame(
                 for: dockFrame, side: model.edgeDockSide, marker: model.edgeDockMarkerStyle,
-                size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal, screen: frame), display: true)
+                size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal,
+                screen: frame, edgeGap: model.dockMetrics.edgeGap), display: true)
         if let id = model.dockProvider, !model.displayProviders.contains(where: { $0.id == id }) {
             dismissPeek()
         }
@@ -328,9 +329,7 @@ final class EdgeDockController: NSObject {
         guard !shuttingDown, let model, model.edgeDockEnabled, !model.movingStrip, let dock, let handle else { return }
         let point = NSEvent.mouseLocation
         let peekFrame = peek?.isVisible == true ? peek.map(Self.interactionRegion(of:)) : nil
-        let inside =
-            dock.frame.insetBy(dx: -14, dy: -14).contains(point)
-            || peekFrame?.insetBy(dx: -14, dy: -14).contains(point) == true
+        let inside = EdgeDockVisibility.contains(point, dock: dock.frame, peek: peekFrame, activation: handle.frame)
         if !model.dockPeekPinned && !options.isPresented && !inside { dismissPeek() }
         let visible = EdgeDockVisibility.shouldReveal(
             autoHide: model.edgeDockAutoHide, expanded: expanded || dock.isVisible,

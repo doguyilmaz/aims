@@ -75,13 +75,13 @@ enum EdgeDockLayout {
 
     static func handleFrame(
         for dock: CGRect, side: EdgeDockSide, marker: EdgeDockMarkerStyle = .line, size: EdgeDockSize = .standard,
-        horizontal: Bool = false, screen: CGRect? = nil
+        horizontal: Bool = false, screen: CGRect? = nil, edgeGap: CGFloat = 0
     ) -> CGRect {
         // The hidden marker must remain reachable at the physical edge even for floating layouts.
         let edge = screen ?? dock
         if horizontal {
             // Leave only a short handle at the saved position when floating over another app.
-            let raised = dock.minY - edge.minY > 12
+            let raised = dock.minY - edge.minY > max(12, edgeGap)
             let width = raised ? min(64, dock.width) : dock.width
             return CGRect(x: dock.midX - width / 2, y: raised ? dock.minY : edge.minY, width: width,
                           height: min(dock.height, marker.activationWidth(for: size, horizontal: true)))
