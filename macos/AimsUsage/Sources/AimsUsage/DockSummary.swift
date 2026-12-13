@@ -81,8 +81,9 @@ struct DockSummary {
         ranked: (row: UsageRow, point: QuotaPoint)? = nil
     ) {
         let rows = account.rows(in: provider)
-        let rowIDs = Set(rows.map(\.id))
-        let relevantDeadlines = account == .all ? deadlines : deadlines.filter { rowIDs.contains($0.rowID) }
+        let readingRows = ranked.map { [$0.row] } ?? rows
+        let rowIDs = Set(readingRows.map(\.id))
+        let relevantDeadlines = account == .all && ranked == nil ? deadlines : deadlines.filter { rowIDs.contains($0.rowID) }
         resetAlert = DockResetAlert(
             deadlines: relevantDeadlines, providerID: provider.id, account: .all, now: now, thresholds: resetThresholds)
         deadlineNote = resetAlert.map { "\($0.deadline.rowID) · \($0.note(now: now))" }
@@ -105,7 +106,6 @@ struct DockSummary {
             reading = .unavailable("Selected account \(id) is not reported. Choose an account or All in Dock options.")
             return
         }
-        let readingRows = ranked.map { [$0.row] } ?? rows
         let readings = readingRows.filter { row in
             row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true
         }.flatMap { row in

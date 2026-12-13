@@ -194,3 +194,19 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
     #expect(m.dockAccount(for: provider) == .all)
     #expect(m.dockFocus(for: provider.id) == .automatic)
 }
+
+@MainActor @Test func rankedRingOnlyShowsResetAlertsForTheDisplayedAccount() throws {
+    let now = Date()
+    let provider = try #require(try quotas(at: now).providers.first)
+    let ranked = try #require(QuotaOrder.least.best(in: provider, account: .all, period: .long, now: now))
+    #expect(ranked.row.id == "home")
+    let work = ResetDeadline(id: "a", providerID: "claude", rowID: "work", title: "Work",
+                             date: now.addingTimeInterval(3600), banked: false)
+    let home = ResetDeadline(id: "b", providerID: "claude", rowID: "home", title: "Home",
+                             date: now.addingTimeInterval(172800), banked: true)
+    let summary = DockSummary(provider: provider, now: now, deadlines: [work, home], ranked: ranked)
+    #expect(summary.resetAlert?.deadline == home)
+    #expect(summary.deadlineNote?.hasPrefix("home · ") == true)
+    #expect(DockSummary(provider: provider, now: now, deadlines: [work], ranked: ranked).resetAlert == nil)
+    #expect(DockSummary(provider: provider, now: now, deadlines: [work, home]).resetAlert?.deadline == work)
+}
