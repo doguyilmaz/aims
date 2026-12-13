@@ -3,12 +3,12 @@
   "owner": {
     "name": "Dogu Yilmaz"
   },
-  "description": "aims: several Claude Code and Codex accounts on one machine, with instant switching and failover.",
+  "description": "A skill and local MCP server for managing Claude Code and Codex accounts with Aims.",
   "plugins": [
     {
       "name": "aims",
       "source": "./",
-      "description": "MCP server and skill for the aims CLI: check, switch and use your other accounts from inside a session."
+      "description": "Check account status, choose a default profile or move a shared session to another account. Requires aims on PATH."
     }
   ]
 }

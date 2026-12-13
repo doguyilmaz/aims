@@ -39,7 +39,7 @@ menu:
         icon: npm
 
 params:
-  description: "Manage Claude Code and Codex accounts. Track AI usage, resets and budgets in the terminal, macOS menu bar and Edge Dock."
+  description: "Switch accounts in Claude Code and Codex. Check quotas, reset times and token usage in your terminal or the macOS menu bar."
   images: ["images/og.png"]
   navbar:
     displayTitle: true

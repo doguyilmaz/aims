@@ -16,7 +16,7 @@
   "theme_color": "#121110",
   "background_color": "#121110",
   "display": "standalone",
-  "description": "AI accounts and usage in your terminal, menu bar and Edge Dock.",
+  "description": "Switch Claude Code and Codex accounts and track quotas, resets and token usage.",
   "start_url": "/",
   "scope": "/"
 }

@@ -1,7 +1,7 @@
 ---
 title: aims
 linkTitle: Start here
-description: Switch Claude Code and Codex accounts, check quotas and track local token usage.
+description: Resume a Claude Code or Codex conversation on another account when you hit a limit. Track quotas, reset times and token usage on your machine.
 type: docs
 cascade:
   type: docs
