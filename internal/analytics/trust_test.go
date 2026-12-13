@@ -37,13 +37,15 @@ func TestConsoleOverageRequiresDollarEvidence(t *testing.T) {
 		want   string
 	}{
 		{104.6, &meter.Amount{Used: 52.3, Limit: 50, Unit: "USD"}, "limited"},
+		{100, &meter.Amount{Used: 49.99, Limit: 50, Unit: "USD"}, "measured"},
+		{100, &meter.Amount{Used: 50, Limit: 50, Unit: "USD"}, "limited"},
 		{104.6, nil, "unknown"}, {104.6, &meter.Amount{Used: 1, Limit: 50, Unit: "USD"}, "unknown"}, {99, nil, "measured"}, {100, nil, "limited"},
 	} {
 		row := usage.Row{ID: "work/b", Amount: tc.amount, ObservedAt: now, Windows: []tool.Window{{Label: "budget", Percent: tc.v}}}
 		var out Report
 		out.capacity(usage.Snapshot{Providers: []usage.Provider{{ID: "opencode", Rows: []usage.Row{row}}}}, &config.Config{}, config.State{}, now)
 		c := out.Capacity[0]
-		if c.State != tc.want || tc.want == "limited" && (c.Remaining == nil || *c.Remaining != 0) || row.Windows[0].Percent != tc.v {
+		if c.State != tc.want || tc.want == "measured" && (c.Remaining == nil || *c.Remaining <= 0) || tc.want == "limited" && (c.Remaining == nil || *c.Remaining != 0) || row.Windows[0].Percent != tc.v {
 			t.Fatal(c)
 		}
 	}

@@ -5,6 +5,12 @@ enum AnalyticsLabel {
         id == "agy" ? "Antigravity" : id == "opencode" ? "OpenCode" : id.capitalized
     }
 
+    static func remaining(_ percent: Double) -> String {
+        let tiny = percent > 0 && percent < 0.1
+        let label = ((tiny ? 0.1 : percent) / 100).formatted(.percent.precision(.fractionLength(0...1)))
+        return (tiny ? "<" : "") + label + " left"
+    }
+
     static func account(_ value: String) -> String {
         guard let slash = value.firstIndex(of: "/") else { return value }
         let name = String(value[value.index(after: slash)...])
@@ -91,7 +97,7 @@ struct CapacitySummary: View {
                         if let left = row.Remaining {
                             UsageTrack(fraction: left / 100, color: row.State == "stale" ? .secondary : AnalyticsPalette.tint(provider))
                                 .frame(width: 88).padding(.leading, 7).accessibilityLabel("Remaining quota")
-                            Text("\((left / 100).formatted(.percent.precision(.fractionLength(0...1)))) left")
+                            Text(AnalyticsLabel.remaining(left))
                                 .monospacedDigit().fontWeight(.medium).frame(minWidth: 65, alignment: .trailing)
                         }
                     }

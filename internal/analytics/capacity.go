@@ -104,12 +104,18 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 				}
 				// A known Console overage consumes all remaining capacity. Keep the
 				// provider's raw usage and the dollar overage intact elsewhere.
-				overBudget := p.ID == "opencode" && r.Amount != nil && r.Amount.Unit == "USD" && r.Amount.Limit > 0 && r.Amount.Used >= r.Amount.Limit
-				if w.PercentUnknown || w.Percent < 0 || w.Percent > 100 && !overBudget {
+				amount := r.Amount
+				console := p.ID == "opencode" && amount != nil && amount.Unit == "USD" && amount.Limit > 0 && amount.Used >= 0
+				if w.PercentUnknown || w.Percent < 0 || w.Percent > 100 && (!console || amount.Used < amount.Limit) {
 					unknown = true
 					continue
 				}
 				left := max(0, 100-w.Percent)
+				if console {
+					// Console percentages are rounded to tenths. A cent left
+					// on a $50 budget must not trigger an exhausted state.
+					left = max(0, (amount.Limit-amount.Used)/amount.Limit*100)
+				}
 				if c.Remaining == nil || left < *c.Remaining {
 					c.Remaining = &left
 					c.Window = w.Label

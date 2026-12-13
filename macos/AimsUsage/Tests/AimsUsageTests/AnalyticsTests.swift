@@ -5,6 +5,12 @@ import UsageCore
 
 @testable import AimsUsage
 
+@MainActor @Test func smallRemainingBalancesStayDistinctFromZero() {
+    #expect(AnalyticsLabel.remaining(0.02).hasPrefix("<"))
+    #expect(!AnalyticsLabel.remaining(0).hasPrefix("<"))
+    #expect(!AnalyticsLabel.remaining(0.1).hasPrefix("<"))
+}
+
 @Test func recoveryRequiresSameRegistrationAndNewObservation() {
     var tracker = QuotaRecovery()
     var row = TokenReport.Window(
