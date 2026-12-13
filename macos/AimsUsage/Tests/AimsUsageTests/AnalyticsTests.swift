@@ -369,6 +369,10 @@ import UsageCore
     var report = TokenReport()
     report.Stats = .init(LastRecord: 1, Skipped: 0, Unavailable: 0, Duplicates: 0, Retained: 1)
     #expect(report.Stats?.partial == false)
+    #expect(report.Stats?.retentionSummary == "History kept from 1 missing file")
+    report.Stats?.RetainedPartial = 1
+    #expect(report.Stats?.retentionSummary?.contains("1 partially imported") == true)
+    #expect(report.Stats?.partial == false)
     report.Stats?.Unavailable = 1
     #expect(report.Stats?.partial == true)
     report.Month = .init(Records: 5, Unpriced: 5)

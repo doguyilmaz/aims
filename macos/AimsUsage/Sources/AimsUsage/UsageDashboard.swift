@@ -68,10 +68,10 @@ struct UsageDashboard: View {
                     HStack {
                         Label("Today", systemImage: "chart.bar.xaxis")
                         Spacer()
-                        Text("\(report.Today.amount) tokens · \(report.Ready) ready")
+                        Text(report.overviewActivity)
                         Image(systemName: "chevron.right").font(.caption)
                     }.foregroundStyle(.secondary).font(.callout).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Local token activity and accounts with fresh available quota")
+                }.buttonStyle(.plain).help("Local token activity. Ready counts Claude and Codex accounts with fresh available quota.")
             }
             if let error = model.error { notice(error) }
             if let error = model.snapshot?.customResetsError { notice(error) }

@@ -71,9 +71,14 @@ struct AnalyticsView: View {
                 }
             }
             .onChange(of: store.days) { creditLimit = 14 }
-            .task(id: page) {
-                if page == .capacity || store.report?.Settings.Enabled != true {
-                    await store.load(model, cached: store.report != nil, health: page == .capacity)
+            .task(id: page == .capacity ? "capacity/" + store.capacityFilter : page.rawValue) {
+                if page == .capacity {
+                    expandedQuota = false
+                    liveLimit = 4
+                    eventLimit = 5
+                    await store.loadCapacity(model)
+                } else if store.report?.Settings.Enabled != true {
+                    await store.load(model, cached: store.report != nil)
                 }
                 guard !sample else { return }
                 while !Task.isCancelled {
@@ -248,9 +253,9 @@ struct AnalyticsView: View {
                       systemImage: "exclamationmark.triangle")
                     .help("Some measurements could not be read. These counts cover all sources and dates.")
             }
-            if let retained = r.Stats?.Retained, retained > 0 {
-                Text("History kept from \(retained.formatted()) removed source files.")
-                    .help("These files disappeared after import. Their measured usage stays in totals until it expires.")
+            if let summary = r.Stats?.retentionSummary {
+                Text(summary)
+                    .help("Only records read before the files disappeared are included. They stay in totals until they expire.")
             }
             if (r.Provider.isEmpty || r.Provider == "agy"), (r.Stats?.UnverifiedAgy ?? 0) > 0 {
                 Text("Partial Antigravity history · only timed responses with verified IDs are included.")
@@ -432,10 +437,6 @@ struct AnalyticsView: View {
     private var capacityPicker: some View {
         Picker("Provider", selection: Binding(get: { store.capacityFilter }, set: {
             store.capacityFilter = $0
-            expandedQuota = false
-            liveLimit = 4
-            eventLimit = 5
-            run(cached: true)
         })) {
             Text("All providers").tag("")
             ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
@@ -478,7 +479,12 @@ struct AnalyticsView: View {
                 if sessions.count > liveLimit { Button("Show more sessions") { liveLimit += 10 } }
             }
         }
-        if routed || !events.isEmpty {
+        if store.timelineProvider != store.capacityFilter && routed {
+            Section("Account timeline") {
+                Text(store.error == nil ? "Loading account changes…" : "Account changes unavailable")
+                    .foregroundStyle(.secondary)
+            }
+        } else if routed || !events.isEmpty {
             Section("Account timeline") {
                 if events.isEmpty { Text("No observed account changes").foregroundStyle(.secondary) }
                 ForEach(Array(events.prefix(eventLimit).enumerated()), id: \.offset) { _, e in

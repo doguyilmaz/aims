@@ -135,7 +135,11 @@ struct GettingStarted: View {
             Text("Checking this Mac for supported command-line tools.").foregroundStyle(.secondary)
         case .unavailable:
             Text(preview || model.isDemo ? "The sample setup report is unavailable." : "Check the Aims executable and data folder, then choose Recheck.")
-                .help(health.error ?? "").foregroundStyle(.secondary)
+                .foregroundStyle(.secondary)
+            if !preview, !model.isDemo, let message = health.error, !message.isEmpty {
+                Text(verbatim: message).font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(message)
+            }
             HStack {
                 if !model.isDemo && !preview {
                     Button("Check paths") { open(.terminal) }.buttonStyle(.borderedProminent)

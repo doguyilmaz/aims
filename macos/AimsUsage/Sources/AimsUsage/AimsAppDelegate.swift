@@ -46,11 +46,12 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
         refreshTask = Task { await model.run() }
         analyticsMonitor.start(model)
         let firstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunched")
-        UserDefaults.standard.set(true, forKey: "hasLaunched")
         let pinned = UserDefaults.standard.bool(forKey: "edgePanelVisible")
         if model.fixtureURL == nil {
             Task {
                 await model.health.refresh()
+                guard !Task.isCancelled, model.health.report != nil || model.health.error != nil else { return }
+                UserDefaults.standard.set(true, forKey: "hasLaunched")
                 guard !model.overviewPresentation.isVisible, !model.settingsOpened else { return }
                 if model.shouldPresentGuide(firstLaunch: firstLaunch, pinned: pinned) {
                     model.requestedSettingsSection = .welcome

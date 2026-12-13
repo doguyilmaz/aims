@@ -561,6 +561,9 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	}
 	if out.Stats.Retained > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("History retained for %d sources not found in the latest scan.", out.Stats.Retained))
+		if out.Stats.RetainedPartial > 0 {
+			out.Notes = append(out.Notes, fmt.Sprintf("Retained sources with only a partial import: %d.", out.Stats.RetainedPartial))
+		}
 	}
 	if out.EventsOmitted > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("%d earlier changes omitted. Use --event-limit 0 for the full period.", out.EventsOmitted))

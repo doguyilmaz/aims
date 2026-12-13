@@ -205,3 +205,49 @@ func TestRetainedSourceSummary(t *testing.T) {
 	put(t, p, message("one")+"\n"+message("two")+"\n")
 	check(92, 0, false)
 }
+
+func TestRetainedInterruptedImport(t *testing.T) {
+	h := sandbox(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
+	dir := filepath.Join(h, ".claude", "projects", "example")
+	for _, name := range []string{"complete", "partial", "rebuilding"} {
+		put(t, filepath.Join(dir, name+".jsonl"), message(name)+"\n")
+	}
+	if err := Configure(false, func(v *Settings) error { v.Enabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	q := Query{Days: 7, Group: "provider"}
+	if _, err := Read(t.Context(), q); err != nil {
+		t.Fatal(err)
+	}
+	idx, _, err := readParts(t.Context())
+	if err != nil || len(idx) != 3 {
+		t.Fatal(len(idx), err)
+	}
+	i := 0
+	for id, s := range idx {
+		switch i {
+		case 0:
+			s.Incomplete = true
+		case 1:
+			idx[id] = &stream{Provider: "claude", Incomplete: true, Prior: s}
+		}
+		i++
+	}
+	if err := saveChanges(t.Context(), idx, nil, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		if i == 2 {
+			q.Cached, q.Group = true, "model"
+		}
+		r, err := Read(t.Context(), q)
+		if err != nil || r.Total.Tokens != 138 || r.Stats.Retained != 3 || r.Stats.RetainedPartial != 1 ||
+			r.Stats.Unavailable != 0 || r.Stats.Reused != (i == 1) {
+			t.Fatal(i, r.Stats, r.Total.Tokens, err)
+		}
+	}
+}

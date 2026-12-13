@@ -91,7 +91,8 @@ import Testing
 ) async throws {
     let scheme: ColorScheme = appearance == .darkAqua ? .dark : .light
     let host = NSHostingView(
-        rootView: view.environment(\.colorScheme, scheme).environment(\.usageOpaqueSurface, true))
+        rootView: view.environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.colorScheme, scheme).environment(\.usageOpaqueSurface, true))
     host.appearance = NSAppearance(named: appearance)
     host.frame = CGRect(x: 0, y: 0, width: width, height: 400)
     // The panels settle their height through a preference, so let SwiftUI apply it before sizing.

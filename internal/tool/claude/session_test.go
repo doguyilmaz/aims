@@ -178,8 +178,8 @@ func TestHookEvent(t *testing.T) {
 	if ev, _ := a.HookEvent([]byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"authentication_failed"}`)); ev.Failure != tool.FailLogin {
 		t.Fatalf("login: %+v", ev)
 	}
-	if _, ok := a.HookEvent([]byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"model_not_found","last_assistant_message":"no such model"}`)); ok {
-		t.Fatal("an error another account cannot fix is no event")
+	if ev, ok := a.HookEvent([]byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"model_not_found","last_assistant_message":"no such model"}`)); !ok || ev.Succeeded || ev.Failure != tool.FailNone || ev.Text != "" {
+		t.Fatal("a model failure should end the turn without switching or clearing marks")
 	}
 	ev, ok = a.HookEvent([]byte(`{"hook_event_name":"Stop","session_id":"S","last_assistant_message":"401 unauthorized is a status code"}`))
 	if !ok || !ev.Succeeded || ev.Failure != tool.FailNone || ev.Text != "" {
@@ -240,12 +240,13 @@ func TestStopFailureRespectsErrorType(t *testing.T) {
 		{"future_error_type", "401", tool.FailNone},
 		{"rate_limit", "401", tool.FailBusy},
 		{"authentication_failed", "rate limit", tool.FailLogin},
+		{"billing_error", "cannot verify card", tool.FailNone},
 		{"billing_error", "credit balance is too low", tool.FailLimit},
 		{"", "usage limit reached", tool.FailLimit},
 	} {
 		raw := []byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"` + tc.kind + `","error_details":"` + tc.text + `"}`)
 		ev, ok := (&Adapter{}).HookEvent(raw)
-		if ev.Failure != tc.want || ok != (tc.want != tool.FailNone) {
+		if !ok || ev.Succeeded || ev.Started || ev.Failure != tc.want || (ev.Failure == tool.FailNone && ev.Text != "") {
 			t.Errorf("%q: got %v, %v", tc.kind, ev.Failure, ok)
 		}
 	}

@@ -242,3 +242,48 @@ import Testing
     #expect(!last.contains("--event-limit"))
     #expect(store.timelineLimit == 200)
 }
+
+@MainActor @Test func capacityNavigationDuringScanLoadsOnlyLatestFilter() async throws {
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    var commands: [[String]] = []
+    let model = UsageModel(configHomeOverride: "", commandRunner: { args in
+        commands.append(args)
+        if commands.count == 1 {
+            for await _ in resume {}
+        }
+        throw CocoaError(.fileReadCorruptFile)
+    })
+    let store = model.analytics
+    store.report = .sample(days: 7, group: "provider", provider: "", preferences: .init(Enabled: true))
+    let scan = Task { await store.load(model) }
+    defer { release.finish() }
+    for _ in 0..<100 where commands.isEmpty {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(commands.count == 1)
+    store.capacityFilter = "claude"
+    await store.loadCapacity(model)
+    store.capacityFilter = "codex"
+    await store.loadCapacity(model)
+    #expect(commands.count == 1)
+    release.finish()
+    await scan.value
+    for _ in 0..<100 where commands.count < 2 {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(commands.count == 2)
+    let last = try #require(commands.last)
+    #expect(last.contains("--health") && last.contains("--cached"))
+    #expect(last.contains("codex") && !last.contains("claude"))
+}
+
+@Test func overviewCountsOnlyRoutableProfiles() {
+    var r = TokenReport()
+    r.Capacity = [.init(Account: "grok/work", Source: "local", State: "measured", Window: "7d",
+                        Observed: 0, Reset: 0, Limit: 0)]
+    #expect(!r.overviewActivity.contains("ready"))
+    r.Capacity[0].Account = "codex/work"
+    #expect(r.overviewActivity.hasSuffix("0 ready"))
+    r.Ready = 1
+    #expect(r.overviewActivity.hasSuffix("1 ready"))
+}

@@ -181,6 +181,7 @@ type Stats struct {
 	LastRecord                                       int64
 	Files, Changed, Skipped, Unavailable, Duplicates int
 	Retained                                         int
+	RetainedPartial                                  int `json:",omitempty"`
 	Bytes                                            int64
 }
 

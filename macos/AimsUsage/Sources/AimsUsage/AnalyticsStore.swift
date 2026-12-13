@@ -30,7 +30,14 @@ nonisolated struct TokenReport: Decodable, Sendable {
     struct Quality: Decodable {
         var LastRecord: Int64
         var Skipped: Int, Unavailable: Int, Duplicates: Int
-        var UnmeasuredKiro: Int?, UnverifiedAgy: Int?, Retained: Int?
+        var UnmeasuredKiro: Int?, UnverifiedAgy: Int?, Retained: Int?, RetainedPartial: Int?
+        var retentionSummary: String? {
+            guard let count = Retained, count > 0 else { return nil }
+            let files = count == 1 ? "1 missing file" : "\(count.formatted()) missing files"
+            let summary = "History kept from " + files
+            guard let incomplete = RetainedPartial, incomplete > 0 else { return summary }
+            return summary + " · \(incomplete.formatted()) partially imported"
+        }
         var partial: Bool { Skipped > 0 || Unavailable > 0 }
     }
     var Stats: Quality?
@@ -74,6 +81,13 @@ nonisolated struct TokenReport: Decodable, Sendable {
     var Capacity: [Window] = [], Events: [Event] = [], Live: [Session] = []
     var Health: [String] = [], Alerts: [String] = [], Notes: [String] = [], Idle: [String] = []
     var EventsOmitted: Int?, UnassignedTokens: Int?, UncertainPlans: [String]?
+    var overviewActivity: String {
+        let tokens = "\(Today.amount) tokens"
+        guard Capacity.contains(where: { $0.Account.hasPrefix("claude/") || $0.Account.hasPrefix("codex/") }) else {
+            return tokens
+        }
+        return tokens + " · \(Ready) ready"
+    }
     var assignmentSummary: String? {
         guard Group == "account", let missing = UnassignedTokens, missing > 0 else { return nil }
         return "\(missing.formatted()) unassigned tokens included in the total."
@@ -145,6 +159,8 @@ final class AnalyticsStore {
         recovery = QuotaRecovery()
     }
     private var revision = 0
+    private var pendingCapacity = false
+    private(set) var timelineProvider = ""
     private var pendingFocus: (id: String, period: Int?, preferTokens: Bool)?
 
     func focus(_ id: String, in model: UsageModel, period: Int? = nil, preferTokens: Bool = false) async {
@@ -160,6 +176,8 @@ final class AnalyticsStore {
 
     func reset() {
         revision += 1
+        pendingCapacity = false
+        timelineProvider = ""
         pendingFocus = nil
         preferTokens = false
         capacityFilter = ""
@@ -211,9 +229,19 @@ final class AnalyticsStore {
         }
     }
 
+    // A search result or Activity link can change the filter during a scan.
+    // Coalesce navigation requests and use the current filter when the scan ends.
+    func loadCapacity(_ model: UsageModel) async {
+        guard !Task.isCancelled else { return }
+        guard !busy else { pendingCapacity = true; return }
+        pendingCapacity = false
+        await load(model, cached: report != nil, health: true)
+    }
+
     func load(_ model: UsageModel, _ args: [String] = [], cached: Bool = false, health: Bool = false) async {
         guard !busy else { return }
         busy = true
+        let requestedTimeline = capacityFilter
         let tag = revision
         defer {
             if revision == tag {
@@ -223,6 +251,11 @@ final class AnalyticsStore {
                     Task {
                         guard revision == tag else { return }
                         await focus(target.id, in: model, period: target.period, preferTokens: target.preferTokens)
+                    }
+                } else if pendingCapacity {
+                    Task {
+                        guard revision == tag, pendingCapacity else { return }
+                        await loadCapacity(model)
                     }
                 }
             }
@@ -247,6 +280,7 @@ final class AnalyticsStore {
                 result = try await Task.detached(priority: .utility) { try TokenReport.decode(data) }.value
             }
             guard !Task.isCancelled, revision == tag else { return }
+            timelineProvider = requestedTimeline
             report = result
             if !cached { measuredAt = .now }
             error = nil

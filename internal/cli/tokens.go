@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/analytics"
@@ -20,7 +21,7 @@ func newTokensCmd() *cobra.Command {
 	var monthly float64
 	var plan analytics.Plan
 	c := &cobra.Command{Use: "tokens [today|week|month|enable|disable|clear|settings|plan]", Short: "Inspect local token usage, capacity and budgets", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
+		ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if today {
 			q.Days = 1

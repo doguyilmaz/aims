@@ -158,7 +158,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
 	// Bump when parser or pricing semantics change, even for unchanged source files.
-	const reportRevision = 8
+	const reportRevision = 9
 	for _, x := range []any{reportRevision, q, v, own, open, reg, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
@@ -265,6 +265,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 			out.Stats.Unavailable = prev.Activity.Stats.Unavailable
 			out.Stats.UnavailableProviders = prev.Activity.Stats.UnavailableProviders
 			out.Stats.Retained = prev.Activity.Stats.Retained
+			out.Stats.RetainedPartial = prev.Activity.Stats.RetainedPartial
 		}
 		if sameIndex && cachedMatch != "" && prev.CachedMatch == cachedMatch &&
 			(q.Cached || match != "" && prev.Match == match) &&
@@ -343,9 +344,11 @@ func importSources(ctx context.Context, sources []source, idx index, hide bool, 
 		}
 		if !st.missing(s.sourceProvider()) {
 			st.Retained++
-		}
-		if s.Incomplete {
-			st.unavailable(s.sourceProvider())
+			// Keep the checkpoint in case the file returns. Its absence
+			// doesn't make the other sources unreadable.
+			if s.reading().Incomplete {
+				st.RetainedPartial++
+			}
 		}
 		if slices.ContainsFunc(s.reading().Rows, func(r record) bool { return r.At < cutoff }) {
 			dirty = true
