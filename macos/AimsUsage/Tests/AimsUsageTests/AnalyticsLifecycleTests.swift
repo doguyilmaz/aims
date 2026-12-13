@@ -214,3 +214,31 @@ import Testing
     #expect(attempts == 2)
     #expect(sent == ["custom#1d"])
 }
+
+@MainActor @Test func timelineKeepsItsOwnProviderAndPageAcrossRefreshes() async throws {
+    var commands: [[String]] = []
+    let model = UsageModel(configHomeOverride: "", commandRunner: { args in
+        commands.append(args)
+        throw CocoaError(.fileReadCorruptFile)
+    })
+    let store = model.analytics
+    store.provider = "codex"
+    store.capacityFilter = "claude"
+    store.expandTimeline()
+    await store.load(model, cached: true)
+    await store.load(model)
+    for args in commands {
+        #expect(args.contains("codex"))
+        #expect(args.contains("claude"))
+        #expect(args.contains("400"))
+    }
+    #expect(commands.count == 2)
+    for _ in 0..<60 { store.expandTimeline() }
+    #expect(store.timelineLimit == 10_000)
+    store.capacityFilter = ""
+    await store.load(model)
+    let last = try #require(commands.last)
+    #expect(last.contains("all"))
+    #expect(!last.contains("--event-limit"))
+    #expect(store.timelineLimit == 200)
+}

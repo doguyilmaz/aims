@@ -16,6 +16,7 @@ import (
 type Query struct {
 	Days            int
 	EventLimit      int
+	EventProvider   string
 	Group, Provider string
 	Cached, Health  bool
 }
@@ -136,7 +137,8 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 	// A duplicate export may retain only the request ID. Resolve that
 	// alias to a message when it is unique, without storing either raw ID.
 	aliases := map[string]string{}
-	for _, s := range idx {
+	for _, item := range idx {
+		s := item.reading()
 		if s == nil {
 			continue
 		}
@@ -151,13 +153,18 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			}
 		}
 	}
-	for _, s := range idx {
+	for _, item := range idx {
+		s := item.reading()
 		if s == nil {
-			stats.Unavailable++
+			stats.unavailable("")
 			continue
 		}
 		proof := reg[s.Registration]
-		stats.Skipped += s.Skipped
+		last := s.LastSkipped
+		if last <= 0 {
+			last = time.Unix(0, s.Modified).UnixMilli()
+		}
+		stats.skipped(s.sourceProvider(), last, s.Skipped)
 		stats.UnmeasuredKiro += s.UnmeasuredKiro
 		stats.UnverifiedAgy += s.UnverifiedAgy
 		for i := range s.Rows {
@@ -179,7 +186,7 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			id := r.ID
 			if canonical, found := aliases[id]; found && r.Request == "" {
 				if canonical == "" {
-					stats.Skipped++
+					stats.skipped(r.Provider, r.At, 1)
 					continue
 				}
 				id = canonical
@@ -201,7 +208,7 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 				credits := max(r.KiroCredits, old.KiroCredits)
 				if old.KiroCredits > 0 && r.KiroCredits > 0 && old.KiroCredits != r.KiroCredits && !creditConflict[id] {
 					creditConflict[id] = true
-					stats.Skipped++
+					stats.skipped(r.Provider, r.At, 1)
 				}
 				if old.Total() > r.Total() || old.Total() == r.Total() && (old.At < r.At || old.At == r.At && old.Model < r.Model) {
 					r = old
@@ -224,7 +231,7 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			continue
 		}
 		if r.Kind == "delta" && ledger[r.Session+r.Turn] {
-			stats.Skipped++
+			stats.skipped(r.Provider, r.At, 1)
 			continue
 		}
 		rows = append(rows, *r)
@@ -270,6 +277,7 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 	days := map[string]*Metric{}
 	active := map[string]bool{}
 	uncertain := map[string]bool{"kiro": true, "agy": true}
+	planStart := today.AddDate(0, 0, -29).UnixMilli()
 	month := today.AddDate(0, 0, 1-today.Day()).UnixMilli()
 	for date := from; !date.After(today); date = date.AddDate(0, 0, 1) {
 		k := date.Format(time.DateOnly)
@@ -283,7 +291,7 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 	var recent, prior Metric
 	for _, r := range rows {
 		if r.At > now.UnixMilli() {
-			out.Stats.Skipped++
+			out.Stats.skipped(r.Provider, r.At, 1)
 			continue
 		}
 		if day, ok := dockDays[time.UnixMilli(r.At).In(now.Location()).Format(time.DateOnly)]; ok {
@@ -302,7 +310,7 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 			out.Stats.LastRecord = max(out.Stats.LastRecord, r.At)
 		}
 		account := own.account(r)
-		if r.At >= today.AddDate(0, 0, -29).UnixMilli() {
+		if r.At >= planStart {
 			active[account] = true
 			if account == "Unassigned" {
 				uncertain[r.Provider] = true
@@ -355,8 +363,8 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 			continue
 		}
 		provider, _, _ := strings.Cut(p.Account, "/")
-		missing := (provider == "grok" || provider == "opencode") && !reg.covers(p.Account, today.AddDate(0, 0, -29).UnixMilli())
-		if uncertain[provider] || missing || out.Stats.Unavailable > 0 || out.Stats.Skipped > 0 {
+		missing := (provider == "grok" || provider == "opencode") && !reg.covers(p.Account, planStart)
+		if uncertain[provider] || missing || out.Stats.uncertain(provider, planStart) {
 			out.UncertainPlans = append(out.UncertainPlans, p.Account)
 		} else {
 			out.Idle = append(out.Idle, p.Account)
@@ -468,11 +476,29 @@ func (out *Report) live(open []profiles.OpenSession, rows []record, own ownershi
 }
 
 // Never truncate the journal used for ownership. Bound only its display copy.
-func (out *Report) timeline(events []interval, q Query, now time.Time) {
+func (out *Report) timeline(events []interval, q Query, now time.Time, own ownership) {
+	provider := q.EventProvider
+	if provider == "" {
+		provider = q.Provider
+	} else if provider == "all" {
+		provider = ""
+	}
+	running := map[interval]bool{}
+	for _, list := range own {
+		for _, item := range list {
+			if item.Until == openEnd {
+				item.Until = 0
+				running[item] = true
+			}
+		}
+	}
 	start := time.Date(now.Year(), now.Month(), now.Day()+1-q.Days, 0, 0, 0, 0, now.Location()).UnixMilli()
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i].Event
-		if q.EventLimit != -1 && (ev.From < start || ev.From > now.UnixMilli()) {
+		if provider != "" && ev.Provider != provider {
+			continue
+		}
+		if q.EventLimit != -1 && (ev.From > now.UnixMilli() || ev.From < start && !running[events[i]]) {
 			continue
 		}
 		if q.EventLimit > 0 && len(out.Events) >= q.EventLimit {
@@ -490,7 +516,8 @@ func (q Query) Validate() error {
 	if q.Days < 1 || q.Days > 366 || !slices.Contains([]string{"provider", "model", "project", "session", "account"}, q.Group) {
 		return errors.New("choose 1–366 days and a supported grouping")
 	}
-	if !slices.Contains([]string{"", "claude", "codex", "kiro", "grok", "opencode", "agy"}, q.Provider) {
+	providers := []string{"", "claude", "codex", "kiro", "grok", "opencode", "agy"}
+	if !slices.Contains(providers, q.Provider) || q.EventProvider != "all" && !slices.Contains(providers, q.EventProvider) {
 		return errors.New("unknown provider")
 	}
 	return nil
@@ -533,7 +560,7 @@ func Read(ctx context.Context, q Query) (Report, error) {
 		out.Notes = append(out.Notes, "Missing cache breakdown. Hit rate unavailable and input may include cached tokens.")
 	}
 	if out.Stats.Retained > 0 {
-		out.Notes = append(out.Notes, fmt.Sprintf("History retained for %d sources no longer present.", out.Stats.Retained))
+		out.Notes = append(out.Notes, fmt.Sprintf("History retained for %d sources not found in the latest scan.", out.Stats.Retained))
 	}
 	if out.EventsOmitted > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("%d earlier changes omitted. Use --event-limit 0 for the full period.", out.EventsOmitted))

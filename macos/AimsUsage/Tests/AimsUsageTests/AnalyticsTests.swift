@@ -107,7 +107,7 @@ import UsageCore
     store.preferTokens = true
     await store.focus("codex", in: model, period: 14)
     #expect(store.preferTokens)
-    #expect(received == ["tokens", "--json", "--days", "14", "--group", "provider", "--provider", "codex", "--cached"])
+    #expect(received == ["tokens", "--json", "--days", "14", "--group", "provider", "--provider", "codex", "--event-provider", "all", "--cached"])
     #expect(store.error != nil)
     #expect(store.days == 30)
     #expect(store.provider == "claude")

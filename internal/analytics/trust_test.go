@@ -158,12 +158,12 @@ func TestTimelineBoundsOutputOnly(t *testing.T) {
 	}
 	entries[0].From = today.AddDate(0, 0, -20).UnixMilli()
 	var out Report
-	out.timeline(entries, Query{Days: 7, EventLimit: 100}, today)
+	out.timeline(entries, Query{Days: 7, EventLimit: 100}, today, nil)
 	if len(out.Events) != 100 || out.Events[0].Reason != "9999" || out.EventsOmitted != 9899 {
 		t.Fatal(len(out.Events), out.EventsOmitted)
 	}
 	var all Report
-	all.timeline(entries, Query{Days: 7, EventLimit: -1}, today)
+	all.timeline(entries, Query{Days: 7, EventLimit: -1}, today, nil)
 	if len(all.Events) != 10000 {
 		t.Fatal(len(all.Events))
 	}
@@ -259,4 +259,167 @@ INSERT INTO message VALUES('m','s',1,'` + msg + `');`
 		scanDB(t.Context(), db, idx, true, &Stats{})
 		check(idx)
 	})
+}
+
+func TestLegacyRegistrationSurvivesPrivacyAndDirectoryChanges(t *testing.T) {
+	sandbox(t)
+	m, _ := meter.ProfiledMeter("grok")
+	profile, err := meter.AddProfile(m, "work", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := meter.LoadStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := store.Of("grok").Profiles["work"]
+	p.GenerationAt = time.Time{}
+	dir := filepath.Join(profile.Dir, "sessions")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Now().Add(time.Second)
+	check := func(at time.Time, cached, present bool) {
+		t.Helper()
+		reg, err := managedRegistrations(store, at, cached)
+		if err != nil || (len(reg) == 1) != present {
+			t.Fatal(err, reg, present)
+		}
+		for _, v := range reg {
+			if v.Since != first.UnixMilli() {
+				t.Fatalf("anchor changed to %v", v.Since)
+			}
+		}
+	}
+	check(first, false, true)
+	if err := Configure(false, func(v *Settings) error { v.HideProjects = !v.HideProjects; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	later := first.Add(24 * time.Hour)
+	check(later, true, true)
+	if err := os.Rename(dir, dir+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	check(later, false, false)
+	if err := os.Rename(dir+".offline", dir); err != nil {
+		t.Fatal(err)
+	}
+	check(later, false, true)
+	p.Generation = "rotated"
+	check(later, true, false)
+	if err := Configure(true, func(*Settings) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path(anchorsFile)); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+type interruptAfterRead struct {
+	context.Context
+	stats *Stats
+}
+
+func (c interruptAfterRead) Err() error {
+	if c.stats.Bytes > 0 {
+		return context.Canceled
+	}
+	return c.Context.Err()
+}
+
+func TestInterruptBeforeFirstCheckpoint(t *testing.T) {
+	for _, rebuild := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rebuild=%t", rebuild), func(t *testing.T) {
+			home := sandbox(t)
+			file := filepath.Join(home, "source.jsonl")
+			first := message("first") + "\n"
+			second := message("second") + "\n"
+			put(t, file, first+second)
+			fi, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if identity(fi) == "" {
+				t.Skip("resume requires stable identity")
+			}
+			now := time.Now()
+			id := hash("a")
+			src := []source{{id: id, name: file, info: fi, provider: "claude"}}
+			idx := index{}
+			if rebuild {
+				idx[id] = &stream{Parser: 99, Rows: []record{{At: now.UnixMilli(), ID: "old", Provider: "claude", Counts: Counts{Input: 99}}}}
+			}
+			var st Stats
+			err = importSources(interruptAfterRead{t.Context(), &st}, src, idx, true, &st, false, now, 10*time.Second)
+			if err != context.Canceled {
+				t.Fatal(err)
+			}
+			saved, _, err := readParts(t.Context())
+			if err != nil || saved[id] == nil || !saved[id].Incomplete || saved[id].Offset != int64(len(first)) {
+				t.Fatal(err, saved)
+			}
+			if rows := unique(saved, &Stats{}); len(rows) != 1 || rebuild && rows[0].Total() != 99 {
+				t.Fatal(rows)
+			}
+			var resumed Stats
+			if err := importSources(t.Context(), src, saved, true, &resumed, false, now, 10*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if resumed.Bytes != int64(len(second)) || len(unique(saved, &Stats{})) != 2 || saved[id].Prior != nil || saved[id].Incomplete {
+				t.Fatal(resumed, saved)
+			}
+		})
+	}
+}
+
+func TestCoverageIsScopedBySourceAndTime(t *testing.T) {
+	sandbox(t)
+	now := time.Now()
+	ago := now.AddDate(0, 0, -40).UnixMilli()
+	out := Report{Settings: Settings{Plans: []Plan{{Account: "claude/work"}, {Account: "codex/work"}, {Account: "grok/work"}}}}
+	out.Stats.unavailable("grok", "opencode")
+	idx := index{
+		hash("grok"):   {Provider: "grok", Rows: []record{{At: ago, Provider: "grok"}}},
+		hash("claude"): {Provider: "claude", Skipped: 1, LastSkipped: ago, Rows: []record{{At: ago, Provider: "claude"}}},
+		hash("codex"):  {Provider: "codex", Skipped: 1, LastSkipped: now.UnixMilli(), Rows: []record{{At: ago, Provider: "codex"}}},
+	}
+	if err := importSources(t.Context(), nil, idx, true, &out.Stats, false, now, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if out.Stats.Retained != 2 || len(idx) != 3 {
+		t.Fatal(out.Stats)
+	}
+	rows := unique(idx, &out.Stats)
+	out.aggregate(rows, nil, registrations{"g": {Account: "grok/work", Since: ago}}, Query{Days: 1}, now)
+	if len(out.Idle) != 1 || out.Idle[0] != "claude/work" || len(out.UncertainPlans) != 2 {
+		t.Fatal(out)
+	}
+}
+
+func TestTimelineFiltersBeforeLimitingAndKeepsRunningSessions(t *testing.T) {
+	now := time.Now()
+	early := interval{Event: Event{Provider: "claude", Account: "work", From: now.AddDate(0, 0, -3).UnixMilli()}}
+	active := early
+	active.Until = openEnd
+	stale := early
+	stale.Account = "stale"
+	events := []interval{early, stale, {Event: Event{Provider: "claude", Account: "new", From: now.UnixMilli()}}}
+	for range 300 {
+		events = append(events, interval{Event: Event{Provider: "codex", From: now.UnixMilli()}})
+	}
+	own := ownership{"session": {active}}
+	q := Query{Days: 1, Provider: "claude", EventLimit: 1}
+	var r Report
+	r.timeline(events, q, now, own)
+	if len(r.Events) != 1 || r.Events[0].Account != "new" || r.EventsOmitted != 1 {
+		t.Fatal(r)
+	}
+	q.Provider = "codex"
+	q.EventProvider = "claude"
+	q.EventLimit = 200
+	r = Report{}
+	r.timeline(events, q, now, own)
+	if len(r.Events) != 2 || r.Events[1].Account != "work" || r.EventsOmitted != 0 {
+		t.Fatal(r)
+	}
 }

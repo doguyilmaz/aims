@@ -18,11 +18,11 @@ import (
 func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	fi, e := os.Lstat(db)
 	if e != nil || !fi.Mode().IsRegular() {
-		st.Unavailable++
+		st.unavailable("opencode")
 		return
 	}
 	if pendingJournal(db) {
-		st.Unavailable++
+		st.unavailable("opencode")
 		return
 	}
 	k := hash("opencode|" + db)
@@ -33,7 +33,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	}
 	bin := "/usr/bin/sqlite3"
 	if _, err := os.Stat(bin); err != nil {
-		st.Unavailable++
+		st.unavailable("opencode")
 		return
 	}
 	uri := (&url.URL{Scheme: "file", Path: db, RawQuery: "immutable=1&mode=ro"}).String()
@@ -46,7 +46,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	}
 	tables, err := command("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('message','session_message') ORDER BY name").Output()
 	if err != nil || len(tables) == 0 {
-		st.Unavailable++
+		st.unavailable("opencode")
 		return
 	}
 	s := &stream{Parser: revision, Identity: identity(fi), Modified: fi.ModTime().UnixNano(), Size: fi.Size(), Guard: hash(string(tables))}
@@ -74,7 +74,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	cmd := command(strings.Join(queries, " UNION ALL "))
 	pipe, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
-		st.Unavailable++
+		st.unavailable("opencode")
 		return
 	}
 	reader := bufio.NewScanner(pipe)
@@ -105,7 +105,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	err = cmd.Wait()
 	after, statErr := os.Stat(db)
 	if err != nil || reader.Err() != nil || statErr != nil || !os.SameFile(fi, after) || !after.ModTime().Equal(fi.ModTime()) || pendingJournal(db) {
-		st.Unavailable++
+		st.unavailable("opencode")
 		return
 	}
 	idx[k] = s

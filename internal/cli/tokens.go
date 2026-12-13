@@ -100,6 +100,7 @@ func newTokensCmd() *cobra.Command {
 	f := c.Flags()
 	f.BoolVar(&today, "today", false, "Show this calendar day")
 	f.IntVar(&q.Days, "days", 7, "Last N calendar days, including today (1–366)")
+	f.StringVar(&q.EventProvider, "event-provider", "", "Filter account changes independently (--provider by default, all for every provider)")
 	f.IntVar(&q.EventLimit, "event-limit", 200, "Newest account changes in the period (0 for all in range, -1 for the full journal)")
 	f.StringVar(&q.Group, "group", "provider", "provider, model, project, session or account")
 	f.StringVar(&q.Provider, "provider", "", "Filter token activity by provider")
@@ -167,7 +168,11 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 			fmt.Fprintf(w, " · %s", v.Balance)
 		}
 		if v.Remaining != nil {
-			fmt.Fprintf(w, " · %.1f%% left (%s) · reset %s", *v.Remaining, v.Window, date(v.Reset))
+			left := fmt.Sprintf("%.1f%%", *v.Remaining)
+			if *v.Remaining > 0 && *v.Remaining < 0.1 {
+				left = "<0.1%"
+			}
+			fmt.Fprintf(w, " · %s left (%s) · reset %s", left, v.Window, date(v.Reset))
 		} else if v.Reset > 0 {
 			fmt.Fprintf(w, " · percentage unavailable · reset %s", date(v.Reset))
 		}

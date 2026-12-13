@@ -68,7 +68,19 @@ func managedRegistrations(store meter.Store, now time.Time, cached bool) (regist
 			}
 		}
 		for name, p := range store.Of(provider).Profiles {
-			if p == nil || p.Existing || p.Generation == "" || !config.ValidName(name) || p.CreatedAt.IsZero() || root == "" {
+			if p == nil || p.Existing || p.Generation == "" || !config.ValidName(name) || p.CreatedAt.IsZero() {
+				continue
+			}
+			account := provider + "/" + name
+			token := hash(account + "|" + p.Generation + "|" + p.CreatedAt.UTC().Format(time.RFC3339Nano))
+			since := p.GenerationAt
+			if v := old[token]; since.IsZero() && v > 0 {
+				anchors[token] = v
+				since = time.UnixMilli(v)
+			}
+			// A temporarily unavailable store cannot prove ownership now,
+			// but it must not erase an existing generation's first observation.
+			if root == "" {
 				continue
 			}
 			base := meter.Dir(m, name, p)
@@ -94,21 +106,13 @@ func managedRegistrations(store meter.Store, now time.Time, cached bool) (regist
 					continue
 				}
 			}
-			account := provider + "/" + name
-			token := hash(account + "|" + p.Generation + "|" + p.CreatedAt.UTC().Format(time.RFC3339Nano))
-			since := p.GenerationAt
 			if since.IsZero() {
-				// Old registrations have no last-login time. Start with the first
-				// observed generation rather than crediting its entire directory.
-				v := old[token]
-				if v <= 0 {
-					if cached {
-						continue
-					}
-					v = now.UnixMilli()
+				if cached {
+					continue
 				}
-				anchors[token] = v
-				since = time.UnixMilli(v)
+				// A legacy generation starts at its first verified scan.
+				since = now
+				anchors[token] = since.UnixMilli()
 			}
 			result[token] = registration{Account: account, Since: max(since.UnixMilli(), p.CreatedAt.UnixMilli()), dir: dir}
 		}

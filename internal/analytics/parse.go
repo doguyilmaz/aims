@@ -75,8 +75,12 @@ type cursor struct {
 	Have, Agent, Fork, Ledger             bool
 }
 type stream struct {
-	Incomplete   bool   `json:",omitempty"`
-	Registration string `json:",omitempty"`
+	// Preserve the last complete reading while a changed source is rebuilt.
+	Prior        *stream `json:",omitempty"`
+	Provider     string  `json:",omitempty"`
+	LastSkipped  int64   `json:",omitempty"`
+	Incomplete   bool    `json:",omitempty"`
+	Registration string  `json:",omitempty"`
 	cursor
 	Offset, Size, Modified int64
 	Guard, Identity        string
@@ -85,6 +89,23 @@ type stream struct {
 	UnverifiedAgy          int `json:",omitempty"`
 	UnmeasuredKiro         int `json:",omitempty"`
 	Parser                 int `json:",omitempty"`
+}
+
+func (s *stream) reading() *stream {
+	if s != nil && s.Incomplete && s.Prior != nil {
+		return s.Prior
+	}
+	return s
+}
+
+func (s *stream) skip(at int64) {
+	if at <= 0 || s.Skipped > 0 && s.LastSkipped == 0 {
+		// Undated gaps use the file modification time when available.
+		s.LastSkipped = -1
+	} else if s.LastSkipped >= 0 {
+		s.LastSkipped = max(s.LastSkipped, at)
+	}
+	s.Skipped++
 }
 
 func timestamp(v gjson.Result) int64 {
@@ -123,7 +144,7 @@ func inclusive(v gjson.Result) (Counts, bool) {
 }
 func (s *stream) emit(r record, id string, ok bool) {
 	if !ok || id == "" || r.Session == "" || r.At <= 0 || !r.Counts.valid() || (r.Total() == 0 && r.KiroCredits <= 0) {
-		s.Skipped++
+		s.skip(r.At)
 		return
 	}
 	r.ID = hash(r.Provider + "|" + id)
@@ -132,7 +153,7 @@ func (s *stream) emit(r record, id string, ok bool) {
 }
 func (s *stream) parse(data []byte, provider string, hide bool) {
 	if !gjson.ValidBytes(data) {
-		s.Skipped++
+		s.skip(0)
 		return
 	}
 	v := gjson.ParseBytes(data)
@@ -203,7 +224,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			r.MissingCache = !p.Get("usage.cached_input_tokens").Exists()
 			r.Kind = "request"
 			if t := p.Get("thread_id").Str; t != "" && key(t) != s.Session {
-				s.Skipped++
+				s.skip(r.At)
 				return
 			}
 			if name := p.Get("model").Str; name != "" {
@@ -214,7 +235,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			}
 			id := p.Get("response_id").Str
 			if s.Fork && p.Get("thread_id").Str == "" {
-				s.Skipped++
+				s.skip(r.At)
 				return
 			}
 			s.emit(r, id, ok)
@@ -236,7 +257,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				total, ok := inclusive(info.Get("total_token_usage"))
 				last, has := inclusive(info.Get("last_token_usage"))
 				if !ok || r.At <= 0 || r.At < s.LastAt || info.Get("last_token_usage").IsObject() && !has {
-					s.Skipped++
+					s.skip(r.At)
 					return
 				}
 				delta := total.sub(s.Last)
@@ -244,7 +265,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				// Accept a reset only with a later snapshot and an exact first
 				// request. Identical cumulative re-emissions remain duplicates.
 				if had && !delta.valid() && total.Total() > 0 && r.At == s.LastAt {
-					s.Skipped++
+					s.skip(r.At)
 					return
 				}
 				if had && has && total == last && total.Total() > 0 && r.At > s.LastAt && (!delta.valid() || r.Turn != "" && r.Turn != s.LastTurn && (s.Rebase || delta != (Counts{})) || s.Rebase && s.Last == (Counts{})) {
@@ -275,12 +296,12 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 					return
 				}
 				if s.Fork || !delta.valid() || (!had && !has) {
-					s.Skipped++
+					s.skip(r.At)
 					return
 				}
 				// A discontinuity cannot be billed as one giant turn.
 				if has && last != delta {
-					s.Skipped++
+					s.skip(r.At)
 					return
 				}
 				r.Counts = delta
@@ -335,7 +356,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 					value := entry.Get("value")
 					if value.Type != gjson.Number || value.Float() < 0 || value.Float() > 1e9 {
 						r.KiroCredits = 0
-						s.Skipped++
+						s.skip(r.At)
 						return false
 					}
 					r.KiroCredits += value.Float()
@@ -346,7 +367,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			// manufacture input or output when Kiro supplies credits alone.
 			if !ok && r.KiroCredits > 0 {
 				if t.Get("input_token_count").Exists() || t.Get("output_token_count").Exists() {
-					s.Skipped++
+					s.skip(r.At)
 				}
 				c, ok = Counts{}, true
 			}

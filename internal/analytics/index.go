@@ -113,8 +113,10 @@ func Configure(clear bool, change func(*Settings) error) error {
 		}
 	}
 	if clear {
-		if err = os.Remove(path("events.json")); err != nil && !os.IsNotExist(err) {
-			return err
+		for _, name := range []string{"events.json", anchorsFile} {
+			if err = os.Remove(path(name)); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
 	if clear {
@@ -172,12 +174,57 @@ func roots(cfg *config.Config, store meter.Store) []root {
 
 type index map[string]*stream
 type Stats struct {
+	UnavailableProviders                             map[string]bool  `json:",omitempty"`
+	LastSkippedByProvider                            map[string]int64 `json:",omitempty"`
 	UnmeasuredKiro, UnverifiedAgy                    int
 	Reused                                           bool
 	LastRecord                                       int64
 	Files, Changed, Skipped, Unavailable, Duplicates int
 	Retained                                         int
 	Bytes                                            int64
+}
+
+func (st *Stats) unavailable(providers ...string) {
+	st.Unavailable++
+	if st.UnavailableProviders == nil {
+		st.UnavailableProviders = make(map[string]bool)
+	}
+	for _, p := range providers {
+		st.UnavailableProviders[strings.TrimSuffix(p, "-db")] = true
+	}
+}
+
+func (st *Stats) missing(provider string) bool {
+	return st.Unavailable > 0 && (provider == "" || len(st.UnavailableProviders) == 0 || st.UnavailableProviders[""] || st.UnavailableProviders[provider])
+}
+
+func (st *Stats) skipped(provider string, at int64, count int) {
+	if count == 0 {
+		return
+	}
+	st.Skipped += count
+	if st.LastSkippedByProvider == nil {
+		st.LastSkippedByProvider = map[string]int64{}
+	}
+	provider = strings.TrimSuffix(provider, "-db")
+	if at <= 0 {
+		at = math.MaxInt64
+	}
+	st.LastSkippedByProvider[provider] = max(st.LastSkippedByProvider[provider], at)
+}
+
+func (st *Stats) uncertain(provider string, start int64) bool {
+	return st.missing(provider) || st.Skipped > 0 && (len(st.LastSkippedByProvider) == 0 || max(st.LastSkippedByProvider[""], st.LastSkippedByProvider[provider]) >= start)
+}
+
+func (s *stream) sourceProvider() string {
+	if s.Provider != "" {
+		return strings.TrimSuffix(s.Provider, "-db")
+	}
+	if len(s.Rows) > 0 {
+		return s.Rows[0].Provider
+	}
+	return ""
 }
 
 const maxLine = 8 << 20
@@ -222,11 +269,18 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	oversize := false
 	pos := s.Offset
 	start := pos
-	chunked := (prev == nil || s.Incomplete) && provider != "opencode" && provider != "kiro" && identity(fi) != ""
+	chunked := (s.Offset == 0 || s.Incomplete) && provider != "opencode" && provider != "kiro" && identity(fi) != ""
 	s.Incomplete = false
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			if !chunked || s.Offset <= start || s.Offset >= size {
+				return nil, err
+			}
+			// Discard only the unfinished line. The cursor and guard are
+			// valid through the last complete record.
+			size = s.Offset
+			s.Incomplete = true
+			break
 		}
 		part, err := rd.ReadSlice('\n')
 		stats.Bytes += int64(len(part))
@@ -247,7 +301,7 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			break
 		}
 		if oversize {
-			s.Skipped++
+			s.skip(0)
 		} else if len(line) > 0 {
 			s.parse(line, provider, hide)
 		}
@@ -262,6 +316,11 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 		if err == io.EOF {
 			break
 		}
+	}
+	if !s.Incomplete {
+		s.Prior = nil
+	} else if prev != nil && start == 0 && !prev.reading().Incomplete {
+		s.Prior = prev.reading()
 	}
 	s.Identity = identity(fi)
 	s.Size = size
@@ -285,7 +344,7 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 	add := func(provider, name string, d fs.DirEntry) {
 		fi, err := d.Info()
 		if err != nil || !fi.Mode().IsRegular() {
-			stats.Unavailable++
+			stats.unavailable(provider)
 			return
 		}
 		id := hash(strings.TrimSuffix(provider, "-db") + "|" + name)
@@ -298,7 +357,7 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 		base, e := filepath.EvalSymlinks(dir.dir)
 		if e != nil {
 			if !os.IsNotExist(e) {
-				stats.Unavailable++
+				stats.unavailable(dir.provider)
 			}
 			continue
 		}
@@ -309,7 +368,7 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 		if dir.provider == "opencode-db" || dir.provider == "agy-db" {
 			entries, e := os.ReadDir(base)
 			if e != nil {
-				stats.Unavailable++
+				stats.unavailable(dir.provider)
 				continue
 			}
 			for _, d := range entries {
@@ -335,7 +394,7 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 				return ctx.Err()
 			}
 			if e != nil {
-				stats.Unavailable++
+				stats.unavailable(dir.provider)
 				return nil
 			}
 			if d.IsDir() || !d.Type().IsRegular() {
@@ -403,17 +462,17 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 			return err
 		}
 		if src.pending {
-			st.Unavailable++
+			st.unavailable(src.provider)
 			continue
 		}
 		prev := idx[src.id]
-		if prev != nil && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
+		if prev != nil && !prev.Incomplete && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
 			continue
 		}
 		if src.provider == "agy-db" {
 			next, ok := readAgy(ctx, src, st)
 			if !ok || prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 {
-				st.Unavailable++
+				st.unavailable(src.provider)
 				continue
 			}
 			idx[src.id] = next
@@ -426,24 +485,24 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 		}
 		f, e := os.Open(src.name)
 		if e != nil {
-			st.Unavailable++
+			st.unavailable(src.provider)
 			continue
 		}
 		fi, e := f.Stat()
 		if e != nil || !os.SameFile(fi, src.info) {
 			f.Close()
-			st.Unavailable++
+			st.unavailable(src.provider)
 			continue
 		}
 		next, e := feed(ctx, f, fi, src.provider, hide, prev, st)
 		after, statErr := f.Stat()
 		f.Close()
 		if e != nil || statErr != nil || after.Size() < fi.Size() || after.Size() == fi.Size() && !after.ModTime().Equal(fi.ModTime()) {
-			st.Unavailable++
+			st.unavailable(src.provider)
 			continue
 		}
-		if prev != nil && len(prev.Rows) > 0 && len(next.Rows) == 0 && (next.Skipped > 0 || next.UnmeasuredKiro > 0 || next.Offset < next.Size || next.Size == 0) {
-			st.Unavailable++
+		if prev != nil && len(prev.reading().Rows) > 0 && !next.Incomplete && len(next.Rows) == 0 && (next.Skipped > 0 || next.UnmeasuredKiro > 0 || next.Offset < next.Size || next.Size == 0) {
+			st.unavailable(src.provider)
 			continue
 		}
 		idx[src.id] = next

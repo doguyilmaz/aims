@@ -27,7 +27,7 @@ const (
 func part(n int) string { return fmt.Sprintf("index-v2-%02x.json", n) }
 func dropIndex() error {
 	// Only remove known cache names. Leave other Aims and user files alone.
-	names := []string{summaryFile, legacyIndex, anchorsFile, pendingFile}
+	names := []string{summaryFile, legacyIndex, pendingFile}
 	for i := range shardCount {
 		names = append(names, part(i))
 	}
@@ -78,6 +78,13 @@ func saveChanges(ctx context.Context, idx, before index, migrate bool, now time.
 		i := int(first[0]) % shardCount
 		n := len(s.Rows)
 		s.Rows = slices.DeleteFunc(s.Rows, func(r record) bool { return r.At < cutoff })
+		if prior := s.Prior; prior != nil {
+			count := len(prior.Rows)
+			prior.Rows = slices.DeleteFunc(prior.Rows, func(r record) bool { return r.At < cutoff })
+			if count != len(prior.Rows) {
+				dirty[i] = true
+			}
+		}
 		if n != len(s.Rows) || migrate || s != before[id] {
 			dirty[i] = true
 		}
@@ -151,7 +158,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
 	// Bump when parser or pricing semantics change, even for unchanged source files.
-	const reportRevision = 7
+	const reportRevision = 8
 	for _, x := range []any{reportRevision, q, v, own, open, reg, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
@@ -224,12 +231,12 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		reg, storeErr = managedRegistrations(store, now, q.Cached)
 	}
 	if storeErr != nil {
-		out.Stats.Unavailable++
+		out.Stats.unavailable("grok", "opencode")
 		out.Notes = append(out.Notes, "Profile evidence unavailable")
 	}
 	if q.Cached {
 		if _, e := os.Lstat(path(pendingFile)); !os.IsNotExist(e) {
-			out.Stats.Unavailable++
+			out.Stats.unavailable("")
 			out.Notes = append(out.Notes, "Import incomplete. Refresh to continue.")
 		}
 	}
@@ -256,6 +263,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 		if q.Cached && sameIndex {
 			// Preserve source coverage even when regrouping the last scan.
 			out.Stats.Unavailable = prev.Activity.Stats.Unavailable
+			out.Stats.UnavailableProviders = prev.Activity.Stats.UnavailableProviders
 			out.Stats.Retained = prev.Activity.Stats.Retained
 		}
 		if sameIndex && cachedMatch != "" && prev.CachedMatch == cachedMatch &&
@@ -293,7 +301,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 			match = ""
 		}
 	}
-	out.timeline(events, q, now)
+	out.timeline(events, q, now, own)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
@@ -303,7 +311,11 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if match != "" && len(out.Groups) <= 5000 {
+	if !q.Cached && len(out.Groups) <= 5000 {
+		if match == "" {
+			// Keep coverage for cached regrouping without reusing a failed scan.
+			cachedMatch = ""
+		}
 		// Optional acceleration. A failed memo write cannot invalidate the index.
 		_ = write(summaryFile, memo{Match: match, CachedMatch: cachedMatch, Shards: indexStamp(), At: now.UnixMilli(), Until: expiry(rows, open, v, now), Activity: *out})
 	}
@@ -312,7 +324,7 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 
 // Persist progress after complete sources or guarded JSONL record boundaries.
 // A cancelled import leaves a marker so cached reads cannot imply completeness.
-func importSources(ctx context.Context, sources []source, idx index, hide bool, st *Stats, migrate bool, now time.Time, interval time.Duration) error {
+func importSources(ctx context.Context, sources []source, idx index, hide bool, st *Stats, migrate bool, now time.Time, interval time.Duration) (result error) {
 	before := maps.Clone(idx)
 	present := make(map[string]bool, len(sources))
 	for _, src := range sources {
@@ -324,21 +336,23 @@ func importSources(ctx context.Context, sources []source, idx index, hide bool, 
 		if present[id] {
 			continue
 		}
-		if !slices.ContainsFunc(s.Rows, func(r record) bool { return r.At >= cutoff }) {
+		if !slices.ContainsFunc(s.reading().Rows, func(r record) bool { return r.At >= cutoff }) {
 			delete(idx, id)
 			dirty = true
 			continue
 		}
-		st.Retained++
-		if s.Incomplete {
-			st.Unavailable++
+		if !st.missing(s.sourceProvider()) {
+			st.Retained++
 		}
-		if slices.ContainsFunc(s.Rows, func(r record) bool { return r.At < cutoff }) {
+		if s.Incomplete {
+			st.unavailable(s.sourceProvider())
+		}
+		if slices.ContainsFunc(s.reading().Rows, func(r record) bool { return r.At < cutoff }) {
 			dirty = true
 		}
 	}
 	marked := false
-	save := func() error {
+	save := func(saveCtx context.Context) error {
 		if !dirty {
 			return nil
 		}
@@ -351,30 +365,43 @@ func importSources(ctx context.Context, sources []source, idx index, hide bool, 
 			}
 			marked = true
 		}
-		if err := saveChanges(ctx, idx, before, migrate, now); err != nil {
+		if err := saveChanges(saveCtx, idx, before, migrate, now); err != nil {
 			return err
 		}
 		migrate = false
 		dirty = false
 		return nil
 	}
+	// Preserve completed work on an early interrupt, even before the
+	// periodic checkpoint. Keep the lock until this bounded flush ends.
+	defer func() {
+		if dirty && ctx.Err() != nil {
+			flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			defer cancel()
+			if e := save(flush); e != nil {
+				result = errors.Join(result, e)
+			}
+		}
+	}()
 	next := time.Now().Add(interval)
 	for i, src := range sources {
 		for {
 			changes, failures := st.Changed, st.Unavailable
-			if err := refresh(ctx, sources[i:i+1], idx, hide, st); err != nil {
-				return err
-			}
+			err := refresh(ctx, sources[i:i+1], idx, hide, st)
 			s := idx[src.id]
-			if st.Unavailable == failures && s != nil && s.Registration != src.registration {
+			if st.Unavailable == failures && s != nil && (s.Registration != src.registration || s.Provider != src.provider) {
 				cp := *s
 				cp.Registration = src.registration
+				cp.Provider = src.provider
 				idx[src.id] = &cp
 				dirty = true
 			}
 			dirty = dirty || changes != st.Changed
+			if err != nil {
+				return err
+			}
 			if dirty && !time.Now().Before(next) {
-				if err := save(); err != nil {
+				if err := save(ctx); err != nil {
 					return err
 				}
 				before = maps.Clone(idx)
@@ -385,7 +412,7 @@ func importSources(ctx context.Context, sources []source, idx index, hide bool, 
 			}
 		}
 	}
-	if err := save(); err != nil {
+	if err := save(ctx); err != nil {
 		return err
 	}
 	if err := os.Remove(path(pendingFile)); err != nil && !os.IsNotExist(err) {

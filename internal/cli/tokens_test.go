@@ -41,6 +41,13 @@ func TestTokensOffline(t *testing.T) {
 	if r := run("--days", "12", "--group", "project", "--cached"); len(r.Days) != 12 || r.Group != "project" {
 		t.Fatal(r)
 	}
+	journal := filepath.Join(os.Getenv("AIMS_HOME"), "analytics", "events.json")
+	if err := os.WriteFile(journal, []byte(`[{"Provider":"claude","From":1},{"Provider":"codex","From":2}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := run("--provider", "codex", "--event-provider", "claude", "--event-limit", "-1", "--cached"); len(r.Events) != 1 || r.Events[0].Provider != "claude" || r.Provider != "codex" {
+		t.Fatal(r)
+	}
 	run("plan", "--account", "codex/work", "--fee", "20", "--extra", "5", "--renewal", "2027-01-01")
 	run("settings", "--daily", "10", "--long", "1", "--monthly", "100")
 	r := run("clear")
@@ -51,5 +58,14 @@ func TestTokensOffline(t *testing.T) {
 		if _, e := os.Stat(filepath.Join(os.Getenv("AIMS_HOME"), file)); !os.IsNotExist(e) {
 			t.Fatalf("unexpected write %s", file)
 		}
+	}
+}
+
+func TestCapacityShowsPositiveFractionBeforeRounding(t *testing.T) {
+	left := 0.02
+	var buf bytes.Buffer
+	printTokenReport(&buf, analytics.Report{Settings: analytics.Settings{Enabled: true}, Capacity: []analytics.Capacity{{Account: "opencode/work", Remaining: &left}}})
+	if !bytes.Contains(buf.Bytes(), []byte("<0.1% left")) {
+		t.Fatal(buf.String())
 	}
 }

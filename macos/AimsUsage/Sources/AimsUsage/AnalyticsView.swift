@@ -435,12 +435,13 @@ struct AnalyticsView: View {
             expandedQuota = false
             liveLimit = 4
             eventLimit = 5
+            run(cached: true)
         })) {
             Text("All providers").tag("")
             ForEach(["claude", "codex", "grok", "kiro", "opencode", "agy"], id: \.self) { id in
                 Text(AnalyticsLabel.provider(id)).tag(id)
             }
-        }.labelsHidden().fixedSize()
+        }.labelsHidden().fixedSize().disabled(store.busy)
     }
 
     @ViewBuilder private func liveSections(_ r: TokenReport, sessions: [TokenReport.Session], events: [TokenReport.Event]) -> some View {
@@ -486,11 +487,12 @@ struct AnalyticsView: View {
                 }
                 if events.count > eventLimit {
                     Button("Show more changes") { eventLimit += 20 }
-                } else if (r.EventsOmitted ?? 0) > 0 {
+                } else if (r.EventsOmitted ?? 0) > 0 && store.timelineLimit < 10_000 {
                     Button("Load earlier changes") {
                         eventLimit += 20
-                        run(["--event-limit", String(r.Events.count + 200)], cached: true)
-                    }
+                        store.expandTimeline()
+                        run(cached: true)
+                    }.disabled(store.busy)
                 }
             }
         }

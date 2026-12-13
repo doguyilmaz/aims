@@ -122,7 +122,16 @@ final class AnalyticsStore {
     var group = "provider"
     var provider = ""
     var preferTokens = false
-    var capacityFilter = ""
+    var capacityFilter = "" {
+        didSet {
+            if capacityFilter != oldValue { timelineLimit = 200 }
+        }
+    }
+    private(set) var timelineLimit = 200
+
+    func expandTimeline() {
+        timelineLimit = min(10_000, timelineLimit + 200)
+    }
     var notify = UserDefaults.standard.bool(forKey: "analyticsAlerts")
     private var recovery = QuotaRecovery()
     private var sent = Set<String>()
@@ -154,6 +163,7 @@ final class AnalyticsStore {
         pendingFocus = nil
         preferTokens = false
         capacityFilter = ""
+        timelineLimit = 200
         busy = false
         report = nil
         measuredAt = nil
@@ -227,6 +237,10 @@ final class AnalyticsStore {
             } else {
                 var command = ["tokens"] + args + ["--json", "--days", String(interval), "--group", group]
                 if !provider.isEmpty { command += ["--provider", provider] }
+                if capacityFilter != provider {
+                    command += ["--event-provider", capacityFilter.isEmpty ? "all" : capacityFilter]
+                }
+                if timelineLimit > 200 { command += ["--event-limit", String(timelineLimit)] }
                 if cached { command.append("--cached") }
                 if health { command.append("--health") }
                 let data = try await model.runAims(command)

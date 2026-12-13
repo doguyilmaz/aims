@@ -81,6 +81,8 @@ func update(i interval, closeRun bool) bool {
 	return write("events.json", events[max(0, len(events)-10000):]) == nil
 }
 
+const openEnd int64 = 1<<63 - 1
+
 type ownership map[string][]interval
 
 func owners(events []interval, open []profiles.OpenSession, cfg *config.Config, state config.State, now int64) ownership {
@@ -92,7 +94,7 @@ func owners(events []interval, open []profiles.OpenSession, cfg *config.Config, 
 					// Future rows are filtered before assignment. Keep the
 					// evidence stable across reads while the same process is alive.
 					if i.From <= now {
-						i.Until = 1<<63 - 1
+						i.Until = openEnd
 					}
 				}
 			}
