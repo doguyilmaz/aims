@@ -245,9 +245,9 @@ func parserRevision(provider string) int {
 	switch provider {
 	case "kiro":
 		return 3
-	case "opencode", "opencode-db":
+	case "opencode", "opencode-db", "codex":
 		return 2
-	case "codex", "agy-db":
+	case "agy-db":
 		return 1
 	}
 	return 0

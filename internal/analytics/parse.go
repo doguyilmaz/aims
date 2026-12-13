@@ -73,6 +73,7 @@ type cursor struct {
 	StartedTurn, LastTurn                 string
 	Rebase                                bool
 	Have, Agent, Fork, Ledger             bool
+	PendingRequest                        bool `json:",omitempty"`
 }
 type stream struct {
 	// Preserve the last complete reading while a changed source is rebuilt.
@@ -142,6 +143,15 @@ func inclusive(v gjson.Result) (Counts, bool) {
 	t := v.Get("total_tokens")
 	return c, ok && c.valid() && (!t.Exists() || t.Type == gjson.Number && t.Float() == float64(c.Total()))
 }
+func contextSizeOnly(usage gjson.Result) bool {
+	size := usage.Get("total_tokens")
+	if size.Type != gjson.Number || size.Int() <= 0 || size.Float() != float64(size.Int()) {
+		return false
+	}
+	parts, valid := numbers(usage, "input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens")
+	return valid && parts == (Counts{})
+}
+
 func (s *stream) emit(r record, id string, ok bool) {
 	if !ok || id == "" || r.Session == "" || r.At <= 0 || !r.Counts.valid() || (r.Total() == 0 && r.KiroCredits <= 0) {
 		s.skip(r.At)
@@ -239,7 +249,10 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				return
 			}
 			s.emit(r, id, ok)
-			s.Ledger = s.Ledger || ok && id != "" && r.At > 0 && c.Total() > 0
+			if ok && id != "" && r.At > 0 && s.Session != "" && c.Total() > 0 {
+				s.Ledger = true
+				s.PendingRequest = true
+			}
 		case "event_msg":
 			switch p.Get("type").Str {
 			case "task_started", "turn_started":
@@ -255,8 +268,20 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 					return
 				}
 				total, ok := inclusive(info.Get("total_token_usage"))
-				last, has := inclusive(info.Get("last_token_usage"))
-				if !ok || r.At <= 0 || r.At < s.LastAt || info.Get("last_token_usage").IsObject() && !has {
+				usage := info.Get("last_token_usage")
+				last, has := inclusive(usage)
+				pending := s.PendingRequest
+				s.PendingRequest = false
+				if !ok || r.At <= 0 || r.At < s.LastAt {
+					s.skip(r.At)
+					return
+				}
+				if usage.IsObject() && !has {
+					// Compaction can report a context size with zero token components.
+					if pending && s.Rebase && s.Have && total == s.Last && contextSizeOnly(usage) {
+						s.LastAt = r.At
+						return
+					}
 					s.skip(r.At)
 					return
 				}
