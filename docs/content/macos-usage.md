@@ -93,7 +93,7 @@ When **Floating** is selected, **Edge spacing** sets the gap for all floating la
 
 Drag the grip on the left of **Ribbon** or **Horizon** to place the strip anywhere on the selected display. In Attached mode, the strip slides along the bottom edge. **Placement** has position sliders and a **Bottom** button to return a floating strip to the bottom. The two strips share their position. A raised strip hides to a short marker at its saved location.
 
-**Placement** remembers the side Dock’s vertical position separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. The Dock only pairs limits or shows a countdown when it can match the reading to one current window. A dash means the reset time is unavailable.
+**Placement** remembers the side Dock’s vertical position separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. Duo pairs current limits from one account. If two windows tie, the tooltip shows each reset separately. A single countdown requires an unambiguous match. A dash means the reset time is unavailable.
 
 ### Order providers by quota
 

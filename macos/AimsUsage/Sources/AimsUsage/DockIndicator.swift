@@ -102,9 +102,8 @@ struct DockIndicator: View {
         case .dual:
             HStack(spacing: 5) {
                 mark
-                if let primary = summary.primaryLimit, let other = summary.companionLimit {
-                    let limits = ["5h", "1d"].contains(primary.label) ? [primary, other] : [other, primary]
-                    ForEach(limits, id: \.label) { limit in
+                if !summary.dualLimits.isEmpty {
+                    ForEach(summary.dualLimits, id: \.label) { limit in
                         VStack(spacing: 2) {
                             Text(limit.label).font(.system(size: compact ? 11 : 12)).foregroundStyle(.secondary)
                             Text(DockSummary.formatted(limit.percent)).font(.system(size: compact ? 12 : 13, weight: .semibold))

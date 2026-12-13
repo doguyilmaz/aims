@@ -144,20 +144,21 @@ import Testing
     let now = snapshot.generatedAt
     let summary = DockSummary(provider: snapshot.providers[0], now: now, valueMode: .remaining)
     #expect(summary.primaryLimit?.percent == 10)
-    #expect(summary.companionLimit?.percent == 77)
+    #expect(summary.dualLimits.map(\.percent) == [10, 77])
     #expect(summary.resetText(now: now) != "—")
     #expect(summary.resetText(now: now.addingTimeInterval(2700)) == "—")
     let single = DockSummary(provider: snapshot.providers[0], now: now, account: .account("other"))
     #expect(single.percent == 88)
-    #expect(single.companionLimit == nil)
+    #expect(single.dualLimits.isEmpty)
     let tie = DockSummary(provider: snapshot.providers[1], now: now)
     #expect(tie.percent == 90)
     #expect(tie.primaryLimit == nil)
+    #expect(tie.dualLimits.isEmpty)
     #expect(tie.resetText(now: now) == "—")
     let stale = DockSummary(provider: snapshot.providers[0], now: now.addingTimeInterval(86400))
     #expect(stale.isCached)
     #expect(stale.primaryLimit == nil)
-    #expect(stale.companionLimit == nil)
+    #expect(stale.dualLimits.isEmpty)
 }
 
 @MainActor @Test(arguments: EdgeDockSpacing.allCases) func floatingStripsRoundTripDesktopCoordinatesAndFlipPanels(spacing: EdgeDockSpacing) {
@@ -182,4 +183,23 @@ import Testing
             #expect(outside == CGPoint(x: 0, y: 1))
         }
     }
+}
+
+@MainActor @Test func duoKeepsTiedWindowsTogetherWithoutGuessingASingleReset() throws {
+    let snapshot = try UsageSnapshot.decode(Data(#"""
+        {"schemaVersion":1,"generatedAt":"2026-11-14T12:00:00Z","providers":[
+          {"id":"codex","name":"Codex","installed":true,"rows":[
+            {"id":"one","name":"One","observedAt":"2026-11-14T12:00:00Z","windows":[
+              {"label":"week","pct":0,"resetsAt":"2026-11-16T12:00:00Z"},
+              {"label":"5h","pct":0,"resetsAt":"2026-11-14T13:00:00Z"}]}]}]}
+        """#.utf8))
+    let now = snapshot.generatedAt
+    let summary = DockSummary(provider: snapshot.providers[0], now: now)
+    #expect(summary.primaryLimit == nil)
+    #expect(summary.resetText(now: now) == "—")
+    #expect(summary.dualLimits.map(\.label) == ["5h", "7d"])
+    #expect(summary.readingLabel(dual: false, now: now) == "0% used")
+    let text = summary.readingLabel(dual: true, now: now)
+    #expect(text.contains("5h 0% used · resets in 1h"))
+    #expect(text.contains("7d 0% used · resets in 2d"))
 }

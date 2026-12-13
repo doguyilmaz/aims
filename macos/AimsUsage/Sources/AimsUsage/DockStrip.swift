@@ -76,12 +76,9 @@ struct DockStrip: View {
             let summary = model.dockSummary(for: provider, now: now)
             let account = model.dockAccount(for: provider)
             let active = model.dockProvider == id
-            let other = metrics.style == .dual ? summary.companionLimit : nil
-            let window = summary.primaryLimit.map { $0.label + " " } ?? ""
-            let reset = summary.resetText(now: now)
-            let countdown = reset != "—" ? " · resets in \(reset)" : ""
-            let detail = other.map { " · \($0.label) \(DockSummary.formatted($0.percent))" } ?? ""
-            let label = "\(ProviderStyle.title(provider)) · \(account.title(in: provider)) · \(window)\(summary.value) \(model.edgeDockValueMode.title.lowercased())\(detail)\(countdown) · \(summary.explanation)\(summary.deadlineNote.map { " · " + $0 } ?? "")"
+            let reading = summary.readingLabel(dual: metrics.style == .dual, now: now)
+            let label = [ProviderStyle.title(provider), account.title(in: provider), reading,
+                         summary.explanation, summary.deadlineNote].compactMap { $0 }.joined(separator: " · ")
             Button { selectProvider(id) } label: {
                 DockIndicator(provider: provider, summary: summary, account: account, metrics: metrics,
                               side: model.edgeDockSide, now: now)
