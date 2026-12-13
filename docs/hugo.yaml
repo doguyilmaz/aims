@@ -8,6 +8,13 @@ enableGitInfo: true
 enableInlineShortcodes: true
 
 module:
+  mounts:
+    - { source: static, target: static }
+    - { source: ../assets/logo.svg, target: static/images/logo.svg }
+    - { source: ../assets/logo-small.svg, target: static/images/logo-small.svg }
+    - { source: ../assets/logo-small.svg, target: static/favicon.svg }
+    - { source: ../assets/logo-512.png, target: static/android-chrome-512x512.png }
+    - { source: ../assets/social-preview.png, target: static/images/og.png }
   imports:
     - path: github.com/imfing/hextra
       mounts:
@@ -15,7 +22,6 @@ module:
         - { source: data, target: data }
         - { source: i18n, target: i18n }
         - { source: layouts, target: layouts }
-        - { source: static, target: static }
         - { source: package.json, target: assets/_jsconfig/package.json }
         - { source: layouts/_partials/head.html, target: layouts/_partials/hextra-head.html }
 
