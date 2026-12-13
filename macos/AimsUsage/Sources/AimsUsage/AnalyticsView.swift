@@ -369,14 +369,19 @@ struct AnalyticsView: View {
     @ViewBuilder private func capacity(_ r: TokenReport) -> some View {
         let filter = store.capacityFilter
         let rows = r.capacityRows(for: filter)
+        let readings = model.capacityReadings(rows)
         let sessions = r.sessions(for: filter)
         let events = r.timeline(for: filter)
         Section {
+            QuotaOrderPicker(model: model)
             if !rows.isEmpty && (filter.isEmpty || filter == "claude" || filter == "codex" || rows.count > 1) {
                 CapacityOverview(report: r, filter: filter, rows: rows, live: sessions.count)
             }
-            ForEach(Array(rows.prefix(expandedQuota ? rows.count : 4).enumerated()), id: \.offset) { _, row in
-                CapacitySummary(row: row, age: age(row.Observed))
+            ForEach(Array(readings.prefix(expandedQuota ? rows.count : 4).enumerated()), id: \.offset) { i, item in
+                if model.quotaOrder != .manual && !item.ranked && (i == 0 || readings[i - 1].ranked) {
+                    Text("Not ranked · tightest limit shown").font(.caption).foregroundStyle(.secondary)
+                }
+                CapacitySummary(row: item.row, age: age(item.row.Observed))
             }
             if rows.count > 4 {
                 Button(expandedQuota ? "Show fewer readings" : "Show all \(rows.count) readings") { expandedQuota.toggle() }
@@ -390,7 +395,9 @@ struct AnalyticsView: View {
                 capacityPicker
             }
         } footer: {
-            if rows.count > 1 {
+            if model.quotaOrder != .manual {
+                Text("Sorts all accounts individually. Only current, available quotas in this period are ranked. Display order also applies to the Dock and overview.")
+            } else if rows.count > 1 {
                 Text("Each row shows the lowest remaining quota across measured windows.").font(.caption)
             }
         }

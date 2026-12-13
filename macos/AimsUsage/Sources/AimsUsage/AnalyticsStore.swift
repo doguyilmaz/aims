@@ -62,6 +62,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
         var Remaining: Double?, Pace: Double?
         var Balance: String?, Identity: String?, WindowSet: String?
         var Amount: UsageAmount?
+        var Windows: [UsageWindow]?, RefreshInterval: Int?
         var balanceLabel: String? { Amount.map { $0.usedLabel(locale: .current) + " used" } ?? Balance }
     }
     struct Session: Decodable {
@@ -120,7 +121,7 @@ nonisolated struct TokenReport: Decodable, Sendable {
     }
 
     static func decode(_ data: Data) throws -> Self {
-        let v = try JSONDecoder().decode(Self.self, from: data)
+        let v = try aimsDecoder().decode(Self.self, from: data)
         guard v.Version == 1 else { throw CocoaError(.coderReadCorrupt) }
         return v
     }

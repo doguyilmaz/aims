@@ -59,6 +59,8 @@ type Row struct {
 	RestUntil   time.Time          `json:"restUntil,omitzero"`
 	// Profile names the account of a Grok or OpenCode profile row.
 	Profile string `json:"profile,omitempty"`
+	// OrderBlocked keeps paused or unavailable accounts out of display ranking.
+	OrderBlocked bool `json:"orderBlocked,omitempty"`
 }
 
 // Load reads aims caches only: no provider, keychain, account inspection,
@@ -101,6 +103,15 @@ func Load(filter string) (Snapshot, error) {
 			}
 			if u := cached.Usage; u != nil {
 				r.Windows, r.Resets, r.ObservedAt, r.Source = u.Windows, u.Resets, u.At, u.Source
+				profile := cfg.Tools[id].Profiles[n]
+				r.OrderBlocked = profile == nil || profile.Held || profile.Purge != nil || cached.NeedsLogin || cached.Until.After(s.GeneratedAt)
+				for _, w := range r.Windows {
+					if !w.ModelScoped() {
+						if threshold := cfg.ThresholdFor(id, n, w.Label); threshold > 0 && !w.PercentUnknown && w.Percent >= threshold {
+							r.OrderBlocked = true
+						}
+					}
+				}
 				if r.Windows == nil {
 					r.Windows = []tool.Window{}
 				}
@@ -182,7 +193,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 			}
 			continue
 		}
-		row := Row{ID: m.RowPrefix(), Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile}
+		row := Row{ID: m.RowPrefix(), Name: m.Profile, Plan: m.Plan, Windows: []tool.Window{}, Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt, Profile: m.Profile, OrderBlocked: m.Held}
 		if len(m.Rows) == 0 {
 			p.Rows = append(p.Rows, row)
 			continue

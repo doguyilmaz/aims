@@ -306,3 +306,26 @@ import Testing
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"] != nil))
+@MainActor func renderQuotaOrdering() async throws {
+    _ = NSApplication.shared
+    let dir = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"]))
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, previewFixture: fixture,
+                           commandRunner: { _ in Issue.record("Ordering must stay local"); throw CancellationError() })
+    let snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixture), now: model.summaryDate)
+    model.snapshot = snapshot
+    model.quotaOrder = .least
+    model.analytics.report = .sample(days: 30, group: "provider", provider: "", preferences: .init(Enabled: true), snapshot: snapshot)
+    #expect(model.displayProviders.first?.id == "codex")
+    for (theme, name, width) in [(NSAppearance.Name.aqua, "light", 500.0), (.darkAqua, "dark", 660.0)] {
+        try await render(ProviderSettings(model: model, reordering: .constant(false)), width: width, height: { 660 },
+                         appearance: theme, to: dir.appending(path: "order-providers-\(name).png"))
+        try await render(AnalyticsView(model: model, page: .capacity), width: width, height: { 660 },
+                         appearance: theme, to: dir.appending(path: "order-capacity-\(name).png"))
+    }
+}

@@ -40,10 +40,10 @@ struct SettingsTopic: Identifiable, Equatable {
         }
         topics += [
             Self(.activity, "Tokens and activity", "analytics usage kullanım günlük daily credits kredi models projects sessions cache API equivalent heatmap calendar takvim year yıllık github maliyet harcama geçmiş gizlilik kaldır privacy"),
-            Self(.capacity, "Account capacity", "analytics quota balance remaining bakiye kalan forecast pace live agents timeline switches hesap geçiş kota hız"),
+            Self(.capacity, "Account capacity", "analytics quota balance remaining sort limit order reset weekly monthly daily sırala haftalık aylık günlük bakiye kalan forecast pace live agents timeline switches hesap geçiş kota hız"),
             Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
             Self(.providers, "Request a provider", "support github issue destek"),
-            Self(.providers, "Provider order and visibility", "show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
+            Self(.providers, "Provider order and visibility", "auto order least most remaining reset soonest quota weekly monthly daily manual sıralama kalan haftalık aylık günlük show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
             Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),
             Self(.general, "Show Aims in the macOS Dock", "dock icon app switcher command tab ⌘tab simge simgesi göster gizle uygulama", .macDock),

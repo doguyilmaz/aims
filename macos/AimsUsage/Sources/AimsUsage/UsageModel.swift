@@ -6,7 +6,12 @@ import UsageCore
 final class UsageModel {
     let updater = AppUpdater()
     let analytics = AnalyticsStore()
-    var snapshot: UsageSnapshot? { didSet { presentationDidChange?() } }
+    var snapshot: UsageSnapshot? {
+        didSet {
+            summaryDate = Date()
+            presentationDidChange?()
+        }
+    }
     var presentationDidChange: (@MainActor () -> Void)?
     var providerOrder: [String] {
         didSet {
@@ -14,6 +19,56 @@ final class UsageModel {
             presentationDidChange?()
         }
     }
+    var quotaOrder: QuotaOrder {
+        didSet {
+            pathDefaults.set(quotaOrder.rawValue, forKey: "quotaOrder")
+            refreshDisplayOrder()
+        }
+    }
+    var quotaPeriod: QuotaPeriod {
+        didSet {
+            pathDefaults.set(quotaPeriod.rawValue, forKey: "quotaPeriod")
+            refreshDisplayOrder()
+        }
+    }
+
+    // Freeze positions only. A new snapshot must still replace the readings.
+    enum Interaction { case dock, peek, options, overview, providers }
+    private var interactions: Set<Interaction> = []
+    private var heldOrder: [String]?
+
+    func holdOrder(_ reason: Interaction, _ active: Bool) {
+        if active {
+            if interactions.isEmpty && quotaOrder != .manual { heldOrder = rankedProviders.map(\.id) }
+            interactions.insert(reason)
+        } else if interactions.remove(reason) != nil, interactions.isEmpty {
+            heldOrder = nil
+        }
+    }
+
+    private func refreshDisplayOrder() {
+        heldOrder = interactions.isEmpty || quotaOrder == .manual ? nil : rankedProviders.map(\.id)
+        presentationDidChange?()
+    }
+
+    func orderingBasis(_ provider: UsageProvider) -> (row: UsageRow, point: QuotaPoint)? {
+        guard error == nil else { return nil }
+        return quotaOrder.best(in: provider, account: dockAccount(for: provider), period: quotaPeriod, now: summaryDate)
+    }
+
+    private var rankedProviders: [UsageProvider] {
+        guard quotaOrder != .manual else { return orderedProviders }
+        return orderedProviders.map { ($0, orderingBasis($0)?.point) }
+            .sorted { quotaOrder.precedes($0.1, $1.1) }.map(\.0)
+    }
+
+    var presentedProviders: [UsageProvider] {
+        guard let heldOrder else { return rankedProviders }
+        return orderedProviders.sorted {
+            (heldOrder.firstIndex(of: $0.id) ?? .max) < (heldOrder.firstIndex(of: $1.id) ?? .max)
+        }
+    }
+
     /// Providers the user hid from the menu, overview and Edge Dock. Display-only: aims still fetches them.
     var hiddenProviders: Set<String> {
         didSet {
@@ -24,7 +79,7 @@ final class UsageModel {
     /// Discovered providers in the user's order, including those switched off in Settings.
     var orderedProviders: [UsageProvider] { snapshot?.displayProviders(order: providerOrder) ?? [] }
     var displayProviders: [UsageProvider] {
-        snapshot?.displayProviders(order: providerOrder, hidden: hiddenProviders) ?? []
+        presentedProviders.filter { !hiddenProviders.contains($0.id) }
     }
     /// True when usage loaded with providers but the user hid all of them.
     var allProvidersHidden: Bool { displayProviders.isEmpty && !orderedProviders.isEmpty }
@@ -39,6 +94,7 @@ final class UsageModel {
     }
 
     func moveProviders(from source: IndexSet, to destination: Int) {
+        guard quotaOrder == .manual else { return }
         var ids = orderedProviders.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
         let discovered = Set(ids)
@@ -52,7 +108,9 @@ final class UsageModel {
     var dockConfigurationDidChange: (@MainActor () -> Void)?
     var dockPositionDidChange: (@MainActor () -> Void)?
     var dockBehaviorDidChange: (@MainActor () -> Void)?
-    var dockProvider: String?
+    var dockProvider: String? {
+        didSet { holdOrder(.peek, dockProvider != nil) }
+    }
     var dockPeekPinned = false
     private(set) var showInDock: Bool
     private(set) var dockIconFailed = false
@@ -95,10 +153,10 @@ final class UsageModel {
     {
         didSet { UserDefaults.standard.set(edgeDockWindowFocus, forKey: "edgeDockWindowFocus") }
     }
-    private var edgeDockAccountFocus =
-        UserDefaults.standard.dictionary(forKey: "edgeDockAccountFocus") as? [String: String] ?? [:]
-    {
-        didSet { UserDefaults.standard.set(edgeDockAccountFocus, forKey: "edgeDockAccountFocus") }
+    private var edgeDockAccountFocus: [String: String] {
+        didSet {
+            pathDefaults.set(edgeDockAccountFocus, forKey: "edgeDockAccountFocus")
+        }
     }
     var edgeDockResetThresholds = DockResetThresholds.remembered(in: .standard) {
         didSet {
@@ -152,6 +210,7 @@ final class UsageModel {
     var isRefreshing = false
     var overviewPresentation: UsageOverviewPresentation = .hidden {
         didSet {
+            if !overviewPresentation.isVisible { holdOrder(.overview, false) }
             if overviewPresentation != oldValue { dockBehaviorDidChange?() }
             if overviewPresentation.isVisible && !oldValue.isVisible { readHistoryIfDue() }
         }
@@ -239,6 +298,9 @@ final class UsageModel {
     ) {
         self.pathDefaults = pathDefaults
         self.previewFixture = previewFixture
+        quotaOrder = QuotaOrder(rawValue: pathDefaults.string(forKey: "quotaOrder") ?? "") ?? .manual
+        quotaPeriod = QuotaPeriod(rawValue: pathDefaults.string(forKey: "quotaPeriod") ?? "") ?? .long
+        edgeDockAccountFocus = pathDefaults.dictionary(forKey: "edgeDockAccountFocus") as? [String: String] ?? [:]
         providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
         hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
@@ -327,7 +389,6 @@ final class UsageModel {
             pathDefaults.set(executablePath, forKey: "executablePath")
             snapshot = candidate
             keepHistory(of: candidate)
-            summaryDate = Date()
             providerRefreshError = nil
             error = nil
             providerFailures = 0
@@ -481,7 +542,6 @@ final class UsageModel {
             try Task.checkCancellation()
             snapshot = reading
             if readsHistory { keepHistory(of: reading) }
-            summaryDate = Date()
             if live && provider == nil {
                 providerFailures = 0
                 retryProviderRefreshAt = nil

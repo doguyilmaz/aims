@@ -10,11 +10,20 @@ struct ProviderSettings: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let providers = model.orderedProviders
+        let providers = model.presentedProviders
         let discovered = Set(providers.map(\.id))
         let missing = ProviderInstallation.supported.filter { !discovered.contains($0.id) }
         Form {
-            if !providers.isEmpty { discoveredSection(providers) }
+            if !providers.isEmpty {
+                Section {
+                    QuotaOrderPicker(model: model).disabled(reordering)
+                } footer: {
+                    if model.quotaOrder != .manual {
+                        Text("Uses your Dock account or the best match across all accounts. Manual restores your order. Switching stays unchanged.")
+                    }
+                }
+                discoveredSection(providers)
+            }
             if !missing.isEmpty { missingSection(missing) }
             Section {
                 if let link = URL(string: "https://github.com/doguyilmaz/aims/issues/new?title=Provider%20request%3A%20&body=Provider%20and%20CLI%3A%20%0AOfficial%20docs%3A%20%0AUsage%20or%20account%20needs%3A%20%0A%0APlease%20omit%20credentials%2C%20logs%20and%20account%20details.") {
@@ -23,6 +32,9 @@ struct ProviderSettings: View {
                 }
             }
         }.formStyle(.grouped)
+        .onHover { model.holdOrder(.providers, $0) }
+        .onDisappear { model.holdOrder(.providers, false) }
+        .onChange(of: model.quotaOrder) { reordering = false }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: providers.map(\.id))
     }
 
@@ -56,7 +68,7 @@ struct ProviderSettings: View {
         Section {
             ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
                 let hidden = model.isProviderHidden(provider.id)
-                if reordering {
+                if reordering && model.quotaOrder == .manual {
                     HStack(spacing: 10) {
                         HStack(spacing: 10) {
                             Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
@@ -97,10 +109,22 @@ struct ProviderSettings: View {
                     }
                     .settingsTarget(.provider(provider.id))
                 } else {
-                    HStack(spacing: 10) {
-                        preview(provider, hidden: hidden)
-                        Spacer(minLength: 4)
-                        controls(provider, hidden: hidden)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            preview(provider, hidden: hidden).frame(minWidth: 200, alignment: .leading)
+                            Spacer(minLength: 4)
+                            choices(provider, hidden: hidden)
+                            Divider().frame(height: 20)
+                            visibility(provider)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                preview(provider, hidden: hidden)
+                                Spacer()
+                                visibility(provider)
+                            }
+                            choices(provider, hidden: hidden).padding(.leading, 38)
+                        }
                     }.settingsTarget(.provider(provider.id))
                 }
             }
@@ -110,7 +134,7 @@ struct ProviderSettings: View {
                 Text("\(providers.filter { !model.isProviderHidden($0.id) }.count) of \(providers.count) visible")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                if providers.count > 1 || reordering {
+                if model.quotaOrder == .manual && (providers.count > 1 || reordering) {
                     Button {
                         reordering.toggle()
                     } label: {
@@ -132,6 +156,24 @@ struct ProviderSettings: View {
         }
     }
 
+    private func detail(_ provider: UsageProvider, summary: DockSummary) -> String {
+        guard model.quotaOrder != .manual else { return summary.previewLabel }
+        guard let (row, point) = model.orderingBasis(provider) else {
+            let rows = model.dockAccount(for: provider).rows(in: provider)
+            if !rows.isEmpty && rows.allSatisfy({ $0.amount?.unit == "USD" }) { return "Budget · not ranked" }
+            return "Not ranked"
+        }
+        let value: String
+        if model.quotaOrder == .reset, let reset = point.reset {
+            value = reset.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
+        } else {
+            value = AnalyticsLabel.remaining(point.remaining)
+        }
+        let name = provider.rows.count > 1 ? ProviderStyle.accountName(row) + " · " : ""
+        let window = point.label == "month" ? "Monthly" : point.label
+        return name + window + " · " + value
+    }
+
     private func preview(_ provider: UsageProvider, hidden: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let account = model.dockAccount(for: provider)
@@ -144,18 +186,21 @@ struct ProviderSettings: View {
                 EdgeDockRing(provider: provider, summary: summary, account: account, size: .mini)
                     .dial.accessibilityHidden(true).opacity(hidden ? 0.45 : 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ProviderStyle.title(provider)).fontWeight(.medium)
+                    Text(ProviderStyle.title(provider)).fontWeight(.medium).lineLimit(1)
                         .foregroundStyle(hidden ? .secondary : .primary)
-                    Text(hidden ? "Hidden" : summary.previewLabel)
+                    Text(hidden ? "Hidden" : detail(provider, summary: summary)).lineLimit(1).truncationMode(.middle)
                         .font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             .accessibilityElement(children: .combine)
-            .help(summary.explanation)
+            .help(hidden || model.quotaOrder == .manual ? summary.explanation :
+                model.orderingBasis(provider) == nil
+                    ? "Only available quotas with a fresh reading for this period can be ranked. Reset soonest also needs a reset date. Spending budgets stay separate."
+                    : detail(provider, summary: summary) + " · Dock shows " + summary.explanation)
         }
     }
 
-    @ViewBuilder private func controls(_ provider: UsageProvider, hidden: Bool) -> some View {
+    @ViewBuilder private func choices(_ provider: UsageProvider, hidden: Bool) -> some View {
         HStack(spacing: 12) {
             if model.dockAccount(for: provider).canChoose(in: provider) {
                 accountPicker(provider)
@@ -166,7 +211,9 @@ struct ProviderSettings: View {
         .fixedSize(horizontal: false, vertical: true)
         .controlSize(.regular)
         .opacity(hidden ? 0.8 : 1)
-        Divider().frame(height: 20)
+    }
+
+    private func visibility(_ provider: UsageProvider) -> some View {
         Toggle(
             "Show \(ProviderStyle.title(provider))",
             isOn: Binding(

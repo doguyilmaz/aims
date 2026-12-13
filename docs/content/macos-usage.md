@@ -49,7 +49,7 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 
 | You want to… | Where |
 | --- | --- |
-| Provider order | Settings → Providers → Reorder |
+| Provider order | Settings → Providers → Order |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
 | Screen, edge, size and position | Settings → Edge Dock → Placement |
 | Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
@@ -65,7 +65,16 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Check shared folders and integrations | Settings → Health → Checks |
 | Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
-In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. **Reorder** reveals the arrows. Moving a provider takes effect immediately.
+In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. In **Manual**, use **Reorder** to move a provider with the arrows or by dragging.
+
+### Order providers by quota
+
+Choose **Least remaining**, **Most remaining** or **Reset soonest** in **Providers → Order**. The overview and Edge Dock follow this order. **Manual** restores your saved positions. The setting only changes presentation. It makes no provider requests and leaves account switching and the menu bar warning unchanged.
+
+- **Weekly or monthly** uses each account's weekly window first and falls back to monthly when there is no weekly window. You can also choose a single period. The Dock ring keeps its own limit selection.
+- With **All accounts**, the best matching account determines the provider's position. Select an account to use only its reading. Equal percentages favor earlier resets, then your manual order.
+- Missing, stale, paused and exhausted readings go last. A blocked five-hour window still excludes an account from weekly ranking. After a reset, Aims waits for a fresh reading. Dollar budgets stay separate. **Reset soonest** requires a future reset date. While you inspect the Dock or overview, readings update in place.
+- With local analytics enabled, **Analytics → Capacity** shares the order and period settings and ranks accounts individually, including hidden providers. Unranked rows keep their tightest reading. A forecast appears only with the window it describes.
 
 In **Settings → Accounts → Profiles**, filter the list by provider, name or email. For example, type `codex work` to find the work profile under Codex. **Needs attention** narrows the results to sign-in, identity, verification and update issues. Filtering only affects which rows you see.
 

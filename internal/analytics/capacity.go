@@ -26,7 +26,11 @@ type Capacity struct {
 	Balance, Identity, WindowSet   string
 	Observed, Reset, Limit         int64
 	Remaining, Pace                *float64
-	Amount                         *meter.Amount `json:",omitempty"`
+	// Preserve the reported windows for display sorting. The limiting window
+	// above remains authoritative for readiness and forecasts.
+	Windows         []tool.Window `json:",omitempty"`
+	RefreshInterval int           `json:",omitempty"`
+	Amount          *meter.Amount `json:",omitempty"`
 }
 
 func ms(t time.Time) int64 {
@@ -93,6 +97,8 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 				if routable && w.ModelScoped() {
 					continue
 				}
+				c.Windows = append(c.Windows, w)
+				c.RefreshInterval = p.RefreshInterval
 				windowKeys = append(windowKeys, fmt.Sprintf("%q:%q", w.ID, w.Label))
 				if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
 					fresh = false
@@ -137,6 +143,8 @@ func (out *Report) capacity(s usage.Snapshot, cfg *config.Config, state config.S
 				} else if r.ErrorKind == "signIn" || p.ErrorKind == "signIn" {
 					c.State = "sign in"
 				}
+			} else if !routable && r.OrderBlocked {
+				c.State = "held"
 			} else if limited {
 				c.State = "limited"
 			} else if !unknown && c.Remaining != nil {

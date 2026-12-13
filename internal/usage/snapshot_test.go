@@ -206,3 +206,76 @@ func TestSnapshotOnlyExportsUsageAndKeepsProfileIdentity(t *testing.T) {
 		t.Fatal("unknown reset balance became an empty balance")
 	}
 }
+
+func TestQuotaOrderExcludesProfilesBlockedByLocalState(t *testing.T) {
+	testutil.Sandbox(t)
+	names := []string{"held", "login", "resting", "near", "usable"}
+	if _, err := config.Update(func(c *config.Config) error {
+		for _, name := range names {
+			c.Tools["codex"].Profiles[name] = &config.Profile{Held: name == "held", WeeklyThreshold: 90}
+		}
+		c.Tools["codex"].Order = names
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if err := config.UpdateState("codex", name, func(ps *config.ProfileState) {
+			ps.NeedsLogin = name == "login"
+			if name == "resting" {
+				ps.Until = time.Now().Add(time.Hour)
+			}
+			pct := 45.0
+			if name == "near" {
+				pct = 90
+			}
+			ps.Usage = &config.Usage{At: time.Now(), Windows: []tool.Window{{Label: "7d", Percent: pct}, {Label: "Model 7d", Percent: 100}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Load("codex")
+	if err != nil || len(s.Providers[0].Rows) != len(names) {
+		t.Fatal(s, err)
+	}
+	for _, row := range s.Providers[0].Rows {
+		if row.OrderBlocked != (row.ID != "usable") || len(row.Windows) != 2 {
+			t.Fatal(row)
+		}
+	}
+}
+
+func TestHeldMeterQuotaIsPreservedButNotRanked(t *testing.T) {
+	testutil.Sandbox(t)
+	for _, id := range []string{"opencode", "grok"} {
+		store := meter.Store{Version: 1, Meters: map[string]*meter.Accounts{
+			id: {Order: []string{"work", "personal"}, Profiles: map[string]*meter.Profile{
+				"work": {Held: true}, "personal": {Existing: true},
+			}},
+		}}
+		if err := fsx.WriteJSON(filepath.Join(config.Home(), "meter-profiles.json"), store, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := meter.Reading{At: time.Now(), Rows: []meter.Row{{Name: "limit", Windows: []tool.Window{{Label: "7d", Percent: 75}}}}}
+		if err := fsx.WriteJSON(filepath.Join(config.Home(), "meters.json"), map[string]meter.Reading{id: r, id + "/work": r}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, held := range []bool{true, false} {
+			if !held {
+				m, _ := meter.ProfiledMeter(id)
+				if _, _, err := meter.Hold(m, "work", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := Load(id)
+			if err != nil || len(s.Providers[0].Rows) != 2 {
+				t.Fatal(s, err)
+			}
+			for _, row := range s.Providers[0].Rows {
+				if row.OrderBlocked != (held && row.Profile == "work") || len(row.Windows) != 1 || row.Windows[0].Percent != 75 {
+					t.Fatalf("%s: %+v", id, row)
+				}
+			}
+		}
+	}
+}

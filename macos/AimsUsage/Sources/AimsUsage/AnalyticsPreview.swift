@@ -112,11 +112,12 @@ extension TokenReport {
         }
         // The Dock and the Capacity page must use the same synthetic observation.
         for source in snapshot?.providers ?? [] {
+            let routable = ["claude", "codex"].contains(source.id)
             for row in source.rows {
-                let windows = row.windows ?? []
+                if routable && row.id.contains("/") { continue }
+                let windows = (row.windows ?? []).filter { !routable || $0.label.split(whereSeparator: \.isWhitespace).count <= 1 }
                 let tightest = windows.filter { $0.validPercent != nil }.max { $0.pct < $1.pct }
                 let remaining = tightest?.validPercent.map { max(0, 100 - $0) }
-                let routable = ["claude", "codex"].contains(source.id)
                 let state: String
                 if row.error != nil || source.error != nil || windows.contains(where: { $0.needsRefresh(at: now) }) {
                     state = "stale"
@@ -124,6 +125,8 @@ extension TokenReport {
                     state = "limited"
                 } else if remaining == nil || windows.contains(where: { $0.pctUnknown == true }) {
                     state = "unknown"
+                } else if row.orderBlocked == true {
+                    state = routable ? "limited" : "held"
                 } else if routable {
                     state = "ready"
                     report.Ready += 1
@@ -136,7 +139,7 @@ extension TokenReport {
                 report.Capacity.append(.init(
                     Account: account, Source: row.source ?? "preview", State: state,
                     Window: tightest?.label ?? "", Observed: Int64((row.observedAt?.timeIntervalSince1970 ?? 0) * 1000),
-                    Reset: reset, Limit: limit < reset ? limit : 0, Remaining: remaining, Pace: pace, Balance: balance, Amount: row.amount))
+                    Reset: reset, Limit: limit < reset ? limit : 0, Remaining: remaining, Pace: pace, Balance: balance, Amount: row.amount, Windows: windows, RefreshInterval: source.refreshInterval))
             }
         }
         report.Live = [
