@@ -1,6 +1,6 @@
 ---
 title: Aims Usage for macOS
-description: Set up the menu-bar overview and Edge Dock, choose accounts and read your limits.
+description: Monitor Claude Code, Codex, Kiro, Grok, Antigravity and OpenCode usage in the macOS menu bar. Compare ten Edge Dock layouts and choose which limits to show.
 weight: 9
 ---
 

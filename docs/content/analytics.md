@@ -1,6 +1,6 @@
 ---
 title: Local analytics
-description: Token history, account capacity, reference pricing and budgets on this machine.
+description: Track token usage by model, project, session or account. Check cache hit rates, estimated API costs and budgets using local logs.
 weight: 29
 ---
 

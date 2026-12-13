@@ -1,0 +1,6 @@
+{{- $head := partial "hextra-head.html" . -}}
+{{- if .IsHome -}}
+  {{- /* Hextra uses the short navbar brand for the home title. */ -}}
+  {{- $head = replaceRE "(?s)<title>.*?</title>" (printf "<title>%s</title>" (.Title | htmlEscape)) $head 1 -}}
+{{- end -}}
+{{- $head | safeHTML -}}

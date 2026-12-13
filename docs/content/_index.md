@@ -1,7 +1,7 @@
 ---
-title: aims
+title: Aims – Claude Code and Codex Account Switcher
 linkTitle: Start here
-description: Resume a Claude Code or Codex conversation on another account when you hit a limit. Track quotas, reset times and token usage on your machine.
+description: Switch accounts automatically when you hit a limit in Claude Code or Codex. Track token usage, quotas and resets from the CLI or macOS menu bar.
 type: docs
 cascade:
   type: docs

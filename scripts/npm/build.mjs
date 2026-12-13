@@ -104,11 +104,11 @@ writeFileSync(
     {
       name,
       version,
-      description: 'Switch Claude Code and Codex accounts, resume shared sessions and check quotas and token usage from your terminal.',
+      description: 'CLI account switcher and token usage tracker for Claude Code and Codex. Automatically resume shared sessions on another account when you hit a limit.',
       license: 'MIT',
       homepage: 'https://aims.doguyilmaz.com',
       repository: { type: 'git', url: 'git+https://github.com/doguyilmaz/aims.git' },
-      keywords: ['claude-code', 'codex', 'multi-account', 'failover', 'token-usage', 'usage-monitor', 'mcp', 'cli'],
+      keywords: ['claude-code', 'codex', 'account-switcher', 'multi-account', 'failover', 'token-usage', 'usage-monitor', 'mcp', 'cli'],
       bin: { aims: 'bin/aims.js' },
       files: ['bin'],
       os: [...oses],
