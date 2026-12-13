@@ -27,14 +27,17 @@ struct DockStripGrip: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) { move(event, save: false) }
 
         override func mouseUp(with event: NSEvent) {
-            if model?.movingStrip == true { move(event, save: true) }
+            if model?.movingStrip == true {
+                move(event, save: true)
+                model?.finishStripMove()
+            }
             grab = nil
             NSCursor.openHand.set()
         }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if newWindow == nil, let model, model.movingStrip {
-                model.moveStrip(to: CGPoint(x: model.edgeDockPosition, y: model.edgeDockLift), save: true)
+            if newWindow == nil, grab != nil {
+                model?.finishStripMove()
                 grab = nil
             }
             super.viewWillMove(toWindow: newWindow)

@@ -203,3 +203,26 @@ import Testing
     #expect(text.contains("5h 0% used · resets in 1h"))
     #expect(text.contains("7d 0% used · resets in 2d"))
 }
+
+@MainActor @Test func interruptedStripMovePersistsOnceWithoutReenteringLayout() throws {
+    let name = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in throw CancellationError() })
+    model.edgeDockStyle = .horizontal
+    var updates = 0
+    model.dockPositionDidChange = { updates += 1 }
+    model.moveStrip(to: CGPoint(x: 0.38, y: 0.42), save: false)
+    #expect(model.movingStrip)
+    model.finishStripMove()
+    model.finishStripMove()
+    #expect(!model.movingStrip)
+    #expect(updates == 1)
+    #expect(defaults.double(forKey: "edgeDockHorizontalPosition") == 0.38)
+    #expect(defaults.double(forKey: "edgeDockLift") == 0.42)
+    model.moveStrip(to: CGPoint(x: 0.8, y: 0.7), save: false)
+    model.edgeDockStyle = .slim
+    #expect(!model.movingStrip)
+    #expect(defaults.double(forKey: "edgeDockHorizontalPosition") == 0.8)
+    #expect(defaults.double(forKey: "edgeDockLift") == 0.7)
+}

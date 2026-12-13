@@ -176,14 +176,20 @@ final class UsageModel {
     @ObservationIgnored private(set) var movingStrip = false
 
     func moveStrip(to position: CGPoint, save: Bool) {
-        movingStrip = !save
+        movingStrip = true
         horizontalPosition = EdgeDockLayout.normalizedPosition(position.x)
         stripLift = EdgeDockLayout.normalizedPosition(position.y)
-        if save {
-            pathDefaults.set(horizontalPosition, forKey: "edgeDockHorizontalPosition")
-            pathDefaults.set(stripLift, forKey: "edgeDockLift")
-        }
+        if save { finishStripMove() }
         dockPositionDidChange?()
+    }
+
+    // A disappearing display can interrupt the drag before mouseUp. Persist the
+    // last position without triggering a layout pass while tearing down the Dock.
+    func finishStripMove() {
+        guard movingStrip else { return }
+        movingStrip = false
+        pathDefaults.set(horizontalPosition, forKey: "edgeDockHorizontalPosition")
+        pathDefaults.set(stripLift, forKey: "edgeDockLift")
     }
 
     var edgeDockPosition: Double {
@@ -208,7 +214,7 @@ final class UsageModel {
     }
     var edgeDockStyle: EdgeDockStyle {
         didSet {
-            movingStrip = false
+            finishStripMove()
             pathDefaults.set(edgeDockStyle.rawValue, forKey: "edgeDockStyle")
             dockConfigurationDidChange?()
         }

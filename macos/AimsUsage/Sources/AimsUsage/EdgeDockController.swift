@@ -116,6 +116,7 @@ final class EdgeDockController: NSObject {
         if visible && !shuttingDown {
             update()
         } else {
+            model?.finishStripMove()
             presentationGeneration += 1
             hasPresented = false
             expanded = false
