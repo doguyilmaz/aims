@@ -118,7 +118,9 @@ func updateMCP(ctx context.Context, a tool.Adapter, h tool.Home, server tool.MCP
 		}
 		_, err = a.UnregisterMCP(ctx, h, server.Name)
 	}
-	if err == nil {
+	if refresh, ok := a.(tool.MCPRefresher); ok && !replace {
+		err = refresh.RefreshMCP(ctx, h, server)
+	} else if err == nil {
 		err = a.RegisterMCP(ctx, h, server)
 	}
 	if err != nil && backup != "" {

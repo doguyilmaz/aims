@@ -53,7 +53,9 @@ func Execute(version string) int {
 	root.SetArgs(args)
 	var notice *updateNotice
 	cmd, _, _ := root.Find(args)
-	local := cmd != nil && cmd.Name() == "tokens"
+	local := cmd != nil && (cmd.Name() == "tokens" || cmd.Name() == "setup" && slices.ContainsFunc(args, func(arg string) bool {
+		return arg == "--refresh" || strings.HasPrefix(arg, "--refresh=")
+	}))
 	if !local {
 		notice = startUpdateCheck(ctx, version, args)
 		startAppUpdate(root, version, args, notice == nil)

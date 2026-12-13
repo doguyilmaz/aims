@@ -77,18 +77,21 @@ struct DockSummary {
     init(
         provider: UsageProvider, now: Date, globalError: String? = nil,
         focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
-        deadlines: [ResetDeadline] = [], resetThresholds: DockResetThresholds = .standard
+        deadlines: [ResetDeadline] = [], resetThresholds: DockResetThresholds = .standard,
+        ranked: (row: UsageRow, point: QuotaPoint)? = nil
     ) {
         let rows = account.rows(in: provider)
-        let rowIDs = Set(rows.map(\.id))
-        let relevantDeadlines = account == .all ? deadlines : deadlines.filter { rowIDs.contains($0.rowID) }
+        let readingRows = ranked.map { [$0.row] } ?? rows
+        let rowIDs = Set(readingRows.map(\.id))
+        let relevantDeadlines = account == .all && ranked == nil ? deadlines : deadlines.filter { rowIDs.contains($0.rowID) }
         resetAlert = DockResetAlert(
             deadlines: relevantDeadlines, providerID: provider.id, account: .all, now: now, thresholds: resetThresholds)
         deadlineNote = resetAlert.map { "\($0.deadline.rowID) · \($0.note(now: now))" }
+        let focus = ranked.map { DockWindowFocus.window($0.point.label) } ?? focus
         self.focus = focus
         self.valueMode = valueMode
-        self.account = account
-        accountTitle = account.title(in: provider)
+        self.account = ranked.map { .account($0.row.id) } ?? account
+        accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
         let providerFailure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
         let worstRow = rows.filter { $0.issue != nil }
             .max { $0.issue! < $1.issue! }
@@ -103,7 +106,7 @@ struct DockSummary {
             reading = .unavailable("Selected account \(id) is not reported. Choose an account or All in Dock options.")
             return
         }
-        let readings = rows.filter { row in
+        let readings = readingRows.filter { row in
             row.observedAt.map { $0 <= now.addingTimeInterval(60) } ?? true
         }.flatMap { row in
             let state = ReadingState(row: row, provider: provider, now: now)

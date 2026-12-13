@@ -55,3 +55,20 @@ func TestUpgradesKeepHomebrewToTheOnePackage(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeRefreshesWithTheInstalledLauncher(t *testing.T) {
+	dir := t.TempDir()
+	launcher := filepath.Join(dir, "new aims")
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile(launcher, []byte(`#!/bin/sh
+[ "$*" = "setup --refresh" ] && [ "$AIMS_NO_APP_UPDATE" = 1 ] && [ "$AIMS_NO_UPDATE_CHECK" = 1 ] && echo refreshed > "$HOME/result"
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshAfterUpgrade(t.Context(), launcher, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "result")); err != nil || string(b) != "refreshed\n" {
+		t.Fatal(err)
+	}
+}

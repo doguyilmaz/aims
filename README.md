@@ -68,12 +68,14 @@ Already selected the **MCP server and skill** in `aims init`? Restart the client
 | Claude Code | `aims setup --tools claude` |
 | Codex | `aims setup --tools codex` |
 
+The CLI includes the server. You can run `aims mcp` over stdio without a checkout or a skill. For MCP alone use `aims setup --tools codex --no-skill` (or replace `codex` with `claude`). Run `aims update` to upgrade and refresh existing integrations, or `aims setup --refresh` for local maintenance only.
+
 Restart the client and run `aims doctor --check` to inspect the configuration. The [skill](skills/aims/SKILL.md) explains when to use the tools. The [MCP server](docs/content/ai-integration.md#mcp-server) lets the client check account status, switch profiles and run tasks that can consume quota.
 
 <details>
 <summary>Install through the Claude Code or Codex plugin manager instead</summary>
 
-Both plugins bundle the skill and MCP server. The client must be able to find `aims` on its PATH. Skip these steps if you already use the setup method above. Run the commands for your client in a terminal.
+Both plugins include the skill and an MCP configuration that starts the installed CLI. The client must be able to find `aims` on its PATH. Skip these steps if you already use the setup method above. Run the commands for your client in a terminal.
 
 ### Claude Code
 

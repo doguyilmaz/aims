@@ -395,3 +395,35 @@ func TestAnalyzerActivity(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshOnlyManagedRegistrations(t *testing.T) {
+	h := tool.Home{Dir: t.TempDir()}
+	p := filepath.Join(h.Dir, "config.toml")
+	s := tool.MCPServer{Name: "aims", Command: []string{"aims", "mcp"}, Env: []string{"AIMS_HOME", "AIMS_RUN"}, Timeout: 3660 * time.Second}
+	const base = "[mcp_servers.aims]\ncommand = 'aims'\nargs = ['mcp']\n"
+	a := New()
+	if err := a.RefreshMCP(t.Context(), h, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("created a new registration")
+	}
+	for _, cfg := range []string{base + "enabled = false", base + "env_vars = ['OTHER']", base + "env_vars = []", base + "tool_timeout_sec = 99", strings.Replace(base, "'aims'", "'different'", 1), strings.Replace(base, "'mcp'", "'run'", 1)} {
+		testutil.Write(t, p, cfg)
+		if err := a.RefreshMCP(t.Context(), h, s); err != tool.ErrCustomMCP || testutil.Read(t, p) != cfg {
+			t.Fatalf("changed custom registration: %v", err)
+		}
+	}
+	for _, cfg := range []string{base, base + "env_vars = ['AIMS_HOME']\n"} {
+		testutil.Write(t, p, cfg+"[mcp_servers.other]\ncommand = 'keep'\n")
+		for range 2 {
+			if err := a.RefreshMCP(t.Context(), h, s); err != nil {
+				t.Fatal(err)
+			}
+			out := testutil.Read(t, p)
+			if strings.Count(out, "env_vars") != 1 || !strings.Contains(out, "AIMS_RUN") || !strings.Contains(out, "tool_timeout_sec = 3660") || !strings.Contains(out, "command = 'keep'") {
+				t.Fatal(out)
+			}
+		}
+	}
+}

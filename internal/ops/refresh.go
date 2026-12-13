@@ -2,6 +2,8 @@ package ops
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,8 +13,8 @@ import (
 	"github.com/doguyilmaz/aims"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
-	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tools"
 )
 
 // OnPath reports whether this is the aims on PATH. Only that one brings
@@ -52,33 +54,92 @@ func Refresh(ctx context.Context, a tool.Adapter) {
 }
 
 func refreshInstalled(ctx context.Context, a tool.Adapter) {
-	// Automatic maintenance shares the lifecycle lock with setup, logout,
-	// purge and clean. A saved Home must not outlive removal and recreate it.
-	_ = profileOperation(func() error {
-		refresh(ctx, a)
-		return nil
-	})
+	_, _ = refreshAdapters(ctx, []tool.Adapter{a})
 }
 
-func refresh(ctx context.Context, a tool.Adapter) {
-	cfg, err := config.Load()
-	if err != nil || cfg.Tools[a.ID()].Hub == "" {
-		return
+// RefreshIntegrations updates only previously installed integrations.
+func RefreshIntegrations(ctx context.Context, ids []tool.ID) ([]Step, error) {
+	var adapters []tool.Adapter
+	for _, id := range idsOrAll(ids) {
+		adapters = append(adapters, tools.Get(id))
 	}
-	for _, h := range IntegrationHomes(cfg, a, a.Layout().SkillsDir) {
-		if dir := a.Layout().SkillsDir; dir != "" {
+	return refreshAdapters(ctx, adapters)
+}
+
+func refreshAdapters(ctx context.Context, adapters []tool.Adapter) ([]Step, error) {
+	var steps []Step
+	err := profileOperation(func() error {
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		for _, a := range adapters {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if cfg.Tools[a.ID()].Hub == "" {
+				continue
+			}
+			steps = append(steps, refreshSkills(cfg, a)...)
+			steps = append(steps, refreshServers(ctx, cfg, a)...)
+		}
+		return nil
+	})
+	return steps, err
+}
+
+func refreshSkills(cfg *config.Config, a tool.Adapter) []Step {
+	var steps []Step
+	if dir := a.Layout().SkillsDir; dir != "" {
+		for _, h := range IntegrationHomes(cfg, a, dir) {
 			p := filepath.Join(h.Dir, dir, "aims", "SKILL.md")
-			if b, err := os.ReadFile(p); err == nil && string(b) != aims.Skill {
-				_ = writeSkill(p, []byte(aims.Skill))
+			if externallyManaged(p) {
+				continue
 			}
+			b, err := os.ReadFile(p)
+			if os.IsNotExist(err) || err == nil && string(b) == aims.Skill {
+				continue
+			}
+			if err == nil && !bundledSkill(b) {
+				steps = append(steps, Step{Tool: a.ID(), What: "kept customized skill", Target: fsx.Tildify(p)})
+				continue
+			}
+			if err == nil {
+				err = writeSkill(p, []byte(aims.Skill))
+			}
+			steps = append(steps, Step{Tool: a.ID(), What: "skill", Target: fsx.Tildify(p), Err: err})
 		}
 	}
-	if au, ok := a.(tool.MCPAuditor); ok && profiles.Bin(a) != "" {
-		server := MCPServer()
-		for _, h := range MCPHomes(cfg, a) {
-			if missing, err := au.MCPMissing(h, server); err == nil && len(missing) > 0 {
-				_ = updateMCP(ctx, a, h, server, false)
+	return steps
+}
+
+func refreshServers(ctx context.Context, cfg *config.Config, a tool.Adapter) []Step {
+	var steps []Step
+	au, ok := a.(tool.MCPAuditor)
+	if !ok {
+		return nil
+	}
+	server := MCPServer()
+	for _, h := range MCPHomes(cfg, a) {
+		if locator, ok := a.(tool.MCPConfigLocator); ok && externallyManaged(locator.MCPConfigPath(h)) {
+			continue
+		}
+		missing, err := au.MCPMissing(h, server)
+		if err == nil && len(missing) == 0 {
+			continue
+		}
+		if err == nil {
+			if _, local := a.(tool.MCPRefresher); !local && h.Bin == "" {
+				err = fmt.Errorf("CLI unavailable; check PATH or %s", a.Layout().BinEnv)
+			} else {
+				err = updateMCP(ctx, a, h, server, false)
 			}
 		}
+		if errors.Is(err, tool.ErrCustomMCP) {
+			steps = append(steps, Step{Tool: a.ID(), What: "kept customized MCP entry", Target: label(h)})
+			continue
+		}
+		steps = append(steps, Step{Tool: a.ID(), What: "MCP server", Target: label(h), Err: err})
 	}
+	return steps
 }

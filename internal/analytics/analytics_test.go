@@ -382,3 +382,45 @@ func TestCapacityKeepsHeldMeterProfilesOutOfRanking(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexCompactionContextSizeIsNotAnotherRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		request, compact      bool
+		total, input, skipped int
+	}{
+		{"recorded", true, true, 100, 0, 0},
+		{"no ledger", false, true, 100, 0, 1},
+		{"ordinary turn", true, false, 100, 0, 1},
+		{"changed cumulative", true, true, 200, 0, 1},
+		{"conflicting components", true, true, 100, 8, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stream{}
+			add := func(kind, payload string) {
+				s.parse([]byte(fmt.Sprintf(`{"type":%q,"timestamp":"2026-11-01T02:03:05Z","payload":%s}`, kind, payload)), "codex", true)
+			}
+			add("session_meta", `{"id":"session"}`)
+			add("turn_context", `{"turn_id":"a"}`)
+			add("event_msg", `{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"output_tokens":0},"last_token_usage":{"input_tokens":100,"output_tokens":0}}}`)
+			add("turn_context", `{"turn_id":"b"}`)
+			if tc.request {
+				add("token_usage_record", `{"response_id":"r","usage":{"input_tokens":80,"cached_input_tokens":70,"output_tokens":10,"total_tokens":90}}`)
+			}
+			if tc.compact {
+				add("compacted", "{}")
+			}
+			add("turn_context", `{"turn_id":"c"}`)
+			add("event_msg", fmt.Sprintf(`{"type":"token_count","info":{"total_token_usage":{"input_tokens":%d,"output_tokens":0},"last_token_usage":{"input_tokens":%d,"output_tokens":0,"total_tokens":30}}}`, tc.total, tc.input))
+			if s.Skipped != tc.skipped || s.PendingRequest {
+				t.Fatalf("skipped=%d pending=%t", s.Skipped, s.PendingRequest)
+			}
+			if tc.skipped == 0 {
+				add("event_msg", `{"type":"token_count","info":{"total_token_usage":{"input_tokens":105,"output_tokens":0},"last_token_usage":{"input_tokens":5,"output_tokens":0}}}`)
+				if len(s.Rows) != 3 || s.Rows[1].Total() != 90 || s.Rows[2].Total() != 5 || s.Skipped != 0 {
+					t.Fatal(s)
+				}
+			}
+		})
+	}
+}

@@ -206,6 +206,36 @@ var (
 // RegisterMCP uses Codex to add a new entry. For an existing entry, it only
 // updates the environment allowlist and tool timeout managed by aims.
 func (a *Adapter) RegisterMCP(ctx context.Context, h tool.Home, s tool.MCPServer) error {
+	return a.configureMCP(ctx, h, s, true)
+}
+
+func (a *Adapter) RefreshMCP(ctx context.Context, h tool.Home, s tool.MCPServer) error {
+	return a.configureMCP(ctx, h, s, false)
+}
+
+func managedRegistration(entry map[string]any, s tool.MCPServer) bool {
+	args, _ := entry["args"].([]any)
+	if len(s.Command) != 2 || entry["command"] != s.Command[0] || len(args) != 1 || args[0] != s.Command[1] || entry["url"] != nil || entry["enabled"] == false {
+		return false
+	}
+	if timeout := entry["tool_timeout_sec"]; timeout != nil && timeout != int64(s.Timeout.Seconds()) && timeout != s.Timeout.Seconds() {
+		return false
+	}
+	if entry["env_vars"] == nil {
+		return true
+	}
+	env, ok := entry["env_vars"].([]any)
+	if !ok {
+		return false
+	}
+	// The previous bundled allowlist predates AIMS_RUN.
+	if len(env) == len(s.Env)-1 && slices.Contains(s.Env, "AIMS_RUN") && !slices.Contains(env, any("AIMS_RUN")) {
+		env = append(env, "AIMS_RUN")
+	}
+	return len(env) == len(s.Env) && !slices.ContainsFunc(s.Env, func(name string) bool { return !slices.Contains(env, any(name)) })
+}
+
+func (a *Adapter) configureMCP(ctx context.Context, h tool.Home, s tool.MCPServer, install bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -213,6 +243,14 @@ func (a *Adapter) RegisterMCP(ctx context.Context, h tool.Home, s tool.MCPServer
 	b, entry, err := readMCPConfig(path, s.Name)
 	if err != nil {
 		return err
+	}
+	if !install {
+		if entry == nil {
+			return nil
+		}
+		if !managedRegistration(entry, s) {
+			return tool.ErrCustomMCP
+		}
 	}
 	if entry == nil {
 		if _, err := runMCP(ctx, h, append([]string{"mcp", "add", s.Name, "--"}, s.Command...), alreadyRe); err != nil {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/desktop"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/release"
 	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/ui"
@@ -27,17 +28,25 @@ import (
 
 func newUpgradeCmd(version string) *cobra.Command {
 	var check bool
+	var launcher string
 	cmd := &cobra.Command{
 		Use:     "upgrade",
 		Aliases: []string{"update"},
 		Short:   "Upgrade aims with the tool that installed it",
 		Long: "aims never overwrites its own binary. It finds out how it was installed\n" +
 			"(Homebrew, Scoop, npm or go install) and runs that tool's upgrade; a copy from\n" +
-			"the install script gets the command that installs the new release.",
+			"the install script gets the command that installs the new release.\n" +
+			"The aims on PATH then refreshes installed skills and managed MCP settings.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			exe, _ := os.Executable()
 			exe, _ = filepath.EvalSymlinks(exe)
+			if !check && ops.OnPath() {
+				launcher, _ = exec.LookPath("aims")
+				if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(launcher), ".cmd") {
+					launcher = exe
+				}
+			}
 			method := release.Detect(exe, goBin(), fsx.Real(release.ScriptDir(runtime.GOOS, fsx.Home())))
 			latest, err := release.Default(release.CacheDir()).Latest(cmd.Context(), true)
 			if method == release.UsageApp {
@@ -91,6 +100,12 @@ func newUpgradeCmd(version string) *cobra.Command {
 			}
 			ui.Done("upgraded")
 			return upgradeApp(cmd, latest, check, true)
+		},
+		PostRunE: func(cmd *cobra.Command, _ []string) error {
+			if check || launcher == "" {
+				return nil
+			}
+			return refreshAfterUpgrade(cmd.Context(), launcher, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "only show what would run")

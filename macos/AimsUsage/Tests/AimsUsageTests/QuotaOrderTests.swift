@@ -166,3 +166,47 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
         }
     }
 }
+
+@MainActor @Test func automaticDockLimitUsesRankedRowAndPeriodWithoutChangingPreferences() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let m = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let now = m.summaryDate
+    m.snapshot = try quotas(at: now)
+    let provider = try #require(m.displayProviders.first)
+    func ring() -> DockSummary { m.dockSummary(for: provider, now: now) }
+    #expect(ring().percent == 99)
+    m.quotaOrder = .least
+    #expect(ring().percent == 92)
+    #expect(ring().explanation.contains("Weekly"))
+    m.quotaOrder = .most
+    #expect(ring().percent == 23)
+    m.setDockFocus(.window("5h"), for: provider.id)
+    #expect(ring().percent == 94)
+    m.setDockFocus(.automatic, for: provider.id)
+    m.setDockAccount(.account("work"), for: provider)
+    m.quotaOrder = .least
+    #expect(ring().percent == 23)
+    m.setDockAccount(.all, for: provider)
+    m.quotaOrder = .manual
+    #expect(ring().percent == 99)
+    #expect(m.dockAccount(for: provider) == .all)
+    #expect(m.dockFocus(for: provider.id) == .automatic)
+}
+
+@MainActor @Test func rankedRingOnlyShowsResetAlertsForTheDisplayedAccount() throws {
+    let now = Date()
+    let provider = try #require(try quotas(at: now).providers.first)
+    let ranked = try #require(QuotaOrder.least.best(in: provider, account: .all, period: .long, now: now))
+    #expect(ranked.row.id == "home")
+    let work = ResetDeadline(id: "a", providerID: "claude", rowID: "work", title: "Work",
+                             date: now.addingTimeInterval(3600), banked: false)
+    let home = ResetDeadline(id: "b", providerID: "claude", rowID: "home", title: "Home",
+                             date: now.addingTimeInterval(172800), banked: true)
+    let summary = DockSummary(provider: provider, now: now, deadlines: [work, home], ranked: ranked)
+    #expect(summary.resetAlert?.deadline == home)
+    #expect(summary.deadlineNote?.hasPrefix("home · ") == true)
+    #expect(DockSummary(provider: provider, now: now, deadlines: [work], ranked: ranked).resetAlert == nil)
+    #expect(DockSummary(provider: provider, now: now, deadlines: [work, home]).resetAlert?.deadline == work)
+}
