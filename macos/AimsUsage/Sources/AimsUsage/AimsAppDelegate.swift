@@ -39,7 +39,7 @@ final class AimsAppDelegate: NSObject, NSApplicationDelegate {
             self?.overview.reposition()
         }
         model.dockPositionDidChange = { [weak self] in
-            self?.dock.update()
+            self?.dock.positionChanged()
             self?.overview.reposition()
         }
         model.dockBehaviorDidChange = { [weak self] in self?.dock.update() }

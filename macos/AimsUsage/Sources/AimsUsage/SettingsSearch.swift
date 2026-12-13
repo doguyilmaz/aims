@@ -50,7 +50,12 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
             Self(.placement, "Screen edge", "left right sağ sol kenar", .edge),
             Self(.placement, "Dock size", "mini standard boyut küçük", .size),
-            Self(.placement, "Vertical position", "center height konum yukarı aşağı hizala", .position),
+            Self(.placement, "Dock position", "vertical horizontal center height drag grip move sürükle konum yukarı aşağı hizala", .position),
+            Self(.appearance, "Dock layout", "style orbit silk pulse tempo bloom mosaic spotlight duo ribbon horizon slim rings bars countdown grid dual timed focus horizontal strip adaptive thin row bottom ince halka yatay ikili görünüm düzen", .dockStyle),
+            Self(.appearance, "Placement for this layout", "edge floating attached gap spacing inset compact balanced spacious boşluk kenar yapışık ayrık aralık", .floating),
+            Self(.appearance, "Keep Bloom expanded", "adaptive expand hover genişlet", .expanded),
+            Self(.appearance, "Opaque surface", "glass material transparency contrast cam opak şeffaflık", .opaque),
+            Self(.appearance, "Reduce motion", "animation hareket azalt", .motion),
             Self(.behavior, "Automatically hide Edge Dock", "hidden marker hover gizle işaretçi", .hide),
             Self(.behavior, "Pin Edge Dock", "always visible sabitle görünür", .pin),
             Self(.behavior, "Show used or remaining percentages", "values usage quota kalan yüzde kullanım", .percentages),
@@ -158,6 +163,7 @@ struct SettingsTopic: Identifiable, Equatable {
 
 enum SettingsTarget: Hashable {
     case login, menuBar, macDock, refresh, updates, profileFilter, thresholds
+    case dockStyle, floating, expanded, opaque, motion
     case dock, display, edge, size, position, hide, pin, percentages, dockTokens, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)

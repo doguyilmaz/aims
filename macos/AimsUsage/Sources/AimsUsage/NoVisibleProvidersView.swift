@@ -4,6 +4,7 @@ import SwiftUI
 struct NoVisibleProvidersView: View {
     let model: UsageModel
     var compact = false
+    var iconOnly = false
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -14,9 +15,9 @@ struct NoVisibleProvidersView: View {
             Button(action: showProviderSettings) {
                 VStack(spacing: 6) {
                     Image(systemName: symbol)
-                    Text(hidden ? "Hidden" : "Set up")
+                    if !iconOnly { Text(hidden ? "Hidden" : "Set up") }
                 }
-                .font(.system(size: 12)).foregroundStyle(.secondary).frame(height: 50)
+                .font(.system(size: 12)).foregroundStyle(.secondary).frame(height: iconOnly ? 26 : 50)
             }
             .buttonStyle(.plain)
             .help("\(title) · open Settings → Providers")

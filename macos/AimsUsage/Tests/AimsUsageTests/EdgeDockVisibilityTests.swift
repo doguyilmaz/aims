@@ -80,3 +80,36 @@ import Testing
     #expect(!peek.contains(CGPoint(x: 450, y: 400)))
     #expect(EdgeDockVisibility.region(peek: peek, children: []) == peek)
 }
+
+@MainActor @Test func floatingGapKeepsDockOpenOnlyBetweenMarkerAndDock() {
+    let screen = CGRect(x: -1280, y: 70, width: 1280, height: 720)
+    for (spacing, standard, mini) in [(EdgeDockSpacing.compact, 10, 8), (.balanced, 16, 12), (.spacious, 20, 16)] {
+        for size in EdgeDockSize.allCases {
+            let gap = size == .mini ? mini : standard
+            for (style, side) in [(EdgeDockStyle.slim, EdgeDockSide.right), (.slim, .left), (.horizontal, .left)] {
+                let metrics = DockMetrics(style: style, size: size, wide: false, spacing: spacing)
+                #expect(metrics.edgeGap == CGFloat(gap))
+                let dock = metrics.frame(in: screen, count: 6, side: side, position: 0.5)
+                let handle = EdgeDockLayout.handleFrame(
+                    for: dock, side: side, size: size, horizontal: style.horizontal, screen: screen, edgeGap: metrics.edgeGap)
+                func at(_ distance: CGFloat) -> CGPoint {
+                    if style.horizontal { return CGPoint(x: dock.midX, y: screen.minY + distance) }
+                    let x = side == .left ? screen.minX + distance : screen.maxX - distance
+                    return CGPoint(x: x, y: dock.midY)
+                }
+                func shown(_ distance: CGFloat, expanded: Bool) -> Bool {
+                    EdgeDockVisibility.shouldReveal(
+                        autoHide: true, expanded: expanded, pinned: false, pointer: at(distance),
+                        dock: dock, peek: nil, activation: handle)
+                }
+                #expect(shown(0.5, expanded: false))
+                for offset in 0...gap {
+                    #expect(shown(CGFloat(offset) + 0.5, expanded: true))
+                }
+                #expect(!shown(17, expanded: false))
+                let depth = style.horizontal ? dock.height : dock.width
+                #expect(!shown(CGFloat(gap) + depth + 15, expanded: true))
+            }
+        }
+    }
+}

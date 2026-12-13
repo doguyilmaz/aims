@@ -165,11 +165,44 @@ final class UsageModel {
         }
     }
 
-    var edgeDockPosition = EdgeDockLayout.normalizedPosition(
-        UserDefaults.standard.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
-    {
-        didSet {
-            UserDefaults.standard.set(EdgeDockLayout.normalizedPosition(edgeDockPosition), forKey: "edgeDockPosition")
+    private var verticalPosition: Double
+    private var horizontalPosition: Double
+    private var stripLift: Double
+    var edgeDockLift: Double {
+        get { stripLift }
+        set { moveStrip(to: CGPoint(x: horizontalPosition, y: newValue), save: true) }
+    }
+
+    @ObservationIgnored private(set) var movingStrip = false
+
+    func moveStrip(to position: CGPoint, save: Bool) {
+        movingStrip = true
+        horizontalPosition = EdgeDockLayout.normalizedPosition(position.x)
+        stripLift = EdgeDockLayout.normalizedPosition(position.y)
+        if save { finishStripMove() }
+        dockPositionDidChange?()
+    }
+
+    // A disappearing display can interrupt the drag before mouseUp. Persist the
+    // last position without triggering a layout pass while tearing down the Dock.
+    func finishStripMove() {
+        guard movingStrip else { return }
+        movingStrip = false
+        pathDefaults.set(horizontalPosition, forKey: "edgeDockHorizontalPosition")
+        pathDefaults.set(stripLift, forKey: "edgeDockLift")
+    }
+
+    var edgeDockPosition: Double {
+        get { edgeDockStyle.horizontal ? horizontalPosition : verticalPosition }
+        set {
+            let position = EdgeDockLayout.normalizedPosition(newValue)
+            if edgeDockStyle.horizontal {
+                horizontalPosition = position
+                pathDefaults.set(position, forKey: "edgeDockHorizontalPosition")
+            } else {
+                verticalPosition = position
+                pathDefaults.set(position, forKey: "edgeDockPosition")
+            }
             dockPositionDidChange?()
         }
     }
@@ -178,6 +211,51 @@ final class UsageModel {
             UserDefaults.standard.set(edgeDockSide.rawValue, forKey: "edgeDockSide")
             dockConfigurationDidChange?()
         }
+    }
+    var edgeDockStyle: EdgeDockStyle {
+        didSet {
+            finishStripMove()
+            pathDefaults.set(edgeDockStyle.rawValue, forKey: "edgeDockStyle")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockSpacing: EdgeDockSpacing {
+        didSet {
+            pathDefaults.set(edgeDockSpacing.rawValue, forKey: "edgeDockSpacing")
+            if edgeDockFloating { dockConfigurationDidChange?() }
+        }
+    }
+    private var floatingOverrides: [String: Bool]
+    func floats(_ style: EdgeDockStyle) -> Bool {
+        floatingOverrides[style.rawValue] ?? style.floatsByDefault
+    }
+    var edgeDockFloating: Bool {
+        get { floats(edgeDockStyle) }
+        set {
+            floatingOverrides[edgeDockStyle.rawValue] = newValue == edgeDockStyle.floatsByDefault ? nil : newValue
+            pathDefaults.set(floatingOverrides, forKey: "edgeDockFloatingOverrides")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockExpanded: Bool {
+        didSet {
+            pathDefaults.set(edgeDockExpanded, forKey: "edgeDockExpanded")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockOpaque: Bool {
+        didSet {
+            pathDefaults.set(edgeDockOpaque, forKey: "edgeDockOpaque")
+            dockConfigurationDidChange?()
+        }
+    }
+    var edgeDockReduceMotion: Bool {
+        didSet { pathDefaults.set(edgeDockReduceMotion, forKey: "edgeDockReduceMotion") }
+    }
+    var dockMetrics: DockMetrics {
+        DockMetrics(
+            style: edgeDockStyle, size: edgeDockSize, wide: edgeDockExpanded || dockProvider != nil,
+            floatingOverride: edgeDockFloating, lift: stripLift, spacing: edgeDockSpacing)
     }
     var edgeDockSize: EdgeDockSize {
         didSet {
@@ -304,6 +382,17 @@ final class UsageModel {
         providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
         hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
+        verticalPosition = EdgeDockLayout.normalizedPosition(
+            pathDefaults.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
+        stripLift = EdgeDockLayout.normalizedPosition(pathDefaults.double(forKey: "edgeDockLift"))
+        horizontalPosition = EdgeDockLayout.normalizedPosition(
+            pathDefaults.object(forKey: "edgeDockHorizontalPosition") as? Double ?? 0.5)
+        edgeDockStyle = EdgeDockStyle(rawValue: pathDefaults.string(forKey: "edgeDockStyle") ?? "") ?? .rings
+        edgeDockSpacing = EdgeDockSpacing(rawValue: pathDefaults.string(forKey: "edgeDockSpacing") ?? "") ?? .balanced
+        floatingOverrides = pathDefaults.dictionary(forKey: "edgeDockFloatingOverrides") as? [String: Bool] ?? [:]
+        edgeDockExpanded = pathDefaults.bool(forKey: "edgeDockExpanded")
+        edgeDockOpaque = pathDefaults.bool(forKey: "edgeDockOpaque")
+        edgeDockReduceMotion = pathDefaults.bool(forKey: "edgeDockReduceMotion")
         edgeDockSize = EdgeDockSize(rawValue: pathDefaults.string(forKey: "edgeDockSize") ?? "") ?? .standard
         showInDock = pathDefaults.bool(forKey: "showInDock")
         showDockTokens = pathDefaults.object(forKey: "showDockTokens") as? Bool ?? true

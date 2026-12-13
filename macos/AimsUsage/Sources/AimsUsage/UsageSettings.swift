@@ -49,16 +49,20 @@ struct UsageSettings: View {
                                 .padding(.top, 4)
                                 .accessibilityAddTraits(.isHeader)
                                 .selectionDisabled()
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
                         }
                         ForEach(section.pages, id: \.self) { destination in
                             NavigationLink(value: destination) {
                                 SettingsNavigationLabel(
                                     page: destination, needsAttention: destination == .checks && model.health.needsAttention)
                             }
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
                         }
                     }
-                }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                .environment(\.defaultMinListRowHeight, 26)
+                }.listStyle(.inset).scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 27)
                 Divider()
                 HStack(spacing: 8) {
                     Image(nsImage: AimsBrandMark.menuImage).frame(width: 22, height: 22)
@@ -216,7 +220,12 @@ struct UsageSettings: View {
             AnalyticsView(model: model, page: page, openCapacity: { open(.capacity) },
                           openActivity: { open(.activity) }, showingSearchResults: hasQuery)
         case .providers: ProviderSettings(model: model, reordering: $reorderingProviders)
-        case .dock: EdgeDockSettings(model: model, behavior: page == .behavior)
+        case .dock:
+            if page == .appearance {
+                DockAppearanceSettings(model: model)
+            } else {
+                EdgeDockSettings(model: model, behavior: page == .behavior)
+            }
         case .accounts:
             AccountsSettings(model: model, switching: page == .switching, filter: $profileFilter, showProfiles: showProfiles)
         case .health: HealthSettings(model: model, page: $page, showProfiles: showProfiles)

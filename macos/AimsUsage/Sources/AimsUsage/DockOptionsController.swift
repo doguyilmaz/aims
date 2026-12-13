@@ -10,7 +10,7 @@ final class DockOptionsController: NSObject, NSWindowDelegate {
 
     func show(
         model: UsageModel, providerID: String?, dock: CGRect, side: EdgeDockSide, screen: CGRect,
-        pointerY: CGFloat, openOverview: @escaping @MainActor () -> Void
+        pointerY: CGFloat, bottomX: CGFloat?, openOverview: @escaping @MainActor () -> Void
     ) {
         close()
         self.providerID = providerID
@@ -31,7 +31,7 @@ final class DockOptionsController: NSObject, NSWindowDelegate {
             guard self?.panel === panel else { return }
             self?.close()
         }
-        let maximumBodyHeight = max(0, screen.height - 24 - 43)
+        let maximumBodyHeight = max(0, DockOptionsLayout.maximumHeight(in: screen, dock: dock, bottomX: bottomX) - 43)
         panel.contentView = UsageRoundedHostingView(
             rootView: AnyView(
                 DockOptionsView(
@@ -42,11 +42,11 @@ final class DockOptionsController: NSObject, NSWindowDelegate {
                         guard self?.panel === panel else { return }
                         panel?.setFrame(
                             DockOptionsLayout.frame(
-                                in: screen, dock: dock, side: side, pointerY: pointerY, height: height),
+                                in: screen, dock: dock, side: side, pointerY: pointerY, height: height, bottomX: bottomX),
                             display: true)
                     })), cornerRadius: 12)
         panel.setFrame(
-            DockOptionsLayout.frame(in: screen, dock: dock, side: side, pointerY: pointerY, height: 343), display: true)
+            DockOptionsLayout.frame(in: screen, dock: dock, side: side, pointerY: pointerY, height: 343, bottomX: bottomX), display: true)
         visibilityDidChange?()
         panel.presentForInteraction()
     }

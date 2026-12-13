@@ -151,6 +151,7 @@ struct ProviderPeekView: View {
         .tint(ProviderStyle.tint(providerID))
         .environment(\.controlSize, isMini ? .mini : .regular)
         .usagePanelSurface(in: RoundedRectangle(cornerRadius: size.peekCornerRadius))
+        .dockPresentation(model)
         .onPreferenceChange(ContentHeightKey.self) { value in
             guard value > 0 else { return }
             if abs(contentHeight - value) > 0.5 { contentHeight = value }

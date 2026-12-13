@@ -52,6 +52,7 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Provider order | Settings → Providers → Order |
 | Account and limit per Dock indicator | Settings → Providers, or right-click a provider |
 | Screen, edge, size and position | Settings → Edge Dock → Placement |
+| Layout, opacity and motion | Edge Dock → Appearance |
 | Hide the Dock until needed | Edge Dock → Behavior → Automatically hide |
 | Used or Remaining | Edge Dock → Behavior, or Dock options |
 | Yellow and red reset warnings | Edge Dock → Behavior → Reset alerts |
@@ -66,6 +67,33 @@ Turn on **Settings → General → Open Aims Usage at login** to start the menu 
 | Change the aims executable, data folder or CLI search paths | Settings → Terminal |
 
 In **Settings → Providers**, each ring previews the Dock value for the selected account and limit. The limit menu lists windows reported by that account. A saved window that is missing shows a warning beside its name until you change the selection or the window returns. In **Manual**, use **Reorder** to move a provider with the arrows or by dragging.
+
+### Choose an Edge Dock layout
+
+Open **Settings → Edge Dock → Appearance** to preview and select a layout. For the narrowest Dock, choose **Silk**, then **Placement → Mini** (40 pt wide, or 48 pt in Standard). **Orbit** is the default.
+
+| Layout | What you see |
+| --- | --- |
+| Orbit | A ring and percentage for each provider |
+| Silk | Icons and thin bars, with the exact readings on hover |
+| Pulse | Percentages alongside icons, with a bar below each pair |
+| Tempo | A percentage and the time until that limit resets |
+| Bloom | A narrow column of rings that expands on hover or click |
+| Mosaic | Two columns of rings for shorter screens |
+| Spotlight | A larger reading above the list for the hovered or pinned provider |
+| Duo | A short and a longer limit from the same account when both are available |
+| Ribbon | A horizontal strip of rings and percentages |
+| Horizon | One detailed reading next to a horizontal row of rings |
+
+**Keep Bloom expanded** keeps values visible without hovering. **Opaque surface** gives the Dock and its details a solid background. **Reduce motion** turns off the Dock’s animated transitions. macOS accessibility preferences take priority.
+
+**Orbit**, **Tempo** and **Duo** start attached to the screen edge. The other layouts float with a small gap. Change **Attached** or **Floating** in Appearance for any layout. Aims remembers each choice separately.
+
+When **Floating** is selected, **Edge spacing** sets the gap for all floating layouts. **Balanced** is the default (16 pt in Standard, 12 pt in Mini). Choose **Compact** (10 pt or 8 pt) or **Spacious** (20 pt or 16 pt) to adjust it. Attached layouts stay flush with the edge.
+
+Drag the grip on the left of **Ribbon** or **Horizon** to place the strip anywhere on the selected display. In Attached mode, the strip slides along the bottom edge. **Placement** has position sliders and a **Bottom** button to return a floating strip to the bottom. The two strips share their position. A raised strip hides to a short marker at its saved location.
+
+**Placement** remembers the side Dock’s vertical position separately. Switching layouts keeps your chosen side, provider order, accounts and refresh schedule. Duo pairs current limits from one account. If two windows tie, the tooltip shows each reset separately. A single countdown requires an unambiguous match. A dash means the reset time is unavailable.
 
 ### Order providers by quota
 

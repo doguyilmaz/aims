@@ -26,6 +26,17 @@ private func search(_ query: String) -> [SettingsTopic] {
     #expect(search("RESET alerts").first?.target == .alerts)
     #expect(search("pin dock").first?.target == .pin)
     #expect(search("Dock size").first?.target == .size)
+    #expect(search("slim").first?.target == .dockStyle)
+    for style in EdgeDockStyle.allCases {
+        #expect(search(style.title).contains { $0.target == .dockStyle })
+    }
+    #expect(search("floating").first?.target == .floating)
+    #expect(search("balanced").first?.target == .floating)
+    #expect(search("boşluk").first?.target == .floating)
+    #expect(search("drag grip").first?.target == .position)
+    #expect(search("genişlet").first?.target == .expanded)
+    #expect(search("opak").first?.target == .opaque)
+    #expect(search("reduce motion").first?.target == .motion)
     #expect(search("   ").isEmpty)
     #expect(search("no-such-setting").isEmpty)
 }

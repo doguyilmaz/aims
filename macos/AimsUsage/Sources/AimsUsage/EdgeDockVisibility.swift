@@ -8,7 +8,14 @@ enum EdgeDockVisibility {
     ) -> Bool {
         if !autoHide || pinned || dockPinned || optionsPresented { return true }
         if !expanded { return activation.contains(pointer) }
-        return dock.insetBy(dx: -14, dy: -14).contains(pointer)
+        return contains(pointer, dock: dock, peek: peek, activation: activation)
+    }
+
+    static func contains(_ pointer: CGPoint, dock: CGRect, peek: CGRect?, activation: CGRect) -> Bool {
+        // Bridge just the space between the marker and an open Dock. Keep the
+        // original hit target when hidden and the same tolerance toward other apps.
+        dock.union(activation).contains(pointer)
+            || dock.insetBy(dx: -14, dy: -14).contains(pointer)
             || peek?.insetBy(dx: -14, dy: -14).contains(pointer) == true
     }
 

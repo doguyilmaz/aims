@@ -13,7 +13,7 @@ struct DockDisplayPicker: View {
             HStack(spacing: 12) {
                 DockDisplayPreview(
                     display: display, selected: true, side: model.edgeDockSide, size: model.edgeDockSize,
-                    position: model.edgeDockPosition, providerCount: model.displayProviders.count
+                    position: model.edgeDockPosition, providerCount: model.displayProviders.count, metrics: model.dockMetrics
                 ).frame(width: 82, height: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(display.name).fontWeight(.medium).lineLimit(1).help(display.name)

@@ -4,9 +4,10 @@ struct EdgeDockMarkerView: View {
     let style: EdgeDockMarkerStyle
     let side: EdgeDockSide
     let size: EdgeDockSize
+    var horizontal = false
 
     var body: some View {
-        let dimensions = style.visualSize(for: size)
+        let dimensions = style.visualSize(for: size, horizontal: horizontal)
         Group {
             switch style {
             case .line:
@@ -16,10 +17,10 @@ struct EdgeDockMarkerView: View {
                     .frame(width: dimensions.width, height: dimensions.height)
                     .usagePanelSurface(
                         in: UnevenRoundedRectangle(
-                            topLeadingRadius: side == .right ? 8 : 2,
-                            bottomLeadingRadius: side == .right ? 8 : 2,
-                            bottomTrailingRadius: side == .left ? 8 : 2,
-                            topTrailingRadius: side == .left ? 8 : 2))
+                            topLeadingRadius: horizontal ? 8 : (side == .right ? 8 : 2),
+                            bottomLeadingRadius: horizontal ? 2 : (side == .right ? 8 : 2),
+                            bottomTrailingRadius: horizontal ? 2 : (side == .left ? 8 : 2),
+                            topTrailingRadius: horizontal ? 8 : (side == .left ? 8 : 2)))
             case .logo:
                 mark.shadow(color: Color(nsColor: .windowBackgroundColor).opacity(0.8), radius: 1)
             case .pill:

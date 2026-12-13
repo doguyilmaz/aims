@@ -12,6 +12,20 @@ struct EdgeDockView: View {
     private var footerSymbolSize: CGFloat? { size == .mini ? 12 : nil }
 
     var body: some View {
+        Group {
+            if model.edgeDockStyle == .rings {
+                classic
+            } else {
+                DockStrip(model: model, hoverProvider: hoverProvider, selectProvider: selectProvider,
+                          openOverview: openOverview, showOptions: showOptions)
+            }
+        }
+        .dockPresentation(model)
+        .onHover { model.holdOrder(.dock, $0) }
+        .onDisappear { model.holdOrder(.dock, false) }
+    }
+
+    private var classic: some View {
         VStack(spacing: 8) {
             if model.snapshot != nil && model.displayProviders.isEmpty {
                 NoVisibleProvidersView(model: model, compact: true)
@@ -99,8 +113,8 @@ struct EdgeDockView: View {
         }
         .padding(.vertical, size.contentInset).frame(width: size.width)
         .frame(maxHeight: .infinity)
-        .usagePanelSurface(in: EdgeDockShape(side: model.edgeDockSide))
-        .onHover { model.holdOrder(.dock, $0) }
-        .onDisappear { model.holdOrder(.dock, false) }
+        .usagePanelSurface(in: model.edgeDockFloating
+            ? AnyShape(RoundedRectangle(cornerRadius: size.width / 2, style: .continuous))
+            : AnyShape(EdgeDockShape(side: model.edgeDockSide)))
     }
 }
