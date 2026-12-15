@@ -93,3 +93,19 @@ import UsageCore
     #expect(restarted.displayProviders.map(\.id) == ["grok", "codex"])
     #expect(menu(restarted) == "grok")
 }
+
+@Test @MainActor func menuFollowsSavedModeWithoutChangingTheSelectedProvider() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appending(path: "../../Fixtures/usage.json")
+    model.snapshot = try UsageSnapshot.decodePreview(Data(contentsOf: fixture), now: model.summaryDate)
+    let reading = try #require(model.menuReading)
+    #expect(model.menuSummary == DockSummary.formatted(reading.percent))
+    model.edgeDockValueMode = .remaining
+    #expect(model.menuSummary == DockSummary.formatted(max(0, 100 - reading.percent)))
+    #expect(model.menuReading?.provider.id == reading.provider.id)
+    #expect(UsageModel(configHomeOverride: "", pathDefaults: defaults).edgeDockValueMode == .remaining)
+}

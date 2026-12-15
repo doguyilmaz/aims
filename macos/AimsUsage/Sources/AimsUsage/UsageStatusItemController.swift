@@ -32,7 +32,6 @@ final class UsageStatusItemController: NSObject {
             button.font = .monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
             button.target = self
             button.action = #selector(clicked)
-            button.toolTip = "Aims Usage"
             button.setAccessibilityIdentifier("aims.overview.status-item")
         }
         observeLabel()
@@ -54,9 +53,11 @@ final class UsageStatusItemController: NSObject {
             let needsAttention = model.health.needsAttention
             button.image = needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage
             button.title = summary.map { " " + $0 } ?? ""
+            let description = summary.map { $0 + " " + model.edgeDockValueMode.title.lowercased() }
+            button.toolTip = description.map { "Aims Usage · " + $0 } ?? "Aims Usage"
             button.highlight(model.overviewPresentation.isVisible)
             button.setAccessibilityLabel(
-                "Aims Usage" + (summary.map { ", " + $0 } ?? "") + (needsAttention ? ", health needs attention" : ""))
+                "Aims Usage" + (description.map { ", " + $0 } ?? "") + (needsAttention ? ", health needs attention" : ""))
         } onChange: { [weak self] in
             // Observation fires before the mutation completes; AppKit updates belong to the main run loop.
             DispatchQueue.main.async { self?.observeLabel() }

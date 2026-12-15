@@ -3,6 +3,7 @@ import UsageCore
 
 struct CompactProviderCard: View {
     let provider: UsageProvider
+    var valueMode: DockValueMode = .used
     var showHeading = true
     var refreshFailed = false
     var deadlines: [ResetDeadline] = []
@@ -16,7 +17,7 @@ struct CompactProviderCard: View {
 
     func headingAmount(at now: Date, for cards: [ProviderCardEntry]? = nil) -> UsageAmount? {
         let cards = cards ?? entries
-        return cards.count == 1 ? currentAmount(cards[0].row, at: now) : nil
+        return showHeading && cards.count == 1 ? currentAmount(cards[0].row, at: now) : nil
     }
 
     // Currency and credit totals belong to Overview. In a peek, the info
@@ -28,23 +29,23 @@ struct CompactProviderCard: View {
 
     func headingDetail(at now: Date, for cards: [ProviderCardEntry]? = nil) -> String? {
         let cards = cards ?? entries
-        guard cards.count == 1, let row = cards.first?.row, row.amount == nil,
+        guard showHeading, cards.count == 1, let row = cards.first?.row, row.amount == nil,
               let detail = row.detail, !detail.isEmpty, canShowBalance(row, at: now) else { return nil }
         return detail
     }
 
     private func canShowBalance(_ row: UsageRow, at now: Date) -> Bool {
-        showHeading && ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: now).isCurrent
+        ReadingState(row: row, provider: provider, refreshFailed: refreshFailed, now: now).isCurrent
             && row.windows?.contains(where: { $0.needsRefresh(at: now) }) != true
     }
 
     private func balance(_ amount: UsageAmount) -> some View {
-        let usage = amount.usedLabel(locale: locale) + " used"
-        return Text(amount.usageRatio(locale: locale)).fontWeight(.medium)
+        let details = valueMode.balanceDetails(amount, locale: locale)
+        return Text(valueMode.balance(amount, locale: locale)).fontWeight(.medium)
             .foregroundStyle(amount.isOverLimit ? Color.orange : .primary)
             .monospacedDigit().lineLimit(1).allowsTightening(true).minimumScaleFactor(0.8)
-            .accessibilityLabel(usage)
-            .help(usage + " · " + amount.remainingLabel(locale: locale))
+            .accessibilityLabel(details)
+            .help(details)
     }
 
     var body: some View {
@@ -76,6 +77,8 @@ struct CompactProviderCard: View {
                     let windows = entry.windows
                     let state = ReadingState(
                         row: row, provider: provider, refreshFailed: refreshFailed, now: context.date)
+                    let amount = currentAmount(row, at: context.date)
+                    let remaining = valueMode == .remaining ? amount?.remainingLabel(locale: locale) : nil
                     let wait = row.rateLimitHelp(at: context.date)
                     let softNote: String? = if case .rateLimited = state { state.note(now: context.date) } else { nil }
                     VStack(alignment: .leading, spacing: 4) {
@@ -87,7 +90,9 @@ struct CompactProviderCard: View {
                                     )
                                     .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.9)
                                     .truncationMode(.middle).help(row.name)
-                                    UsageReadingDetails(provider: provider, row: row, now: context.date, limits: entry.limits)
+                                    UsageReadingDetails(
+                                        provider: provider, row: row, now: context.date, remaining: remaining,
+                                        limits: entry.limits)
                                 }
                                 HStack(spacing: 4) {
                                     if let issue = [row.issue, provider.issue].compactMap({ $0 }).max(),
@@ -100,7 +105,7 @@ struct CompactProviderCard: View {
                                         Text(note).help(
                                             [
                                                 row.actionableError ?? provider.error, state.detail,
-                                                row.amount?.usedLabel(locale: locale),
+                                                row.amount.map { valueMode.balanceDetails($0, locale: locale) },
                                             ]
                                             .compactMap { $0 }
                                             .joined(separator: " · "))
@@ -111,7 +116,8 @@ struct CompactProviderCard: View {
                                     }
                                     if row.bankedResets != nil {
                                         UsageReadingDetails(
-                                            provider: provider, row: row, now: context.date, labelStyle: .compactBanked)
+                                            provider: provider, row: row, now: context.date, remaining: remaining,
+                                            labelStyle: .compactBanked)
                                     }
                                     ForEach(entry.sources) { source in
                                         if let alert = DockResetAlert(
@@ -122,7 +128,7 @@ struct CompactProviderCard: View {
                                         }
                                     }
                                 }.font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).lineLimit(1)
-                                if cards.count > 1, let amount = currentAmount(row, at: context.date) {
+                                if showHeading, cards.count > 1, let amount {
                                     balance(amount).font(.system(size: 11))
                                 }
                             }.frame(width: isMini ? 96 : 124, alignment: .leading)
@@ -140,7 +146,7 @@ struct CompactProviderCard: View {
                                             trend: history.trend(
                                                 provider: provider.id, row: item.source, window: item.window,
                                                 now: context.date),
-                                            labelOverride: item.label,
+                                            valueMode: valueMode, labelOverride: item.label,
                                             shortLabel: entry.limits == .both && item.source == row.id ? "Budget" : nil)
                                     }
                                 }.frame(maxWidth: .infinity)

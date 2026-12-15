@@ -242,7 +242,7 @@ struct UsageSettings: View {
         if model.allProvidersHidden { return "All providers are hidden. Enable one in Providers." }
         if model.error != nil { return "Usage unavailable. Try Refresh in the overview." }
         guard let reading else { return "Waiting for a current usage reading." }
-        return "Highest visible usage · \(ProviderStyle.title(reading.provider))"
+        return "\(model.edgeDockValueMode.selectionDescription) · \(ProviderStyle.title(reading.provider))"
     }
 
     private var generalSettings: some View {
@@ -256,12 +256,14 @@ struct UsageSettings: View {
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         Image(nsImage: model.health.needsAttention ? AimsBrandMark.attentionMenuImage : AimsBrandMark.menuImage)
-                        if let reading { Text(reading.label).monospacedDigit() }
+                        if let reading { Text(reading.label(in: model.edgeDockValueMode)).monospacedDigit() }
                     }
                     .fixedSize().padding(.horizontal, 9).frame(height: 26)
                     .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(reading.map { "Menu bar preview, \($0.label)" } ?? "Menu bar icon only")
+                    .accessibilityLabel(reading.map {
+                        "Menu bar preview, \($0.label(in: model.edgeDockValueMode)) \(model.edgeDockValueMode.title.lowercased())"
+                    } ?? "Menu bar icon only")
                     Toggle("Show usage in the menu bar", isOn: $model.showMenuPercent).labelsHidden()
                 }.settingsTarget(.menuBar)
                 HStack(spacing: 12) {

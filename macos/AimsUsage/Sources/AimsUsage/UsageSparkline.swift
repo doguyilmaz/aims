@@ -13,6 +13,8 @@ extension EnvironmentValues {
 struct TrendInspection: Equatable {
     let label: String
     let point: UsagePoint
+
+    var value: String { String(format: "%.0f%% used", point.percent) }
 }
 
 struct TrendInspectionKey: PreferenceKey {

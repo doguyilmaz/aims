@@ -52,7 +52,7 @@ struct DockOptionsView: View {
                         }
                     }
                     Divider().padding(.vertical, 6)
-                    Text("Percentages").font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8)
+                    Text("Percentages across the app").font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8)
                     ForEach(DockValueMode.allCases) { mode in
                         DockOptionButton(title: mode.title, selected: model.edgeDockValueMode == mode) {
                             model.edgeDockValueMode = mode

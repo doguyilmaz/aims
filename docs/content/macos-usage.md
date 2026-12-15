@@ -68,7 +68,7 @@ Open **Settings → Edge Dock → Appearance**. Select a layout below to see its
 - **Edge spacing** applies to every floating layout. **Balanced** leaves 16 pt in Standard and 12 pt in Mini. **Compact** uses 10 and 8 pt. **Spacious** uses 20 and 16 pt.
 - **Placement** sets the display, size and position. Choose **Follow primary** or pick a display. If you disconnect it, Aims uses the primary display until it returns.
 - **Ribbon and Horizon** share a position. Drag the left grip anywhere on the selected display when floating or along the bottom when attached. Choose **Bottom** to lower the strip. A hidden strip leaves a marker at its saved position. Vertical layouts remember their position separately.
-- **Behavior** controls automatic hiding, pinning, used or remaining percentages, the 14-day token or credit strip and reset warnings. Unpin the Dock to let it hide.
+- **Behavior** controls automatic hiding, pinning, used or remaining percentages, the 14-day token or credit strip and reset warnings. Unpin the Dock to let it hide. **Used** and **Remaining** apply to the menu bar, Overview, Dock and account details. Trend lines always show usage, and warning colours still reflect how close you are to the limit.
 - **Providers** lets you hide a provider from the menu, overview and Dock. Refreshes, history and alerts continue. Turn the provider back on to restore it.
 
 ### Select an account and limit

@@ -6,6 +6,7 @@ struct UsageReadingDetails: View {
     let provider: UsageProvider
     let row: UsageRow
     let now: Date
+    let remaining: String?
     var labelStyle: LabelStyle = .info
     var limits: OpenCodeLimits?
     @Environment(\.locale) private var locale
@@ -45,6 +46,9 @@ struct UsageReadingDetails: View {
                     if let plan = row.plan { Text(plan).foregroundStyle(.secondary) }
                     if provider.id == "opencode", let limits = limits ?? OpenCodeLimits(row: row) {
                         Text(limits.help).foregroundStyle(.secondary)
+                    }
+                    if let remaining {
+                        Text(remaining).fontWeight(.medium).textSelection(.enabled)
                     }
                     if let detail = row.detail ?? row.amount?.usedLabel(locale: locale) {
                         Text(detail).textSelection(.enabled)
