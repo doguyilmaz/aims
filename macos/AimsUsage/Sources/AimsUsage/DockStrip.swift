@@ -150,7 +150,7 @@ struct DockFocusHeader: View {
             }
             if !horizontal {
                 if let amount = summary.amount {
-                    Text(valueMode == .used ? amount.usageRatio(locale: locale) : amount.remainingLabel(locale: locale))
+                    Text(valueMode.balance(amount, locale: locale))
                         .font(.system(size: metrics.mini ? 11 : 12)).foregroundStyle(.secondary)
                 } else {
                     reset

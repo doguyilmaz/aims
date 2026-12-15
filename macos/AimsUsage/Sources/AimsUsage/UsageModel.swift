@@ -143,10 +143,8 @@ final class UsageModel {
             dockBehaviorDidChange?()
         }
     }
-    var edgeDockValueMode =
-        DockValueMode(rawValue: UserDefaults.standard.string(forKey: "edgeDockValueMode") ?? "") ?? .used
-    {
-        didSet { UserDefaults.standard.set(edgeDockValueMode.rawValue, forKey: "edgeDockValueMode") }
+    var edgeDockValueMode: DockValueMode {
+        didSet { pathDefaults.set(edgeDockValueMode.rawValue, forKey: "edgeDockValueMode") }
     }
     private var edgeDockWindowFocus =
         UserDefaults.standard.dictionary(forKey: "edgeDockWindowFocus") as? [String: String] ?? [:]
@@ -381,6 +379,7 @@ final class UsageModel {
         edgeDockAccountFocus = pathDefaults.dictionary(forKey: "edgeDockAccountFocus") as? [String: String] ?? [:]
         providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
         hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
+        edgeDockValueMode = DockValueMode(rawValue: pathDefaults.string(forKey: "edgeDockValueMode") ?? "") ?? .used
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
         verticalPosition = EdgeDockLayout.normalizedPosition(
             pathDefaults.object(forKey: "edgeDockPosition") as? Double ?? 0.5)
@@ -552,7 +551,7 @@ final class UsageModel {
         return nil
     }
 
-    var menuSummary: String? { menuReading?.label }
+    var menuSummary: String? { menuReading?.label(in: edgeDockValueMode) }
 
     var menuReading: MenuSummary? {
         guard showMenuPercent else { return nil }

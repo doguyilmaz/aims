@@ -188,7 +188,8 @@ import Testing
                                      preferences: .init(Enabled: true), snapshot: snapshot)
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
         var heights: [CGFloat] = []
-        for variant in ["pinned", "hover", "off"] {
+        for variant in ["pinned", "hover", "off", "remaining"] {
+            model.edgeDockValueMode = variant == "remaining" ? .remaining : .used
             model.showDockTokens = variant != "off"
             model.dockPeekPinned = variant == "pinned"
             var height: CGFloat = 0
@@ -201,6 +202,8 @@ import Testing
         }
         #expect(heights[0] == heights[1])
         #expect(heights[1] > heights[2])
+        #expect(heights[1] == heights[3])
+        model.edgeDockValueMode = .used
         model.showDockTokens = true
         var overviewHeight: CGFloat = 0
         try await render(

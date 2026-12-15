@@ -58,10 +58,12 @@ struct NativeAccountRow: View {
             if let provider {
                 VStack(alignment: .leading, spacing: 12) {
                     ScrollView {
-                        CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
+                        CompactProviderCard(
+                            provider: provider, valueMode: model.edgeDockValueMode, refreshFailed: model.error != nil)
                     }
                     .frame(height: 320)
                     HStack {
+                        Text(model.edgeDockValueMode.legend).foregroundStyle(.secondary)
                         Spacer()
                         Button("Done") { showsReading = false }.keyboardShortcut(.defaultAction)
                     }

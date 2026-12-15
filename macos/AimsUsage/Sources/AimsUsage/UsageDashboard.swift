@@ -92,7 +92,8 @@ struct UsageDashboard: View {
             } else if model.snapshot != nil && (setup == nil || providers.contains(where: { !$0.rows.isEmpty })) {
                 VStack(spacing: maximumBodyHeight < 850 ? 7 : 10) {
                     ForEach(providers) { provider in
-                        CompactProviderCard(provider: provider, refreshFailed: model.error != nil)
+                        CompactProviderCard(
+                            provider: provider, valueMode: model.edgeDockValueMode, refreshFailed: model.error != nil)
                         if provider.id != providers.last?.id {
                             Divider().opacity(0.7)
                         }
@@ -213,10 +214,10 @@ struct UsageDashboard: View {
             if let inspection {
                 Text(inspection.label).lineLimit(1)
                 Text(inspection.point.date, format: .dateTime.day().month().hour().minute())
-                Text(String(format: "%.0f%%", inspection.point.percent))
+                Text(inspection.value)
                     .monospacedDigit().fontWeight(.semibold).foregroundStyle(.primary)
             } else {
-                Text("% used").fontWeight(.medium)
+                Text(model.edgeDockValueMode.legend).fontWeight(.medium)
                 Text("·")
                 if model.fixtureURL != nil {
                     Text("Preview data")

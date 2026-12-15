@@ -59,7 +59,8 @@ struct ProviderPeekView: View {
                         }
                         let rowIDs = Set(account.rows(in: provider).map(\.id))
                         CompactProviderCard(
-                            provider: provider, showHeading: false, refreshFailed: model.error != nil,
+                            provider: provider, valueMode: model.edgeDockValueMode, showHeading: false,
+                            refreshFailed: model.error != nil,
                             deadlines: (model.snapshot?.resetDeadlines ?? []).filter { deadline in
                                 deadline.providerID == provider.id && rowIDs.contains(deadline.rowID)
                             },
@@ -121,10 +122,10 @@ struct ProviderPeekView: View {
                     Spacer(minLength: 4)
                     Text(inspection.point.date, format: .dateTime.day().month().hour().minute())
                     Text("·")
-                    Text(String(format: "%.0f%%", inspection.point.percent))
+                    Text(inspection.value)
                         .fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary)
                 } else {
-                    Text("% used")
+                    Text(model.edgeDockValueMode.legend)
                     if model.showDockTokens && model.analytics.report?.Settings.Enabled != true {
                         Button(action: { showActivity(days: nil) }) {
                             Image(systemName: "chart.bar.xaxis")

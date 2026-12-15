@@ -74,3 +74,45 @@ import UsageCore
     }
     #expect(DockWindowFocus(savedValue: "window: ") == .automatic)
 }
+
+@Test @MainActor func liveMetricsFollowTheDisplayModeWhileHistoryAndWarningsUseConsumption() throws {
+    let now = Date(timeIntervalSince1970: 2_000)
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .secondsSince1970
+    func metric(_ json: String, state: ReadingState = .current) throws -> UsageMetricView {
+        let window = try decoder.decode(UsageWindow.self, from: Data(json.utf8))
+        return UsageMetricView(
+            reading: WindowReading(window: window, state: state, now: now), tint: .blue, now: now,
+            trend: UsageTrend(points: [], end: now), valueMode: .remaining)
+    }
+
+    var live = try metric(#"{"label":"5h","pct":97}"#)
+    #expect(live.value == "3%")
+    #expect(live.displayPercent == 3)
+    #expect(live.reading.level == .critical)
+    #expect(WindowText.accessibility(live.reading, label: "5h", now: now, valueMode: .remaining)
+        .contains("3 percent remaining"))
+    let inspection = TrendInspection(label: "5h", point: UsagePoint(date: now, percent: 97))
+    #expect(inspection.value == "97% used")
+    live.valueMode = .used
+    #expect(live.value == "97%")
+    #expect(live.displayPercent == 97)
+    #expect(live.reading.level == .critical)
+
+    let stale = try metric(#"{"label":"5h","pct":97}"#, state: .stale(observedAt: nil))
+    #expect(stale.value == "3%" && stale.reading.dimmed && stale.reading.level == .normal)
+    #expect(try metric(#"{"label":"5h","pct":0,"pctUnknown":true}"#).value == "—")
+    #expect(try metric(#"{"label":"5h","pct":0,"pctUnknown":true,"limited":true}"#).value == "Blocked")
+    #expect(try metric(#"{"label":"5h","pct":75,"resetsAt":2000}"#).value == "—")
+    #expect(try metric(#"{"label":"5h","pct":125}"#).value == "0%")
+}
+
+@Test @MainActor func balancesLeadWithTheSelectedModeAndKeepOverages() throws {
+    let locale = Locale(identifier: "en_US")
+    let amount = try JSONDecoder().decode(UsageAmount.self, from: Data(#"{"used":75,"limit":100,"unit":"credits"}"#.utf8))
+    #expect(DockValueMode.used.balance(amount, locale: locale) == "75 / 100")
+    #expect(DockValueMode.remaining.balance(amount, locale: locale) == "25 credits left")
+    #expect(DockValueMode.remaining.balanceDetails(amount, locale: locale) == "25 credits left · 75 of 100 credits used")
+    let over = try JSONDecoder().decode(UsageAmount.self, from: Data(#"{"used":52,"limit":50,"unit":"USD"}"#.utf8))
+    #expect(DockValueMode.remaining.balance(over, locale: locale) == "Over by $2.00")
+}

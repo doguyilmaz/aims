@@ -38,6 +38,7 @@ struct EdgeDockView: View {
                             TimelineView(.periodic(from: .now, by: 60)) { context in
                                 let account = model.dockAccount(for: provider)
                                 let summary = model.dockSummary(for: provider, now: context.date)
+                                let reading = summary.readingLabel(dual: false, now: context.date)
                                 Button {
                                     selectProvider(provider.id)
                                 } label: {
@@ -62,10 +63,10 @@ struct EdgeDockView: View {
                                 }
                                 .accessibilityAction(named: Text("Dock options")) { showOptions(provider.id, nil) }
                                 .accessibilityLabel(
-                                    "\(ProviderStyle.title(provider))\(account == .all ? "" : " " + account.title(in: provider)) usage, \(summary.value), \(summary.explanation)\(summary.deadlineNote.map { ", " + $0 } ?? "")"
+                                    "\(ProviderStyle.title(provider))\(account == .all ? "" : " " + account.title(in: provider)) usage, \(reading), \(summary.explanation)\(summary.deadlineNote.map { ", " + $0 } ?? "")"
                                 )
                                 .help(
-                                    "\(ProviderStyle.title(provider)) · \(summary.value) \(model.edgeDockValueMode.title.lowercased()) · \(summary.explanation)\(summary.deadlineNote.map { " · " + $0 } ?? "") · right-click to customize"
+                                    "\(ProviderStyle.title(provider)) · \(reading) · \(summary.explanation)\(summary.deadlineNote.map { " · " + $0 } ?? "") · right-click to customize"
                                 )
                             }
                         }

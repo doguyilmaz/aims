@@ -45,7 +45,7 @@ struct EdgeDockSettings: View {
                 } header: {
                     Text("Usage")
                 } footer: {
-                    Text("Choose the account and usage window in Providers. Activity totals cover all accounts and require local analytics.")
+                    Text("Used and Remaining apply to the menu bar, Overview, Dock and account details. History shows usage. Activity totals cover all accounts and require local analytics.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 Section("Reset alerts") {

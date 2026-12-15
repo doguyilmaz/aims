@@ -6,6 +6,7 @@ struct UsageMetricView: View {
     let tint: Color
     let now: Date
     let trend: UsageTrend
+    var valueMode: DockValueMode = .used
     var labelOverride: String?
     var shortLabel: String?
     @Environment(\.inspectableTrends) private var inspectable
@@ -16,9 +17,17 @@ struct UsageMetricView: View {
     private var window: UsageWindow { reading.window }
     private var label: String { labelOverride ?? WindowText.label(window) }
     private var displayLabel: String { isMini ? (shortLabel ?? label) : label }
-    private var value: String {
-        reading.percent.map { $0 >= 1_000 ? "999+%" : String(format: "%.0f%%", $0) }
-            ?? (reading.blocked ? "Blocked" : "—")
+    var displayPercent: Double? { reading.percent.map(valueMode.percent) }
+    var value: String {
+        displayPercent.map(DockSummary.formatted) ?? (reading.blocked ? "Blocked" : "—")
+    }
+
+    private var valueColor: Color {
+        if reading.dimmed { return .secondary }
+        if valueMode == .remaining && reading.level != .normal {
+            return UsagePalette.accent(reading, tint: tint)
+        }
+        return .primary
     }
 
     var body: some View {
@@ -48,7 +57,7 @@ struct UsageMetricView: View {
                 Capsule().fill(tint.opacity(0.12))
                     .overlay(alignment: .leading) {
                         Capsule().fill(UsagePalette.accent(reading, tint: tint)).frame(
-                            width: geometry.size.width * min(1, max(0, (reading.percent ?? 0) / 100)))
+                            width: geometry.size.width * min(1, max(0, (displayPercent ?? 0) / 100)))
                     }
             }.frame(height: isMini ? 3 : 4).accessibilityHidden(true)
             Text(
@@ -61,7 +70,7 @@ struct UsageMetricView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(WindowText.accessibility(reading, label: label, now: now))
+        .accessibilityLabel(WindowText.accessibility(reading, label: label, now: now, valueMode: valueMode))
         .accessibilityValue(trend.isVisible ? trend.accessibilityLabel(window: label) : "")
     }
 
@@ -78,7 +87,7 @@ struct UsageMetricView: View {
                 Spacer(minLength: 0)
             }
             Text(value).fontWeight(.semibold).monospacedDigit().fixedSize()
-                .foregroundStyle(reading.dimmed ? .secondary : .primary)
+                .foregroundStyle(valueColor)
         }.font(.system(size: isMini ? 11 : 12))
     }
 }
@@ -110,12 +119,13 @@ enum WindowText {
             .compactMap { $0 }.joined(separator: ". ")
     }
 
-    static func accessibility(_ reading: WindowReading, label: String, now: Date) -> String {
+    static func accessibility(_ reading: WindowReading, label: String, now: Date, valueMode: DockValueMode) -> String {
         let usage =
             reading.isReset
             ? "reset passed, waiting for a new reading"
-            : reading.percent.map { String(format: "%.0f percent used", $0) }
-                ?? (reading.blocked ? "blocked, percentage unavailable" : "usage unavailable")
+            : reading.percent.map {
+                String(format: "%.0f percent ", valueMode.percent(fromUsed: $0)) + valueMode.title.lowercased()
+            } ?? (reading.blocked ? "blocked, percentage unavailable" : "usage unavailable")
         let reset =
             reading.isReset ? "" : reading.window.resetsAt == nil ? ", reset not reported" : ", reset in \(Self.reset(reading, now: now))"
         return "\(label), \(usage)\(reset)\(reading.state.note(now: now).map { ", " + $0 } ?? "")"
