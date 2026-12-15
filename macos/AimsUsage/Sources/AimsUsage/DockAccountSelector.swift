@@ -17,6 +17,7 @@ struct DockAccountSelector: View {
             Text(label).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
             ViewThatFits(in: .horizontal) {
                 if options.count <= 5 {
+                    let chip = Capsule(style: .circular)
                     HStack(spacing: 4) {
                         ForEach(options) { account in
                             Button {
@@ -31,10 +32,10 @@ struct DockAccountSelector: View {
                                 .background(
                                     selected == account
                                         ? ProviderStyle.tint(provider.id).opacity(0.2) : Color.primary.opacity(hovered == account ? 0.12 : 0.05),
-                                    in: Capsule()
+                                    in: chip
                                 )
                                 .overlay(
-                                    Capsule().stroke(Color.primary.opacity(selected == account ? 0.2 : 0.07), lineWidth: 1))
+                                    chip.strokeBorder(Color.primary.opacity(selected == account ? 0.2 : 0.07), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                             .onHover { inside in
