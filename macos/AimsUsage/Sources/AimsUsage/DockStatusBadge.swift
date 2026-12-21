@@ -123,7 +123,6 @@ struct DockAccountChip: View {
 struct EdgeDockRing: View {
     let provider: UsageProvider
     let summary: DockSummary
-    let account: DockAccountFocus
     let size: EdgeDockSize
 
     var body: some View {
@@ -169,7 +168,7 @@ struct EdgeDockRing: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if let monogram = account.monogram(in: provider) {
+            if let monogram = summary.monogram {
                 DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
                     .offset(x: DockAccountChip.offset(mini: size == .mini))
             }
@@ -187,7 +186,7 @@ struct EdgeDockRing: View {
         let mini = size == .mini
         let radius = Double(size.ringSize) / 2
         var gaps: [Arc] = []
-        if account.monogram(in: provider) != nil {
+        if summary.monogram != nil {
             let side = Double(DockAccountChip.side(mini: mini))
             let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
             gaps.append(gap(aroundX: x, y: radius - side / 2, side: side))

@@ -67,8 +67,8 @@ struct DockSummary {
     private let reading: Reading
     private let focus: DockWindowFocus
     private let valueMode: DockValueMode
-    private let account: DockAccountFocus
-    private let accountTitle: String
+    private let selectionDescription: String
+    let monogram: String?
     private let failure: String?
     let issue: UsageIssue?
     let resetAlert: DockResetAlert?
@@ -117,8 +117,17 @@ struct DockSummary {
         let focus = ranked.map { DockWindowFocus.window($0.point.label) } ?? focus
         self.focus = focus
         self.valueMode = valueMode
-        self.account = ranked.map { .account($0.row.id) } ?? account
-        accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
+        let accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
+        let showsBest = account == .all && ranked != nil && rows.count > 1
+        monogram = showsBest ? accountTitle.first?.uppercased() : account.monogram(in: provider)
+        if ranked != nil {
+            selectionDescription = "\(showsBest ? "All · " : "")\(accountTitle) · \(focus.title)"
+        } else {
+            let scope = account == .all
+                ? "\(valueMode.selectionDescription) across accounts"
+                : "\(accountTitle) · \(valueMode.selectionDescription)"
+            selectionDescription = "\(scope) · \(focus == .automatic ? "all windows" : focus.title)"
+        }
         let providerFailure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
         let worstRow = rows.filter { $0.issue != nil }
             .max { $0.issue! < $1.issue! }
@@ -244,13 +253,5 @@ struct DockSummary {
 
     static func formatted(_ percent: Double) -> String {
         percent >= 1_000 ? "999+%" : String(format: "%.0f%%", percent)
-    }
-
-    private var selectionDescription: String {
-        let scope =
-            account == .all
-            ? "\(valueMode.selectionDescription) across accounts"
-            : "\(accountTitle) · \(valueMode.selectionDescription)"
-        return "\(scope) · \(focus == .automatic ? "all windows" : focus.title)"
     }
 }

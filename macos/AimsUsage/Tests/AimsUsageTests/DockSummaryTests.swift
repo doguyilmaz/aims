@@ -285,3 +285,30 @@ private let codexAtWeeklyLimit = #"""
     #expect(
         snapshot.providers[0].rows.map(ProviderStyle.accountName) == ["Work", "Work · Fable", "Team", "Claude / GPT"])
 }
+
+@Test @MainActor func automaticDockAccountSkipsExhaustedWindowsAndKeepsBlockedFallback() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let snapshot = try UsageSnapshot.decode(Data("""
+    {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
+      {"id":"codex","name":"Codex","installed":true,"rows":[
+        {"id":"home","name":"home","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"5h","pct":100},{"label":"7d","pct":2}]},
+        {"id":"work","name":"work","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"5h","pct":0},{"label":"7d","pct":21}]}]},
+      {"id":"claude","name":"Claude","installed":true,"rows":[
+        {"id":"one","name":"one","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"7d","pct":100,"limited":true}]},
+        {"id":"two","name":"two","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"7d","pct":100,"limited":true}]}]}]}
+    """.utf8))
+    let codex = snapshot.providers[0]
+    let best = model.dockSummary(for: codex, now: snapshot.generatedAt)
+    #expect(best.value == "21%")
+    #expect(best.explanation.contains("Work"))
+    model.setDockAccount(.account("home"), for: codex)
+    let home = model.dockSummary(for: codex, now: snapshot.generatedAt)
+    #expect(home.value == "100%")
+    #expect(home.monogram == "H")
+    let blocked = model.dockSummary(for: snapshot.providers[1], now: snapshot.generatedAt)
+    #expect(blocked.blocked)
+    #expect(blocked.value == "Blocked")
+}

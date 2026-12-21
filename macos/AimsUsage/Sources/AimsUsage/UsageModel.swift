@@ -420,17 +420,24 @@ final class UsageModel {
     }
 
     var autoLimitHint: String {
-        quotaOrder == .manual
-            ? "Auto limit shows the quota closest to its limit."
-            : "Auto limit follows the ranking when available. A selected limit overrides it."
+        "With All, Auto limit shows the available account or pool with the most remaining quota for the period."
     }
 
     func dockSummary(for provider: UsageProvider, now: Date) -> DockSummary {
         let focus = dockFocus(for: provider.id)
+        let account = dockAccount(for: provider)
+        let ranked: (row: UsageRow, point: QuotaPoint)?
+        if focus != .automatic || error != nil {
+            ranked = nil
+        } else if account == .all {
+            ranked = QuotaOrder.most.best(in: provider, account: account, period: quotaPeriod, now: now)
+        } else {
+            ranked = orderingBasis(provider)
+        }
         return DockSummary(
             provider: provider, now: now, globalError: error, focus: focus, valueMode: edgeDockValueMode,
-            account: dockAccount(for: provider), deadlines: snapshot?.resetDeadlines ?? [],
-            resetThresholds: edgeDockResetThresholds, ranked: focus == .automatic ? orderingBasis(provider) : nil)
+            account: account, deadlines: snapshot?.resetDeadlines ?? [],
+            resetThresholds: edgeDockResetThresholds, ranked: ranked)
     }
 
     func dockFocus(for providerID: String) -> DockWindowFocus {

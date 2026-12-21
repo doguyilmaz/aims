@@ -4,7 +4,6 @@ import UsageCore
 struct DockIndicator: View {
     let provider: UsageProvider
     let summary: DockSummary
-    let account: DockAccountFocus
     let metrics: DockMetrics
     let side: EdgeDockSide
     let now: Date
@@ -12,7 +11,7 @@ struct DockIndicator: View {
     private var tint: Color { ProviderStyle.tint(provider.id) }
     private var compact: Bool { metrics.mini }
     private var dial: some View {
-        EdgeDockRing(provider: provider, summary: summary, account: account, size: metrics.size).dial
+        EdgeDockRing(provider: provider, summary: summary, size: metrics.size).dial
             .frame(width: metrics.dialSlot - 4, height: metrics.size.ringSize + 6)
             .overlay(alignment: .bottomLeading) {
                 if summary.blocked { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).font(.caption) }
@@ -29,7 +28,7 @@ struct DockIndicator: View {
                 if let reset = summary.resetAlert { DockResetBadge(alert: reset, mini: compact).offset(x: -3, y: -3) }
             }
             .overlay(alignment: .topTrailing) {
-                if let letter = account.monogram(in: provider) {
+                if let letter = summary.monogram {
                     DockAccountChip(monogram: letter, tint: tint, mini: compact).offset(x: 4, y: -3)
                 }
             }
@@ -68,7 +67,7 @@ struct DockIndicator: View {
     @ViewBuilder var body: some View {
         switch metrics.style {
         case .rings:
-            EdgeDockRing(provider: provider, summary: summary, account: account, size: metrics.size)
+            EdgeDockRing(provider: provider, summary: summary, size: metrics.size)
         case .slim:
             VStack(spacing: 3) {
                 mark
