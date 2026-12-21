@@ -26,9 +26,9 @@ struct ProviderSettings: View {
             }
             if !missing.isEmpty { missingSection(missing) }
             Section {
-                if let link = URL(string: "https://github.com/doguyilmaz/aims/issues/new?title=Provider%20request%3A%20&body=Provider%20and%20CLI%3A%20%0AOfficial%20docs%3A%20%0AUsage%20or%20account%20needs%3A%20%0A%0APlease%20omit%20credentials%2C%20logs%20and%20account%20details.") {
+                if let link = URL(string: "https://github.com/doguyilmaz/aims/issues/new?template=provider-request.yml") {
                     Link(destination: link) { Label("Request a provider", systemImage: "arrow.up.right.square") }
-                        .help("Review and submit a draft on GitHub. No account data is included.")
+                        .help("Open the provider request form on GitHub. No account data is included.")
                 }
             }
         }.formStyle(.grouped)
