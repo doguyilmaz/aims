@@ -83,6 +83,7 @@ struct DockSummary {
     private(set) var secondLimit: DockSecondLimit = .off
     private(set) var secondaryLimit: Limit?
     private(set) var secondaryExhausted = false
+    private(set) var longOnly = false
     private(set) var amount: UsageAmount?
     private(set) var primaryLimit: Limit?
     private(set) var dualLimits: [Limit] = []
@@ -100,10 +101,10 @@ struct DockSummary {
             }
             return text
         }
-        if let primaryLimit, let secondaryLimit {
-            let primary = describe(primaryLimit) + (blocked ? " · Blocked" : "")
+        if let secondaryLimit {
+            let primary = longOnly ? nil : primaryLimit.map { describe($0) + (blocked ? " · Blocked" : "") }
             let secondary = describe(secondaryLimit) + (secondaryExhausted ? " · Used up" : "")
-            return primary + " · " + secondary
+            return [primary, secondary].compactMap { $0 }.joined(separator: " · ")
         }
         if dual && !dualLimits.isEmpty { return dualLimits.map(describe).joined(separator: " · ") }
         if let primaryLimit { return describe(primaryLimit) }
@@ -187,14 +188,19 @@ struct DockSummary {
                 ?? readings.filter { $0.window.percent != nil }.max { ($0.window.percent ?? 0) < ($1.window.percent ?? 0) }
             if let winner, let pair = DockLimitPair(row: winner.row, state: winner.window.state, now: now) {
                 self.secondLimit = secondLimit
-                primaryLimit = pair.short.limit(in: valueMode)
+                longOnly = pair.short == nil
+                let main = pair.short ?? pair.long
+                primaryLimit = main.limit(in: valueMode)
                 secondaryLimit = pair.long.limit(in: valueMode)
                 secondaryExhausted = pair.long.exhausted
                 selectionDescription = ProviderStyle.accountName(winner.row)
-                if winner.window.dimmed {
-                    reading = .cached(pair.short.used, winner.row.observedAt)
+                if winner.row.windows?.count == 1 && !winner.window.dimmed { amount = winner.row.amount }
+                if main.blocked {
+                    reading = .blocked(main.used)
+                } else if let used = main.used {
+                    reading = winner.window.dimmed ? .cached(used, winner.row.observedAt) : .current(used)
                 } else {
-                    reading = pair.short.blocked ? .blocked(pair.short.used) : .current(pair.short.used)
+                    reading = .unavailable("\(DockWindowFocus.window(main.label).title) usage has no current reading")
                 }
                 return
             }

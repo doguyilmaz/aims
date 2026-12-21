@@ -57,7 +57,7 @@ struct DockAppearanceSettings: View {
                     }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 250)
                 }
                 .settingsTarget(.secondLimit)
-                .help("With Automatic, the main ring shows the short limit (5h or daily) and the second gauge shows the long limit (weekly or monthly). Bar layouts stack both bars. Duo stays the same.")
+                .help("With Automatic, the main ring shows the short limit (5h or daily) and the second gauge shows the long limit (weekly or monthly). An account without a short limit shows only the second gauge. Bar layouts stack both bars. Duo stays the same.")
                 LabeledContent("Placement for this layout") {
                     Picker("Placement for this layout", selection: $model.edgeDockFloating) {
                         Text("Attached").tag(false)

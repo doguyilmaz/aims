@@ -167,11 +167,13 @@ struct EdgeDockRing: View {
             let tint = ProviderStyle.tint(provider.id)
             let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
             let gaps = badgeGaps
-            ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
-                Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
-                    .rotationEffect(.degrees(-90 + arc.from * 360))
+            if !summary.longOnly {
+                ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
+                    Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
+                        .rotationEffect(.degrees(-90 + arc.from * 360))
+                }
             }
-            if let percent = summary.displayPercent {
+            if !summary.longOnly, let percent = summary.displayPercent {
                 ForEach(Array(Self.arcs(to: min(1, percent / 100), skipping: gaps).enumerated()), id: \.offset) {
                     _, arc in
                     Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)

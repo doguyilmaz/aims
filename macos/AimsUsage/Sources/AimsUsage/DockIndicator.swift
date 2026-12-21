@@ -76,7 +76,7 @@ struct DockIndicator: View {
 
     private var bars: some View {
         VStack(spacing: 2) {
-            bar(summary.displayPercent)
+            if !summary.longOnly { bar(summary.displayPercent) }
             secondaryBar
         }
     }

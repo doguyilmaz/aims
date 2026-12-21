@@ -60,7 +60,14 @@ import UsageCore
     #expect(tie.primaryLimit?.label == "1d" && tie.secondaryLimit?.label == "7d")
     let explicit = try summary(short + "," + long, focus: .window("month"))
     #expect(explicit.blocked && explicit.secondLimit == .off)
-    for windows in ["", short, long, short + #",{"label":"7d","pct":0,"pctUnknown":true}"#,
+    let weekly = try summary(#"{"label":"7d","pct":40}"#)
+    #expect(weekly.longOnly && weekly.value == "60%" && weekly.secondaryLimit?.percent == 60)
+    #expect(weekly.readingLabel(dual: false, now: .now) == "7d 60% remaining")
+    let monthly = try summary(long)
+    #expect(monthly.longOnly && monthly.blocked && monthly.secondaryExhausted)
+    let restarted = try summary(#"{"label":"5h","pct":80,"resetsAt":"2026-12-01T11:00:00Z"},{"label":"7d","pct":40}"#)
+    #expect(!restarted.longOnly && restarted.displayPercent == nil && restarted.secondaryLimit?.percent == 60)
+    for windows in ["", short, #"{"label":"budget","pct":40}"#, short + #",{"label":"7d","pct":0,"pctUnknown":true}"#,
                     short + #",{"label":"7d","pct":48,"resetsAt":"2026-12-01T11:00:00Z"}"#] {
         #expect(try summary(windows).secondaryLimit == nil)
     }
