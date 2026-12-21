@@ -27,9 +27,7 @@ import Testing
     }
 
     // Other render tests run concurrently in this process.
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     defaults.set(true, forKey: "edgeDockPinned")
     let fixturePath = repository.appending(path: "macos/AimsUsage/Fixtures/usage.json")
     let model = UsageModel(
@@ -174,9 +172,7 @@ import Testing
     _ = NSApplication.shared
     let output = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_TOKEN_DOCK"]))
     let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
-    let suite = "aims.dock.preview." + UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in
         Issue.record("The Dock preview should never run a command")
         throw CancellationError()
@@ -229,9 +225,7 @@ import Testing
 @MainActor func renderAnalytics() async throws {
     _ = NSApplication.shared
     let dir = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"]))
-    let suite = "aims.analytics.preview." + UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in
         throw CancellationError()
     })
@@ -288,9 +282,7 @@ import Testing
     report.Live[1].Account = sessions.sessions[1].profile
     report.Live[1].Tokens = 123456789
     report.Live[1].Partial = true
-    let suite = "aims.sessions.preview." + UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { args in
         switch args.first {
         case "sessions": return sample
@@ -342,9 +334,7 @@ import Testing
         ("configured", .configured, configured), ("failed", .unavailable, Data())
     ]
     for (name, expected, data) in cases {
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults()
         let model = UsageModel(configHomeOverride: "", pathDefaults: defaults) { args in
             #expect(args == ["doctor", "--json"])
             return data
@@ -365,9 +355,7 @@ import Testing
 @MainActor func renderQuotaOrdering() async throws {
     _ = NSApplication.shared
     let dir = URL(filePath: try #require(ProcessInfo.processInfo.environment["AIMS_RENDER_ANALYTICS"]))
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, previewFixture: fixture,
                            commandRunner: { _ in Issue.record("Ordering must stay local"); throw CancellationError() })

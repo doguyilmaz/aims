@@ -197,10 +197,8 @@ private let codexAtWeeklyLimit = #"""
     #expect(tone(4 * 86_400 - 60, custom) == .critical)
 }
 
-@Test @MainActor func unsetResetThresholdPreferencesFallBackToSevenAndThreeDays() throws {
-    let suite = "aims-reset-thresholds-\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+@Test @MainActor func unsetResetThresholdPreferencesFallBackToSevenAndThreeDays() {
+    let defaults = TestDefaults()
     #expect(DockResetThresholds.remembered(in: defaults) == .standard)
     defaults.set(9, forKey: "edgeDockResetYellowDays")
     defaults.set(2, forKey: "edgeDockResetRedDays")
@@ -287,10 +285,7 @@ private let codexAtWeeklyLimit = #"""
 }
 
 @Test @MainActor func automaticDockAccountSkipsExhaustedWindowsAndKeepsBlockedFallback() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let model = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     let snapshot = try UsageSnapshot.decode(Data("""
     {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
       {"id":"codex","name":"Codex","installed":true,"rows":[
@@ -317,10 +312,7 @@ private let codexAtWeeklyLimit = #"""
 }
 
 @Test @MainActor func automaticDockPoolNamesOnlyOtherActiveLimits() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let model = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     let snapshot = try UsageSnapshot.decode(Data("""
     {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
       {"id":"agy","name":"Antigravity","installed":true,"rows":[

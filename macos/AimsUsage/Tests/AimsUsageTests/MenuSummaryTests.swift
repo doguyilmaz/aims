@@ -59,9 +59,7 @@ import UsageCore
 }
 
 @Test @MainActor func hidingGrokPreservesItsReadingsAndSavedPositionAcrossLaunches() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
     let snapshot = try UsageSnapshot.decode(Data("""
         {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
@@ -95,9 +93,7 @@ import UsageCore
 }
 
 @Test @MainActor func menuFollowsSavedModeWithoutChangingTheSelectedProvider() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
     let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appending(path: "../../Fixtures/usage.json")

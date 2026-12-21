@@ -4,10 +4,8 @@ import UsageCore
 
 @testable import AimsUsage
 
-@MainActor @Test func automaticRefreshPreferenceIsRemembered() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+@MainActor @Test func automaticRefreshPreferenceIsRemembered() {
+    let defaults = TestDefaults()
     defaults.set(false, forKey: "automaticRefresh")
     let model = UsageModel(configHomeOverride: "one", pathDefaults: defaults)
     #expect(!model.automaticRefresh)
@@ -111,10 +109,8 @@ import UsageCore
 }
 
 @MainActor @Test func onlyWorkingCLIPathsAreSaved() async throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    let defaults = TestDefaults()
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let cli = directory.appendingPathComponent("aims")
@@ -255,10 +251,8 @@ import UsageCore
     #expect(model.history.rows.isEmpty)
 }
 
-@MainActor @Test func macDockOptInIsIndependentAndPersistsOnlyWhenAccepted() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+@MainActor @Test func macDockOptInIsIndependentAndPersistsOnlyWhenAccepted() {
+    let defaults = TestDefaults()
     func reopen() -> UsageModel { UsageModel(configHomeOverride: "", pathDefaults: defaults) }
     let model = reopen()
     #expect(!model.showInDock)

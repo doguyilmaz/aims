@@ -59,7 +59,7 @@ import UsageCore
 
 @MainActor @Test func analyticsPagesSupportBothAppearances() throws {
     _ = NSApplication.shared
-    let model = UsageModel(commandRunner: { _ in throw CancellationError() })
+    let model = UsageModel(pathDefaults: TestDefaults(), commandRunner: { _ in throw CancellationError() })
     model.analytics.report = .sample(days: 30, group: "provider", provider: "", preferences: .init(Enabled: true))
     for page in [SettingsPage.activity, .capacity, .budgets] {
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -98,7 +98,7 @@ import UsageCore
 
 @MainActor @Test func scopedDockLinkRequestsLocalIndexOnly() async {
     var received: [String] = []
-    let model = UsageModel(commandRunner: { args in
+    let model = UsageModel(pathDefaults: TestDefaults(), commandRunner: { args in
         received = args
         throw CocoaError(.fileReadCorruptFile)
     })
@@ -127,10 +127,8 @@ import UsageCore
     #expect(unknown.Month.Tokens == sample.Month.Tokens)
 }
 
-@MainActor @Test func dockTokenPreferenceAndSearch() throws {
-    let suite = "aims.tokens.tests." + UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+@MainActor @Test func dockTokenPreferenceAndSearch() {
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
     #expect(model.showDockTokens)
     model.showDockTokens = false
