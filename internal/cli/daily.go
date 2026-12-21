@@ -69,7 +69,7 @@ aims status --json --meters   # Grok and OpenCode profiles too`,
 				ids = []tool.ID{a.ID()}
 			}
 			if live {
-				if err := checkLive(cmd.Context(), ids, asJSON, nil); err != nil {
+				if err := checkLive(cmd.Context(), ids, asJSON); err != nil {
 					return err
 				}
 			}
@@ -86,7 +86,7 @@ aims status --json --meters   # Grok and OpenCode profiles too`,
 	return cmd
 }
 
-func checkLive(ctx context.Context, ids []tool.ID, quiet bool, readUsage func(context.Context, *config.Config, tool.Adapter, string) (tool.Probe, error)) error {
+func checkLive(ctx context.Context, ids []tool.ID, quiet bool) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -95,31 +95,15 @@ func checkLive(ctx context.Context, ids []tool.ID, quiet bool, readUsage func(co
 	if everything {
 		ids = tools.IDs()
 	}
+	check := showCheck(quiet)
 	for _, id := range ids {
 		a := tools.Get(id)
 		if profiles.Bin(a) == "" {
 			continue
 		}
 		for _, n := range cfg.Tools[id].Order {
-			var p tool.Probe
-			var readErr error
-			run := func() {
-				if readUsage != nil {
-					p, readErr = readUsage(ctx, cfg, a, n)
-				} else {
-					p = profiles.Live(ctx, cfg, a, n)
-				}
-			}
-			if quiet || !ui.Interactive() {
-				run()
-			} else {
-				ui.Spin(fmt.Sprintf("checking %s/%s", id, n), run)
-			}
-			if readErr != nil {
-				return readErr
-			}
-			if !quiet && p.Status != tool.ProbeOK {
-				ui.Warn("%s/%s: %s%s", id, n, p.Status, suffix(p.Detail))
+			if err := check(string(id)+"/"+n, func() (tool.Probe, error) { return profiles.Live(ctx, cfg, a, n), nil }); err != nil {
+				return err
 			}
 		}
 	}
@@ -135,6 +119,25 @@ func checkLive(ctx context.Context, ids []tool.ID, quiet bool, readUsage func(co
 		}
 	}
 	return nil
+}
+
+// showCheck runs one account's check behind a spinner and warns when the
+// provider did not answer; quiet shows neither.
+func showCheck(quiet bool) func(string, func() (tool.Probe, error)) error {
+	return func(label string, check func() (tool.Probe, error)) error {
+		var p tool.Probe
+		var err error
+		run := func() { p, err = check() }
+		if quiet || !ui.Interactive() {
+			run()
+		} else {
+			ui.Spin("checking "+label, run)
+		}
+		if err == nil && !quiet && p.Status != tool.ProbeOK {
+			ui.Warn("%s: %s%s", label, p.Status, suffix(p.Detail))
+		}
+		return err
+	}
 }
 
 func suffix(s string) string {
@@ -223,37 +226,17 @@ aims usage agy`,
 				ids = []tool.ID{a.ID()}
 			}
 			core := filter == "" || filter == "claude" || filter == "codex"
-			if live && core {
-				if err := checkLive(cmd.Context(), ids, asJSON, nil); err != nil {
-					return err
-				}
+			var err error
+			switch {
+			case live && core:
+				err = checkLive(cmd.Context(), ids, asJSON)
+			case live:
+				_, err = meter.Refresh(cmd.Context(), filter)
+			case refresh:
+				err = usage.Refresh(cmd.Context(), filter, force, showCheck(asJSON))
 			}
-			if refresh && core {
-				refreshIDs := ids
-				readUsage := profiles.ReadUsage
-				if filter == "" {
-					refreshIDs = tools.IDs()
-					if !force {
-						readUsage = profiles.ReadUsageIfDue
-					}
-				}
-				if err := checkLive(cmd.Context(), refreshIDs, asJSON, readUsage); err != nil {
-					return err
-				}
-			}
-			if (refresh || live) && (!core || (refresh && filter == "")) {
-				var err error
-				switch {
-				case filter != "":
-					_, err = meter.Refresh(cmd.Context(), filter)
-				case force:
-					_, err = meter.RefreshNow(cmd.Context())
-				default:
-					_, err = meter.Refresh(cmd.Context())
-				}
-				if err != nil {
-					return err
-				}
+			if err != nil {
+				return err
 			}
 			if err := cmd.Context().Err(); err != nil {
 				return err
@@ -269,7 +252,6 @@ aims usage agy`,
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(s)
 			}
 			var report []ops.ToolStatus
-			var err error
 			if core {
 				report, err = ops.Status(cmd.Context(), ids)
 				if err != nil {

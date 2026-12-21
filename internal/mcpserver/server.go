@@ -5,10 +5,12 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,12 +26,14 @@ import (
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/ui"
+	"github.com/doguyilmaz/aims/internal/usage"
 )
 
 const instructions = "aims manages several Claude Code and Codex accounts on this machine. " +
 	"aims_switch and aims_failover affect sessions started afterwards. A session started with `aims claude` or `aims codex` (no @profile) moves on its own: " +
 	"at a limit or a dead login aims restarts it on the next account and continues the conversation, and moves it back once the first account works again. " +
 	"Other running sessions keep their account. " +
+	"aims_usage shows the limits of Kiro, Grok, Antigravity and OpenCode too; refresh a provider there before sending it a lot of work. " +
 	"aims_run uses another account right now for a self-contained task. Logins need a browser, so give the user the command from aims_login_help."
 
 // New builds the server.
@@ -41,9 +45,19 @@ func New(version string) *mcp.Server {
 		Name: "aims_status",
 		Description: "List the accounts (profiles) aims manages for each tool: which is active, login state, plan usage and cooldowns. " +
 			"The account of the current session is in env " + profiles.SessionVar + " (tool:profile). " +
-			"live=true asks the providers (Codex: free account API; Claude: a one-word prompt to the smallest model).",
+			"live=true asks the providers (Codex: free account API; Claude: a one-word prompt to the smallest model). " +
+			"For every provider's limits and how old each reading is, use aims_usage.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, statusTool)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "aims_usage",
+		Description: "The plan limits of every provider aims reads: Claude Code, Codex, Kiro, Grok, Antigravity and OpenCode. " +
+			"One row per account or shared pool, with the percent used (pct) and reset time of each window; models lists the models that drain the same pool. " +
+			"A reading can be as old as its provider's refreshInterval (ageSeconds says how old, refreshDue marks an older one), and a pool can run out in that time: " +
+			"before starting heavy or parallel work on a provider, call this with that provider and refresh=true. It sends no model prompt.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	}, usageTool)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "aims_switch",
@@ -178,6 +192,44 @@ func statusTool(ctx context.Context, _ *mcp.CallToolRequest, in statusIn) (*mcp.
 	r := text(b.String())
 	r.StructuredContent = map[string]any{"session": os.Getenv(profiles.SessionVar), "tools": report}
 	return r, nil, nil
+}
+
+type usageIn struct {
+	Provider string `json:"provider,omitempty" jsonschema:"claude, codex, kiro, grok, agy (Antigravity) or opencode; grok@work or opencode@work for one account; default: all"`
+	Refresh  bool   `json:"refresh,omitempty" jsonschema:"ask the provider first; without a provider, ask those whose refresh is due"`
+}
+
+// agentInterval is the least time between two agent refreshes of a provider.
+// Agents that start together ask it once, and one that waits in a loop does
+// not make Google ask the account to verify.
+const agentInterval = 2 * time.Minute
+
+func usageTool(ctx context.Context, _ *mcp.CallToolRequest, in usageIn) (*mcp.CallToolResult, any, error) {
+	s, err := usage.Load(in.Provider)
+	if err == nil && in.Refresh && (in.Provider == "" || !askedWithin(agentInterval, s.Providers[0], s.GeneratedAt)) {
+		if err = usage.Refresh(ctx, in.Provider, false, nil); err == nil {
+			s, err = usage.Load(in.Provider)
+		}
+	}
+	if err != nil {
+		return fail(err)
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return fail(err)
+	}
+	r := text(string(raw))
+	r.StructuredContent = s
+	return r, nil, nil
+}
+
+// askedWithin reports whether every reading of p was asked for in the last d.
+func askedWithin(d time.Duration, p usage.Provider, now time.Time) bool {
+	recent := func(at time.Time) bool { return !at.After(now) && now.Sub(at) < d }
+	if len(p.Rows) == 0 || !p.AttemptedAt.IsZero() {
+		return recent(p.AttemptedAt)
+	}
+	return !slices.ContainsFunc(p.Rows, func(r usage.Row) bool { return !recent(r.AttemptedAt) })
 }
 
 type switchIn struct {
