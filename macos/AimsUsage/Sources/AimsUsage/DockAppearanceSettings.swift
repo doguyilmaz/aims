@@ -20,7 +20,8 @@ struct DockAppearanceSettings: View {
                                     metrics: DockMetrics(
                                         style: style, size: model.edgeDockSize, wide: model.edgeDockExpanded,
                                         floatingOverride: model.floats(style), spacing: model.edgeDockSpacing),
-                                    side: model.edgeDockSide, mode: model.edgeDockValueMode, opaque: model.edgeDockOpaque)
+                                    side: model.edgeDockSide, mode: model.edgeDockValueMode, opaque: model.edgeDockOpaque,
+                                    secondLimit: model.edgeDockSecondLimit)
                                     .frame(height: 76)
                                     .background(
                                         LinearGradient(colors: [.indigo.opacity(0.22), .teal.opacity(0.17)],
@@ -48,6 +49,14 @@ struct DockAppearanceSettings: View {
                 Text(model.edgeDockStyle.hint).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             Section {
+                LabeledContent("Second limit") {
+                    Picker("Second limit", selection: $model.edgeDockSecondLimit) {
+                        ForEach(DockSecondLimit.allCases, id: \.self) { limit in
+                            Text(limit.title).tag(limit)
+                        }
+                    }.pickerStyle(.segmented).labelsHidden().settingsControlSizing(width: 250)
+                }
+                .help("With Automatic, the main ring shows the short limit (5h or daily) and the second gauge shows the long limit (weekly or monthly). Bar layouts stack both bars. Duo stays the same.")
                 LabeledContent("Placement for this layout") {
                     Picker("Placement for this layout", selection: $model.edgeDockFloating) {
                         Text("Attached").tag(false)
@@ -97,6 +106,7 @@ private struct DockStyleSample: View {
     let side: EdgeDockSide
     let mode: DockValueMode
     let opaque: Bool
+    let secondLimit: DockSecondLimit
     private var style: EdgeDockStyle { metrics.style }
 
     private static let sample = try? UsageSnapshot.decode(Data(#"""
@@ -143,7 +153,8 @@ private struct DockStyleSample: View {
         let date = snapshot.generatedAt
         let providers = Array(snapshot.providers.prefix(count))
         let items = ForEach(providers) { provider in
-            DockIndicator(provider: provider, summary: DockSummary(provider: provider, now: date, valueMode: mode),
+            DockIndicator(provider: provider, summary: DockSummary(provider: provider, now: date, valueMode: mode,
+                                                           secondLimit: style == .dual ? .off : secondLimit),
                           metrics: metrics, side: side, now: date)
                 .padding(2)
                 .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
@@ -151,7 +162,8 @@ private struct DockStyleSample: View {
         return stack {
             if horizontal { Image(systemName: "circle.grid.2x3.fill").frame(width: metrics.grip) }
             if metrics.header > 0, let first = providers.first {
-                DockFocusHeader(provider: first, summary: DockSummary(provider: first, now: date, valueMode: mode),
+                DockFocusHeader(provider: first, summary: DockSummary(provider: first, now: date, valueMode: mode,
+                                                           secondLimit: style == .dual ? .off : secondLimit),
                                 metrics: metrics, valueMode: mode, now: date)
             }
             if style == .grid {

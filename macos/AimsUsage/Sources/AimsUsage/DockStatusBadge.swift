@@ -143,7 +143,25 @@ struct EdgeDockRing: View {
         }
     }
 
+    private var mini: Bool { size == .mini }
+    private var inner: Bool { summary.secondLimit == .innerRing }
+    private var chipOffset: CGFloat {
+        summary.secondLimit == .bar && mini ? 3 : DockAccountChip.offset(mini: mini)
+    }
+
     var dial: some View {
+        HStack(spacing: mini ? 5 : 7) {
+            ring
+            if summary.secondLimit == .bar, let limit = summary.secondaryLimit {
+                DockLimitBar(percent: limit.percent, tint: ProviderStyle.tint(provider.id),
+                             exhausted: summary.secondaryExhausted, vertical: true)
+                    .frame(width: mini ? 3 : 4, height: mini ? 19 : 26)
+                    .opacity(summary.isCached ? 0.5 : 1)
+            }
+        }
+    }
+
+    private var ring: some View {
         ZStack {
             let tint = ProviderStyle.tint(provider.id)
             let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
@@ -160,7 +178,19 @@ struct EdgeDockRing: View {
                         .opacity(summary.isCached ? 0.5 : 1)
                 }
             }
-            ProviderMark(id: provider.id, size: size.iconSize)
+            if inner, let limit = summary.secondaryLimit {
+                let color: Color = summary.secondaryExhausted ? .orange : tint
+                let width: CGFloat = mini ? 1.5 : 2
+                Circle().stroke(color.opacity(summary.secondaryExhausted ? 1 : 0.18), lineWidth: width)
+                    .overlay {
+                        Circle().trim(from: 0, to: min(1, limit.percent / 100))
+                            .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .padding(mini ? 4 : 5)
+                    .opacity(summary.isCached ? 0.5 : 1)
+            }
+            ProviderMark(id: provider.id, size: inner ? size.iconSize - 2 : size.iconSize)
         }
         .frame(width: size.ringSize, height: size.ringSize)
         .overlay(alignment: .bottomLeading) {
@@ -180,7 +210,7 @@ struct EdgeDockRing: View {
         .overlay(alignment: .topTrailing) {
             if let monogram = summary.monogram {
                 DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                    .offset(x: DockAccountChip.offset(mini: size == .mini))
+                    .offset(x: chipOffset)
             }
         }
     }
@@ -198,7 +228,7 @@ struct EdgeDockRing: View {
         var gaps: [Arc] = []
         if summary.monogram != nil {
             let side = Double(DockAccountChip.side(mini: mini))
-            let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
+            let x = radius + Double(chipOffset) - side / 2
             gaps.append(gap(aroundX: x, y: radius - side / 2, side: side))
         }
         if summary.resetAlert != nil {

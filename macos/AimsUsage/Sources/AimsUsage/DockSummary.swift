@@ -67,7 +67,7 @@ struct DockSummary {
     private let reading: Reading
     private let focus: DockWindowFocus
     private let valueMode: DockValueMode
-    private let selectionDescription: String
+    private var selectionDescription: String
     let monogram: String?
     let usedUp: [String]
     private let failure: String?
@@ -79,6 +79,9 @@ struct DockSummary {
         let percent: Double
         let reset: Date?
     }
+    private(set) var secondLimit: DockSecondLimit = .off
+    private(set) var secondaryLimit: Limit?
+    private(set) var secondaryExhausted = false
     private(set) var amount: UsageAmount?
     private(set) var primaryLimit: Limit?
     private(set) var dualLimits: [Limit] = []
@@ -96,6 +99,9 @@ struct DockSummary {
             }
             return text
         }
+        if let primaryLimit, let secondaryLimit {
+            return [describe(primaryLimit), describe(secondaryLimit)].joined(separator: " · ")
+        }
         if dual && !dualLimits.isEmpty { return dualLimits.map(describe).joined(separator: " · ") }
         if let primaryLimit { return describe(primaryLimit) }
         if blocked || displayPercent == nil { return value }
@@ -106,7 +112,7 @@ struct DockSummary {
         provider: UsageProvider, now: Date, globalError: String? = nil,
         focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
         deadlines: [ResetDeadline] = [], resetThresholds: DockResetThresholds = .standard,
-        ranked: (row: UsageRow, point: QuotaPoint)? = nil
+        ranked: (row: UsageRow, point: QuotaPoint)? = nil, secondLimit: DockSecondLimit = .off
     ) {
         let rows = account.rows(in: provider)
         let readingRows = ranked.map { [$0.row] } ?? rows
@@ -115,6 +121,7 @@ struct DockSummary {
         resetAlert = DockResetAlert(
             deadlines: relevantDeadlines, providerID: provider.id, account: .all, now: now, thresholds: resetThresholds)
         deadlineNote = resetAlert.map { "\($0.deadline.rowID) · \($0.note(now: now))" }
+        let showPair = focus == .automatic && secondLimit != .off
         let focus = ranked.map { DockWindowFocus.window($0.point.label) } ?? focus
         self.focus = focus
         self.valueMode = valueMode
@@ -169,6 +176,24 @@ struct DockSummary {
         }
         let current = readings.map(\.window).filter(\.warns)
         let currentPercent = current.compactMap(\.percent).max()
+        if showPair {
+            let winner = readings.first { $0.window.blocked }
+                ?? readings.first { $0.window.warns && currentPercent != nil && $0.window.percent == currentPercent }
+                ?? readings.filter { $0.window.percent != nil }.max { ($0.window.percent ?? 0) < ($1.window.percent ?? 0) }
+            if let winner, let pair = DockLimitPair(row: winner.row, state: winner.window.state, now: now) {
+                self.secondLimit = secondLimit
+                primaryLimit = pair.short.limit(in: valueMode)
+                secondaryLimit = pair.long.limit(in: valueMode)
+                secondaryExhausted = pair.long.exhausted
+                selectionDescription = ProviderStyle.accountName(winner.row)
+                if winner.window.dimmed {
+                    reading = .cached(pair.short.used, winner.row.observedAt)
+                } else {
+                    reading = pair.short.blocked ? .blocked(pair.short.used) : .current(pair.short.used)
+                }
+                return
+            }
+        }
         if current.contains(where: \.blocked) {
             reading = .blocked(currentPercent)
         } else if let currentPercent {

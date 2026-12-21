@@ -143,6 +143,9 @@ final class UsageModel {
             dockBehaviorDidChange?()
         }
     }
+    var edgeDockSecondLimit: DockSecondLimit {
+        didSet { pathDefaults.set(edgeDockSecondLimit.rawValue, forKey: "edgeDockSecondLimit") }
+    }
     var edgeDockValueMode: DockValueMode {
         didSet { pathDefaults.set(edgeDockValueMode.rawValue, forKey: "edgeDockValueMode") }
     }
@@ -379,6 +382,7 @@ final class UsageModel {
         edgeDockAccountFocus = pathDefaults.dictionary(forKey: "edgeDockAccountFocus") as? [String: String] ?? [:]
         providerOrder = pathDefaults.stringArray(forKey: "providerOrder") ?? []
         hiddenProviders = Set(pathDefaults.stringArray(forKey: "hiddenProviders") ?? [])
+        edgeDockSecondLimit = DockSecondLimit(rawValue: pathDefaults.string(forKey: "edgeDockSecondLimit") ?? "") ?? .off
         edgeDockValueMode = DockValueMode(rawValue: pathDefaults.string(forKey: "edgeDockValueMode") ?? "") ?? .used
         edgeDockPinned = pathDefaults.bool(forKey: "edgeDockPinned")
         verticalPosition = EdgeDockLayout.normalizedPosition(
@@ -437,7 +441,8 @@ final class UsageModel {
         return DockSummary(
             provider: provider, now: now, globalError: error, focus: focus, valueMode: edgeDockValueMode,
             account: account, deadlines: snapshot?.resetDeadlines ?? [],
-            resetThresholds: edgeDockResetThresholds, ranked: ranked)
+            resetThresholds: edgeDockResetThresholds, ranked: ranked,
+            secondLimit: edgeDockStyle == .dual ? .off : edgeDockSecondLimit)
     }
 
     func dockFocus(for providerID: String) -> DockWindowFocus {
