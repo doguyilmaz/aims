@@ -5,10 +5,10 @@ import UsageCore
 struct DockStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: UsageModel
-    let hoverProvider: @MainActor (String) -> Void
-    let selectProvider: @MainActor (String) -> Void
+    let hoverProvider: @MainActor (DockTile.ID) -> Void
+    let selectProvider: @MainActor (DockTile.ID) -> Void
     let openOverview: @MainActor () -> Void
-    let showOptions: @MainActor (String?, CGPoint?) -> Void
+    let showOptions: @MainActor (DockTile.ID?, CGPoint?) -> Void
 
     private var metrics: DockMetrics { model.dockMetrics }
     private var horizontal: Bool { metrics.style.horizontal }
@@ -16,7 +16,7 @@ struct DockStrip: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let providers = model.displayProviders
+            let layout = model.dockTiles
             let stack = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             stack {
                 if horizontal {
@@ -27,23 +27,18 @@ struct DockStrip: View {
                         .help(metrics.floating ? "Drag to move the strip" : "Drag left or right. Choose Floating to move vertically.")
                         .accessibilityLabel("Move strip in Edge Dock placement settings")
                 }
-                if providers.isEmpty {
+                if layout.groups.isEmpty {
                     placeholder
                 } else {
-                    if metrics.header > 0, let provider = providers.first(where: { $0.id == model.dockProvider }) ?? providers.first {
+                    if metrics.header > 0, let tile = layout.focused(model.dockTile) {
                         DockFocusHeader(
-                            provider: provider, summary: model.dockSummary(for: provider, now: context.date),
-                            metrics: metrics, valueMode: model.edgeDockValueMode, now: context.date)
+                            provider: tile.provider, summary: model.dockSummary(for: tile.provider, now: context.date, tile: tile),
+                            metrics: metrics, valueMode: model.edgeDockValueMode, now: context.date,
+                            account: tile.id.account)
                     }
                     ScrollView(horizontal ? .horizontal : .vertical) {
-                        if horizontal {
-                            HStack(spacing: 0) { buttons(providers, now: context.date) }
-                        } else if metrics.style == .grid {
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 0), GridItem(.flexible())], spacing: 0) {
-                                buttons(providers, now: context.date)
-                            }
-                        } else {
-                            VStack(spacing: 0) { buttons(providers, now: context.date) }
+                        DockTileGroups(model: model, layout: layout) { tile in
+                            button(tile, now: context.date)
                         }
                     }
                     .scrollIndicators(.hidden)
@@ -70,24 +65,23 @@ struct DockStrip: View {
         }
     }
 
-    private func buttons(_ providers: [UsageProvider], now: Date) -> some View {
-        ForEach(providers) { provider in
-            let id = provider.id
-            let summary = model.dockSummary(for: provider, now: now)
-            let active = model.dockProvider == id
-            DockProviderButton(
-                model: model, provider: provider, summary: summary, now: now,
-                hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
-            ) {
-                DockIndicator(provider: provider, summary: summary, metrics: metrics,
-                              side: model.edgeDockSide, now: now)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ProviderStyle.tint(id).opacity(active ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
-                    .animation(reduceMotion || model.edgeDockReduceMotion ? nil : .easeOut(duration: 0.12), value: active)
-                    .contentShape(Rectangle())
-                    .padding(2)
-                    .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
-            }
+    private func button(_ tile: DockTile, now: Date) -> some View {
+        let provider = tile.provider
+        let id = provider.id
+        let summary = model.dockSummary(for: provider, now: now, tile: tile)
+        let active = model.dockTile == tile.id
+        return DockProviderButton(
+            model: model, tile: tile, summary: summary, now: now,
+            hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
+        ) {
+            DockIndicator(provider: provider, summary: summary, metrics: metrics,
+                          side: model.edgeDockSide, now: now)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ProviderStyle.tint(id).opacity(active ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
+                .animation(reduceMotion || model.edgeDockReduceMotion ? nil : .easeOut(duration: 0.12), value: active)
+                .contentShape(Rectangle())
+                .padding(2)
+                .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
         }
     }
 
@@ -128,6 +122,7 @@ struct DockFocusHeader: View {
     let metrics: DockMetrics
     let valueMode: DockValueMode
     let now: Date
+    var account: DockAccountFocus?
     @Environment(\.locale) private var locale
     private var horizontal: Bool { metrics.style.horizontal }
 
@@ -135,7 +130,7 @@ struct DockFocusHeader: View {
         VStack(alignment: .leading, spacing: horizontal ? 1 : 3) {
             HStack(spacing: 5) {
                 ProviderMark(id: provider.id, size: metrics.mini ? 15 : 18)
-                Text(ProviderStyle.title(provider)).font(.system(size: metrics.mini ? 12 : 13, weight: .medium))
+                Text(account?.title(in: provider) ?? ProviderStyle.title(provider)).font(.system(size: metrics.mini ? 12 : 13, weight: .medium))
             }
             HStack(spacing: 5) {
                 Text(summary.value).font(.system(size: horizontal ? 14 : 24, weight: .semibold))

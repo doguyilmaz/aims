@@ -27,6 +27,7 @@ final class EdgeDockController: NSObject {
         closeOverview: @escaping @MainActor () -> Void
     ) {
         self.model = model
+        model.dockDidScroll = { [weak self] in self?.positionPeek() }
         self.openOverview = openOverview
         self.closeOverview = closeOverview
         options.visibilityDidChange = { [weak self] in
@@ -91,8 +92,7 @@ final class EdgeDockController: NSObject {
         if let model, model.edgeDockStyle.horizontal {
             if model.movingStrip, let dock, let screen = configuredDisplay?.visibleFrame {
                 // Keep expensive display discovery and SwiftUI hosting changes off the drag path.
-                let target = model.dockMetrics.frame(
-                    in: screen, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
+                let target = model.dockFrame(in: screen)
                 dock.setFrameOrigin(target.origin)
                 if model.dockPeekPinned { positionPeek() } else { dismissPeek() }
                 return
@@ -150,15 +150,14 @@ final class EdgeDockController: NSObject {
             configureContent(in: frame)
             configurePeekContent()
         }
-        let dockFrame = model.dockMetrics.frame(
-            in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
+        let dockFrame = model.dockFrame(in: frame)
         dock.setFrame(dockFrame, display: true)
         handle?.setFrame(
             EdgeDockLayout.handleFrame(
                 for: dockFrame, side: model.edgeDockSide, marker: model.edgeDockMarkerStyle,
                 size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal,
                 screen: frame, edgeGap: model.dockMetrics.edgeGap), display: true)
-        if let id = model.dockProvider, !model.displayProviders.contains(where: { $0.id == id }) {
+        if let id = model.dockTile, model.dockTiles.index(of: id) == nil {
             dismissPeek()
         }
         if let id = options.providerID, !model.displayProviders.contains(where: { $0.id == id }) {
@@ -197,7 +196,7 @@ final class EdgeDockController: NSObject {
         setExpanded(true, animated: true)
     }
 
-    private func present(_ id: String, pin: Bool) {
+    private func present(_ id: DockTile.ID, pin: Bool) {
         guard !shuttingDown, let model, model.edgeDockEnabled else { return }
         if !pin {
             guard expanded, dock?.isVisible == true, hoverIntent.acceptsHover(at: approachPoint(model)) else { return }
@@ -212,12 +211,12 @@ final class EdgeDockController: NSObject {
             closeOverview?()
         }
         if !pin && model.dockPeekPinned { return }
-        if model.dockProvider == id {
+        if model.dockTile == id {
             if pin { togglePeekPin() }
             return
         }
         let firstHover = model.dockProvider == nil
-        model.dockProvider = id
+        model.dockTile = id
         if firstHover { resizeAdaptive() }
         setExpanded(true, animated: true)
         if peek == nil {
@@ -234,8 +233,7 @@ final class EdgeDockController: NSObject {
     private func resizeAdaptive() {
         guard let model, model.edgeDockStyle == .adaptive, !model.edgeDockExpanded,
               let dock, let screen = configuredDisplay?.visibleFrame else { return }
-        let target = model.dockMetrics.frame(in: screen, count: model.displayProviders.count,
-                                             side: model.edgeDockSide, position: model.edgeDockPosition)
+        let target = model.dockFrame(in: screen)
         if dock.isVisible && !model.edgeDockReduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
@@ -270,8 +268,7 @@ final class EdgeDockController: NSObject {
         else { return }
         let maximum: CGFloat
         if model.edgeDockStyle.horizontal {
-            let target = model.dockMetrics.frame(
-                in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
+            let target = model.dockFrame(in: frame)
             let space = EdgeDockLayout.stripPanelSpace(in: frame, dock: target, gap: model.edgeDockSize.peekGap)
             maximum = max(0, space - model.edgeDockSize.peekChromeHeight)
         } else {
@@ -301,17 +298,17 @@ final class EdgeDockController: NSObject {
 
     private func positionPeek() {
         guard let peek, let model, let frame = configuredDisplay?.visibleFrame,
-            let id = model.dockProvider,
-            let index = model.displayProviders.firstIndex(where: { $0.id == id })
+            let id = model.dockTile
         else { return }
+        let layout = model.dockTiles
+        guard let index = layout.index(of: id) else { return }
         // Use the final frame even while Bloom is animating into place.
-        let metrics = model.dockMetrics
-        let target = metrics.frame(
-            in: frame, count: model.displayProviders.count, side: model.edgeDockSide, position: model.edgeDockPosition)
+        let target = layout.metrics.frame(
+            in: frame, count: layout.slotCount, side: model.edgeDockSide, position: model.edgeDockPosition)
         peek.setFrame(
             EdgeDockLayout.peekFrame(
                 in: frame, dock: target, side: model.edgeDockSide, size: model.edgeDockSize,
-                providerIndex: index, height: peekHeight, metrics: metrics), display: true)
+                providerIndex: index, height: peekHeight, metrics: layout.metrics, scrollOffset: model.dockScrollOffset), display: true)
     }
 
     private func reconcileMonitors() {
@@ -350,22 +347,20 @@ final class EdgeDockController: NSObject {
             peek: peek.frame, children: (peek.childWindows ?? []).filter(\.isVisible).map(\.frame))
     }
 
-    private func showOptions(for providerID: String?, at point: CGPoint?) {
+    private func showOptions(for tile: DockTile.ID?, at point: CGPoint?) {
         guard let model, let dock, model.edgeDockEnabled,
             let frame = currentDisplay?.visibleFrame
         else { return }
-        let index = model.displayProviders.firstIndex { $0.id == providerID }
-        if providerID != nil && index == nil { return }
-        let size = model.edgeDockSize
-        let anchorY =
-            index.map {
-                model.dockMetrics.anchor(in: dock.frame, index: $0).y
-            } ?? (dock.frame.minY + size.contentInset + 10)
+        let layout = model.dockTiles
+        let index = tile.flatMap(layout.index)
+        if tile != nil && index == nil { return }
+        let anchor = layout.metrics.anchor(in: dock.frame, index: index ?? 0, scrollOffset: model.dockScrollOffset)
+        let anchorY = index == nil ? dock.frame.minY + model.edgeDockSize.contentInset + 10 : anchor.y
         if !model.dockPeekPinned { dismissPeek() }
         options.show(
-            model: model, providerID: providerID, dock: dock.frame, side: model.edgeDockSide,
+            model: model, providerID: tile?.providerID, dock: dock.frame, side: model.edgeDockSide,
             screen: frame, pointerY: point?.y ?? anchorY,
-            bottomX: model.edgeDockStyle.horizontal ? point?.x ?? model.dockMetrics.anchor(in: dock.frame, index: index ?? 0).x : nil,
+            bottomX: model.edgeDockStyle.horizontal ? point?.x ?? anchor.x : nil,
             openOverview: { [weak self] in
                 self?.closePeek()
                 self?.openOverview?()

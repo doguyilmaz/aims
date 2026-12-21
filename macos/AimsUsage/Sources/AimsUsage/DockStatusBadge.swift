@@ -118,7 +118,8 @@ struct DockAccountChip: View {
     var body: some View {
         Text(monogram)
             .font(.system(size: mini ? 8 : 10, weight: .bold))
-            .foregroundStyle(.primary).lineLimit(1).fixedSize()
+            .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.5)
+            .frame(width: Self.side(mini: mini) - 3)
             .frame(width: Self.side(mini: mini), height: Self.side(mini: mini))
             .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
@@ -204,12 +205,14 @@ struct EdgeDockRing: View {
         .overlay(alignment: .topLeading) {
             if let alert = summary.resetAlert {
                 DockResetBadge(alert: alert, mini: size == .mini)
+                    .background(.background.opacity(inner ? 1 : 0), in: Circle().inset(by: -1))
                     .offset(x: Self.resetOffset.width, y: Self.resetOffset.height)
             }
         }
         .overlay(alignment: .topTrailing) {
             if let monogram = summary.monogram {
                 DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
+                    .background(.background.opacity(inner ? 1 : 0), in: Circle().inset(by: -1))
                     .offset(x: chipOffset)
             }
         }

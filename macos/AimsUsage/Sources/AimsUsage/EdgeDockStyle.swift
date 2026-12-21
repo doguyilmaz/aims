@@ -58,6 +58,9 @@ struct DockMetrics {
     var floatingOverride: Bool?
     var lift: Double = 0
     var spacing: EdgeDockSpacing = .balanced
+    var groupStarts: [Int] = []
+    var groupGap: CGFloat { mini ? 5 : 7 }
+    var groupSpacing: CGFloat { CGFloat(groupStarts.count) * groupGap }
 
     var mini: Bool { size == .mini }
     var floating: Bool { floatingOverride ?? style.floatsByDefault }
@@ -106,12 +109,13 @@ struct DockMetrics {
     func frame(in screen: CGRect, count: Int, side: EdgeDockSide, position: Double) -> CGRect {
         let gap = min(edgeGap, max(0, style.horizontal ? screen.height - stripHeight : screen.width - width))
         if style == .rings {
-            return EdgeDockLayout.frame(in: screen, providerCount: count, side: side, size: size, position: position)
+            return EdgeDockLayout.frame(in: screen, providerCount: count, side: side, size: size, position: position,
+                                        groupSpacing: groupSpacing)
                 .offsetBy(dx: side == .right ? -gap : gap, dy: 0)
         }
         let fraction = EdgeDockLayout.normalizedPosition(position)
         let rows = CGFloat((max(count, 1) + columns - 1) / columns)
-        let extent = rows * stride + header + footer + grip + 2 * inset
+        let extent = rows * stride + header + footer + grip + 2 * inset + groupSpacing
         if style.horizontal {
             let margin = min(gap, screen.width / 2)
             let w = min(extent, max(0, screen.width - max(16, margin * 2)))
@@ -139,14 +143,16 @@ struct DockMetrics {
             y: floating ? fraction(origin.y - screen.minY, screen.height - size.height, fallback: lift) : lift)
     }
 
-    func anchor(in dock: CGRect, index: Int) -> CGPoint {
+    func anchor(in dock: CGRect, index: Int, scrollOffset: CGFloat = 0) -> CGPoint {
+        let offset = CGFloat(groupStarts.prefix { $0 <= index }.count) * groupGap - scrollOffset
         if style == .rings {
-            return CGPoint(x: dock.midX, y: dock.maxY - size.contentInset - (size.rowStride - 4) / 2 - CGFloat(index) * size.rowStride)
+            return CGPoint(x: dock.midX, y: dock.maxY - size.contentInset - (size.rowStride - 4) / 2 - CGFloat(index) * size.rowStride - offset)
         }
-        let mid = grip + header + inset + (CGFloat(index / columns) + 0.5) * stride
+        let mid = grip + header + inset + (CGFloat(index / columns) + 0.5) * stride + offset
         return style.horizontal
             ? CGPoint(x: dock.minX + min(dock.width, mid), y: dock.midY)
-            : CGPoint(x: dock.midX, y: max(dock.minY, dock.maxY - mid))
+            : CGPoint(x: columns == 2 ? dock.minX + (CGFloat(index % 2) + 0.5) * dock.width / 2 : dock.midX,
+                      y: max(dock.minY, dock.maxY - mid))
     }
 
     func overview(in bounds: CGRect, flipped: Bool, side: EdgeDockSide = .right) -> CGRect {

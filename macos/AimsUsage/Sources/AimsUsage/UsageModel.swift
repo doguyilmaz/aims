@@ -108,9 +108,15 @@ final class UsageModel {
     var dockConfigurationDidChange: (@MainActor () -> Void)?
     var dockPositionDidChange: (@MainActor () -> Void)?
     var dockBehaviorDidChange: (@MainActor () -> Void)?
-    var dockProvider: String? {
-        didSet { holdOrder(.peek, dockProvider != nil) }
+    var dockTile: DockTile.ID? {
+        didSet { holdOrder(.peek, dockTile != nil) }
     }
+    var dockProvider: String? {
+        get { dockTile?.providerID }
+        set { dockTile = newValue.map { DockTile.ID(providerID: $0) } }
+    }
+    @ObservationIgnored var dockScrollOffset: CGFloat = 0
+    @ObservationIgnored var dockDidScroll: (() -> Void)?
     var dockPeekPinned = false
     private(set) var showInDock: Bool
     private(set) var dockIconFailed = false
@@ -427,22 +433,23 @@ final class UsageModel {
         "With All, Auto limit shows the available account or pool with the most remaining quota for the period."
     }
 
-    func dockSummary(for provider: UsageProvider, now: Date) -> DockSummary {
+    func dockSummary(for provider: UsageProvider, now: Date, tile: DockTile? = nil) -> DockSummary {
         let focus = dockFocus(for: provider.id)
-        let account = dockAccount(for: provider)
+        let selection = tile?.id.account ?? dockAccount(for: provider)
+        let account: DockAccountFocus = selection == .split ? .all : selection
         let ranked: (row: UsageRow, point: QuotaPoint)?
         if focus != .automatic || error != nil {
             ranked = nil
         } else if account == .all {
             ranked = QuotaOrder.most.best(in: provider, account: account, period: quotaPeriod, now: now)
         } else {
-            ranked = orderingBasis(provider)
+            ranked = quotaOrder.best(in: provider, account: account, period: quotaPeriod, now: summaryDate)
         }
         return DockSummary(
             provider: provider, now: now, globalError: error, focus: focus, valueMode: edgeDockValueMode,
             account: account, deadlines: snapshot?.resetDeadlines ?? [],
             resetThresholds: edgeDockResetThresholds, ranked: ranked,
-            secondLimit: edgeDockStyle == .dual ? .off : edgeDockSecondLimit)
+            secondLimit: edgeDockStyle == .dual ? .off : edgeDockSecondLimit, splitMonogram: tile?.monogram)
     }
 
     func dockFocus(for providerID: String) -> DockWindowFocus {
@@ -451,24 +458,38 @@ final class UsageModel {
 
     func dockAccount(for provider: UsageProvider) -> DockAccountFocus {
         guard DockAccountFocus.supports(provider) else { return .all }
-        return DockAccountFocus(savedValue: edgeDockAccountFocus[provider.id])
+        let account = DockAccountFocus(savedValue: edgeDockAccountFocus[provider.id])
+        return account == .split && !account.canChoose(in: provider) ? .all : account
+    }
+
+    func switchDockAccount(on tile: DockTile) {
+        if let account = tile.id.account {
+            setDockAccount(account, for: tile.provider)
+        } else {
+            cycleDockAccount(for: tile.provider)
+        }
     }
 
     func cycleDockAccount(for provider: UsageProvider) {
         let current = dockAccount(for: provider)
         guard current.canChoose(in: provider) else { return }
-        let options = DockAccountFocus.options(for: provider, including: current)
+        let options = DockAccountFocus.options(for: provider, including: current).filter { $0 != .split }
         let next = options.drop(while: { $0 != current }).dropFirst().first ?? .all
         setDockAccount(next, for: provider)
     }
 
     func setDockAccount(_ account: DockAccountFocus, for provider: UsageProvider) {
         guard DockAccountFocus.supports(provider) else { return }
-        if account == .all {
+        let previous = dockAccount(for: provider)
+        if account == .split {
+            guard account.canChoose(in: provider) else { return }
+            edgeDockAccountFocus[provider.id] = account.id
+        } else if account == .all {
             edgeDockAccountFocus.removeValue(forKey: provider.id)
         } else if case .account(let id) = account, !id.isEmpty {
             edgeDockAccountFocus[provider.id] = account.id
         }
+        if previous == .split || account == .split { dockBehaviorDidChange?() }
     }
 
     func setDockFocus(_ focus: DockWindowFocus, for providerID: String) {

@@ -69,6 +69,7 @@ struct DockSummary {
     private let valueMode: DockValueMode
     private var selectionDescription: String
     let monogram: String?
+    let isSplit: Bool
     let usedUp: [String]
     private let failure: String?
     let issue: UsageIssue?
@@ -100,7 +101,9 @@ struct DockSummary {
             return text
         }
         if let primaryLimit, let secondaryLimit {
-            return [describe(primaryLimit), describe(secondaryLimit)].joined(separator: " · ")
+            let primary = describe(primaryLimit) + (blocked ? " · Blocked" : "")
+            let secondary = describe(secondaryLimit) + (secondaryExhausted ? " · Used up" : "")
+            return primary + " · " + secondary
         }
         if dual && !dualLimits.isEmpty { return dualLimits.map(describe).joined(separator: " · ") }
         if let primaryLimit { return describe(primaryLimit) }
@@ -112,7 +115,8 @@ struct DockSummary {
         provider: UsageProvider, now: Date, globalError: String? = nil,
         focus: DockWindowFocus = .automatic, valueMode: DockValueMode = .used, account: DockAccountFocus = .all,
         deadlines: [ResetDeadline] = [], resetThresholds: DockResetThresholds = .standard,
-        ranked: (row: UsageRow, point: QuotaPoint)? = nil, secondLimit: DockSecondLimit = .off
+        ranked: (row: UsageRow, point: QuotaPoint)? = nil, secondLimit: DockSecondLimit = .off,
+        splitMonogram: String? = nil
     ) {
         let rows = account.rows(in: provider)
         let readingRows = ranked.map { [$0.row] } ?? rows
@@ -127,7 +131,8 @@ struct DockSummary {
         self.valueMode = valueMode
         let accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
         let showsBest = account == .all && ranked != nil && rows.count > 1
-        monogram = showsBest ? accountTitle.first?.uppercased() : account.monogram(in: provider)
+        isSplit = splitMonogram != nil
+        monogram = splitMonogram ?? (showsBest ? accountTitle.first?.uppercased() : account.monogram(in: provider))
         if showsBest {
             let routed = provider.id == "claude" || provider.id == "codex"
             usedUp = rows.compactMap { row in

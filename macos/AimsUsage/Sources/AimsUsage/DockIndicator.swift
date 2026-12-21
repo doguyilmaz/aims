@@ -19,7 +19,8 @@ struct DockIndicator: View {
     }
 
     private var mark: some View {
-        ProviderMark(id: provider.id, size: metrics.markSize)
+        let separate = summary.isSplit || summary.secondaryLimit != nil
+        return ProviderMark(id: provider.id, size: metrics.markSize - (separate && summary.monogram != nil ? 3 : 0))
             .frame(width: metrics.markSize + 6, height: metrics.markSize + 4)
             .overlay(alignment: .bottomLeading) {
                 if !summary.usedUp.isEmpty { DockStatusBadge.limitDot(mini: compact) }
@@ -28,11 +29,17 @@ struct DockIndicator: View {
                 if let badge = summary.badge { DockStatusBadge(badge: badge, mini: compact).offset(x: 3, y: 2) }
             }
             .overlay(alignment: .topLeading) {
-                if let reset = summary.resetAlert { DockResetBadge(alert: reset, mini: compact).offset(x: -3, y: -3) }
+                if let reset = summary.resetAlert {
+                    DockResetBadge(alert: reset, mini: compact)
+                        .background(.background.opacity(separate ? 1 : 0), in: Circle().inset(by: -1))
+                        .offset(x: -3, y: -3)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if let letter = summary.monogram {
-                    DockAccountChip(monogram: letter, tint: tint, mini: compact).offset(x: 4, y: -3)
+                    DockAccountChip(monogram: letter, tint: tint, mini: compact)
+                        .background(.background.opacity(separate ? 1 : 0), in: Circle().inset(by: -1))
+                        .offset(x: 4, y: -3)
                 }
             }
     }

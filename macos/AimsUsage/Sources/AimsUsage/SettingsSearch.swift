@@ -44,7 +44,7 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.budgets, "Budgets and subscriptions", "analytics fees plan credits renewal alerts budget notification abonelik bütçe kredi uyarı"),
             Self(.providers, "Request a provider", "support github issue destek"),
             Self(.providers, "Provider order and visibility", "auto order least most remaining reset soonest quota weekly monthly daily manual sıralama kalan haftalık aylık günlük show hide sort move reorder install gizle göster sırala kurulum taşı değiştir"),
-            Self(.providers, "Dock account and limit", "usage window auto limit all accounts percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
+            Self(.providers, "Dock account and limit", "usage window auto limit all accounts split pools percentage quota 5h 7d weekly gösterge hesap kota windows limits"),
             Self(.placement, "Show Edge Dock", "enable disable sidebar turn off kenar göster kapat", .dock),
             Self(.general, "Show Aims in the macOS Dock", "dock icon app switcher command tab ⌘tab simge simgesi göster gizle uygulama", .macDock),
             Self(.placement, "Follow primary display", "monitor main screen fixed disconnected ekran takip", .display),
@@ -52,6 +52,7 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.placement, "Dock size", "mini standard boyut küçük", .size),
             Self(.placement, "Dock position", "vertical horizontal center height drag grip move sürükle konum yukarı aşağı hizala", .position),
             Self(.appearance, "Dock layout", "style orbit silk pulse tempo bloom mosaic spotlight duo ribbon horizon slim rings bars countdown grid dual timed focus horizontal strip adaptive thin row bottom ince halka yatay ikili görünüm düzen", .dockStyle),
+            Self(.appearance, "Second limit", "bar inner ring weekly monthly short long gauge ikinci sınır", .secondLimit),
             Self(.appearance, "Placement for this layout", "edge floating attached gap spacing inset compact balanced spacious boşluk kenar yapışık ayrık aralık", .floating),
             Self(.appearance, "Keep Bloom expanded", "adaptive expand hover genişlet", .expanded),
             Self(.appearance, "Opaque surface", "glass material transparency contrast cam opak şeffaflık", .opaque),
@@ -163,7 +164,7 @@ struct SettingsTopic: Identifiable, Equatable {
 
 enum SettingsTarget: Hashable {
     case login, menuBar, macDock, refresh, updates, profileFilter, thresholds
-    case dockStyle, floating, expanded, opaque, motion
+    case dockStyle, secondLimit, floating, expanded, opaque, motion
     case dock, display, edge, size, position, hide, pin, percentages, dockTokens, alerts
     case executable, dataFolder, additionalPaths, shell, renewal
     case provider(String)

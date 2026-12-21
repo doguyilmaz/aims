@@ -4,10 +4,10 @@ import UsageCore
 struct EdgeDockView: View {
     @Bindable var model: UsageModel
     let maximumHeight: CGFloat
-    let hoverProvider: @MainActor (String) -> Void
-    let selectProvider: @MainActor (String) -> Void
+    let hoverProvider: @MainActor (DockTile.ID) -> Void
+    let selectProvider: @MainActor (DockTile.ID) -> Void
     let openOverview: @MainActor () -> Void
-    let showOptions: @MainActor (String?, CGPoint?) -> Void
+    let showOptions: @MainActor (DockTile.ID?, CGPoint?) -> Void
     private var size: EdgeDockSize { model.edgeDockSize }
     private var footerSymbolSize: CGFloat? { size == .mini ? 12 : nil }
 
@@ -30,37 +30,30 @@ struct EdgeDockView: View {
             if model.snapshot != nil && model.displayProviders.isEmpty {
                 NoVisibleProvidersView(model: model, compact: true)
             } else if model.snapshot != nil {
-                let providers = model.displayProviders
-                let fits = CGFloat(providers.count) * size.rowStride - 4 <= maximumHeight - size.chromeHeight - 4
+                let layout = model.dockTiles
+                let height = CGFloat(layout.slotCount) * size.rowStride - 4 + layout.metrics.groupSpacing
+                let fits = height <= maximumHeight - size.chromeHeight - 4
                 ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(providers) { provider in
-                            TimelineView(.periodic(from: .now, by: 60)) { context in
-                                let summary = model.dockSummary(for: provider, now: context.date)
-                                DockProviderButton(
-                                    model: model, provider: provider, summary: summary, now: context.date,
-                                    hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
-                                ) {
-                                    EdgeDockRing(
-                                        provider: provider, summary: summary, size: size
-                                    )
+                    DockTileGroups(model: model, layout: layout) { tile in
+                        let provider = tile.provider
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            let summary = model.dockSummary(for: provider, now: context.date, tile: tile)
+                            DockProviderButton(
+                                model: model, tile: tile, summary: summary, now: context.date,
+                                hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
+                            ) {
+                                EdgeDockRing(provider: provider, summary: summary, size: size)
                                     .frame(width: size.width - 10, height: size.rowStride - 4)
                                     .background(
-                                        ProviderStyle.tint(provider.id).opacity(
-                                            model.dockProvider == provider.id ? 0.13 : 0),
+                                        ProviderStyle.tint(provider.id).opacity(model.dockTile == tile.id ? 0.13 : 0),
                                         in: RoundedRectangle(cornerRadius: 13)
                                     )
                                     .contentShape(RoundedRectangle(cornerRadius: 13))
-                                }
                             }
                         }
                     }
                 }
-                .frame(
-                    height: min(
-                        max(0, CGFloat(providers.count) * size.rowStride - 4),
-                        max(0, maximumHeight - size.chromeHeight - 4))
-                )
+                .frame(height: min(max(0, height), max(0, maximumHeight - size.chromeHeight - 4)))
                 .scrollDisabled(fits)
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled(fits)
