@@ -127,10 +127,8 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     #expect(hasProfile.accountsAdded)
 }
 
-@MainActor @Test func skippingSetupPersistsAcrossAppModels() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+@MainActor @Test func skippingSetupPersistsAcrossAppModels() {
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
     #expect(!model.setupSkipped)
     #expect(model.skippedSetupSteps.isEmpty)
@@ -259,9 +257,7 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
 }
 
 @MainActor @Test func guideDistinguishesInstallationFromAccountAndHealthFailures() async throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     var calls: [[String]] = []
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults) { args in
         calls.append(args)
@@ -294,15 +290,9 @@ func showsHealthDotForAttentionStatuses(status: String) throws {
     #expect(!GettingStartedStage(existing).shouldIntroduce)
 }
 
-@MainActor @Test func documentationPreviewDoesNotChangeAnotherSetupWindow() throws {
-    let previewSuite = UUID().uuidString
-    let setupSuite = UUID().uuidString
-    let previewDefaults = try #require(UserDefaults(suiteName: previewSuite))
-    let setupDefaults = try #require(UserDefaults(suiteName: setupSuite))
-    defer {
-        previewDefaults.removePersistentDomain(forName: previewSuite)
-        setupDefaults.removePersistentDomain(forName: setupSuite)
-    }
+@MainActor @Test func documentationPreviewDoesNotChangeAnotherSetupWindow() {
+    let previewDefaults = TestDefaults()
+    let setupDefaults = TestDefaults()
     let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fixtures/usage.json")
     let setup = UsageModel(configHomeOverride: "", pathDefaults: setupDefaults)
     let original = setup.fixtureURL

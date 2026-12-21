@@ -72,10 +72,8 @@ import Testing
     }
 }
 
-@MainActor @Test func dockPreferencesRestoreAndPreserveTheOriginalRail() throws {
-    let name = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+@MainActor @Test func dockPreferencesRestoreAndPreserveTheOriginalRail() {
+    let defaults = TestDefaults()
     func make() -> UsageModel {
         UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in throw CancellationError() })
     }
@@ -204,10 +202,8 @@ import Testing
     #expect(text.contains("7d 0% used · resets in 2d"))
 }
 
-@MainActor @Test func interruptedStripMovePersistsOnceWithoutReenteringLayout() throws {
-    let name = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+@MainActor @Test func interruptedStripMovePersistsOnceWithoutReenteringLayout() {
+    let defaults = TestDefaults()
     let model = UsageModel(configHomeOverride: "", pathDefaults: defaults, commandRunner: { _ in throw CancellationError() })
     model.edgeDockStyle = .horizontal
     var updates = 0

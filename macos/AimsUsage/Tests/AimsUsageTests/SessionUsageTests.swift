@@ -61,7 +61,7 @@ import UsageCore
 
 @MainActor @Test func visibleRefreshThrottlesFailuresAndSkipsDisabledCollection() async {
     var calls = [[String]]()
-    let model = UsageModel(commandRunner: { args in
+    let model = UsageModel(pathDefaults: TestDefaults(), commandRunner: { args in
         calls.append(args)
         throw CocoaError(.fileReadCorruptFile)
     })

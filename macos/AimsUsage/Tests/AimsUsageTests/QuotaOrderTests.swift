@@ -24,9 +24,7 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
 }
 
 @MainActor @Test func providerOrderIsLocalAndRestoresManualPositions() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = TestDefaults()
     let manual = ["opencode", "kiro", "codex", "claude"]
     defaults.set(manual, forKey: "providerOrder")
     let m = UsageModel(configHomeOverride: "", pathDefaults: defaults)
@@ -59,9 +57,7 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
 }
 
 @MainActor @Test func pinnedPeekKeepsPositionButReceivesNewData() throws {
-    let suite = UUID().uuidString
-    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    let m = UsageModel(configHomeOverride: "", pathDefaults: try #require(UserDefaults(suiteName: suite)))
+    let m = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     m.snapshot = try quotas(at: m.summaryDate)
     m.quotaOrder = .least
     m.holdOrder(.dock, true)
@@ -119,9 +115,7 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
 }
 
 @MainActor @Test func tiesFavorSoonerResetThenSavedOrderAndCapacityRanksEveryProfile() throws {
-    let suite = UUID().uuidString
-    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    let m = UsageModel(configHomeOverride: "", pathDefaults: try #require(UserDefaults(suiteName: suite)))
+    let m = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     m.snapshot = try quotas(at: m.summaryDate, weekly: 60)
     m.quotaOrder = .least
     #expect(m.displayProviders.first?.id == "codex")
@@ -138,9 +132,7 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
 }
 
 @MainActor @Test func equalQuotasAndResetsKeepManualOrderAcrossRefreshes() throws {
-    let suite = UUID().uuidString
-    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    let model = UsageModel(configHomeOverride: "", pathDefaults: try #require(UserDefaults(suiteName: suite)))
+    let model = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     let ids = ["kiro", "claude", "grok", "codex"]
     let providers = ids.map { id in
         """
@@ -168,10 +160,11 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
 }
 
 @MainActor @Test func automaticDockLimitShowsMostRemainingRegardlessOfProviderOrder() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let m = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let key = "edgeDockWindowFocus"
+    let saved = UserDefaults.standard.object(forKey: key)
+    defer { UserDefaults.standard.set(saved, forKey: key) }
+    UserDefaults.standard.removeObject(forKey: key)
+    let m = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     let now = m.summaryDate
     m.snapshot = try quotas(at: now)
     let provider = try #require(m.displayProviders.first)
