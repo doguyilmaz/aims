@@ -79,6 +79,9 @@ struct UsageSettings: View {
                                 Link("Source", destination: source)
                             }
                         }.font(.caption)
+                        if let issues = URL(string: "https://github.com/doguyilmaz/aims/issues/new/choose") {
+                            Link("Report an issue", destination: issues).font(.caption)
+                        }
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 8)
             }

@@ -1,0 +1,29 @@
+name: Provider request
+description: Request support for another provider.
+labels: [provider-request]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and CLI name
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Official documentation URL
+    validations:
+      required: true
+  - type: textarea
+    id: login
+    attributes:
+      label: How does the CLI store its login?
+      description: Describe the method only. Leave out credentials, tokens, paths, and account details.
+  - type: textarea
+    id: usage
+    attributes:
+      label: Does the CLI report usage or limits? If so, where?
+  - type: textarea
+    id: accounts
+    attributes:
+      label: How would you use multiple accounts?

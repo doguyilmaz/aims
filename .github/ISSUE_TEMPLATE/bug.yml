@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a problem with aims.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Leave out credentials, tokens, account names, and email addresses.
+  - type: input
+    id: aims-version
+    attributes:
+      label: aims version
+      description: Run `aims --version`.
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      description: On other systems, enter your OS and version.
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - Kiro
+        - Grok
+        - Antigravity
+        - OpenCode
+        - Not provider-specific
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
