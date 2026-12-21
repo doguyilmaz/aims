@@ -69,6 +69,7 @@ struct DockSummary {
     private let valueMode: DockValueMode
     private let selectionDescription: String
     let monogram: String?
+    let usedUp: [String]
     private let failure: String?
     let issue: UsageIssue?
     let resetAlert: DockResetAlert?
@@ -120,6 +121,21 @@ struct DockSummary {
         let accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
         let showsBest = account == .all && ranked != nil && rows.count > 1
         monogram = showsBest ? accountTitle.first?.uppercased() : account.monogram(in: provider)
+        if showsBest {
+            let routed = provider.id == "claude" || provider.id == "codex"
+            usedUp = rows.compactMap { row in
+                guard !rowIDs.contains(row.id), !routed || !row.id.contains("/"), let windows = row.windows else { return nil }
+                let state = ReadingState(row: row, provider: provider, now: now)
+                let limits = windows.filter { !routed || $0.label.split(whereSeparator: \.isWhitespace).count <= 1 }
+                let exhausted = limits.contains { window in
+                    let reading = WindowReading(window: window, state: state, now: now)
+                    return reading.blocked || (reading.warns && (reading.percent ?? 0) >= 100)
+                }
+                return exhausted ? ProviderStyle.accountName(row) : nil
+            }
+        } else {
+            usedUp = []
+        }
         if ranked != nil {
             selectionDescription = "\(showsBest ? "All · " : "")\(accountTitle) · \(focus.title)"
         } else {
@@ -231,7 +247,8 @@ struct DockSummary {
         case .cached(_, let date):
             "\(failure.map { $0 + " · " } ?? "")\(selectionDescription) · Last known usage · \(date.map { "reported \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "observation time unavailable")"
         case .unavailable(let reason): reason
-        case .current, .blocked: "\(selectionDescription) · Current reading"
+        case .current, .blocked:
+            ([selectionDescription, "Current reading"] + usedUp.map { "\($0) used up" }).joined(separator: " · ")
         }
     }
 

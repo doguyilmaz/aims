@@ -21,6 +21,9 @@ struct DockIndicator: View {
     private var mark: some View {
         ProviderMark(id: provider.id, size: metrics.markSize)
             .frame(width: metrics.markSize + 6, height: metrics.markSize + 4)
+            .overlay(alignment: .bottomLeading) {
+                if !summary.usedUp.isEmpty { DockStatusBadge.limitDot(mini: compact) }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if let badge = summary.badge { DockStatusBadge(badge: badge, mini: compact).offset(x: 3, y: 2) }
             }

@@ -64,6 +64,13 @@ struct DockStatusBadge: View {
     let badge: DockBadge
     let mini: Bool
 
+    static func limitDot(mini: Bool) -> some View {
+        Circle().fill(BadgeTone.warning.fill)
+            .frame(width: mini ? 6 : 8, height: mini ? 6 : 8)
+            .modifier(BadgeOutline(shape: Circle()))
+            .offset(x: -2, y: 2)
+    }
+
     var body: some View {
         Image(systemName: badge.symbol)
             .font(.system(size: mini ? 7 : 8.5, weight: .bold))
@@ -156,6 +163,9 @@ struct EdgeDockRing: View {
             ProviderMark(id: provider.id, size: size.iconSize)
         }
         .frame(width: size.ringSize, height: size.ringSize)
+        .overlay(alignment: .bottomLeading) {
+            if !summary.usedUp.isEmpty { DockStatusBadge.limitDot(mini: size == .mini) }
+        }
         .overlay(alignment: .bottomTrailing) {
             if let badge = summary.badge {
                 DockStatusBadge(badge: badge, mini: size == .mini).offset(x: 3, y: 2)

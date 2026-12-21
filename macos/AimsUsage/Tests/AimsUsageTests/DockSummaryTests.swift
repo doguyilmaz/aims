@@ -303,12 +303,39 @@ private let codexAtWeeklyLimit = #"""
     let codex = snapshot.providers[0]
     let best = model.dockSummary(for: codex, now: snapshot.generatedAt)
     #expect(best.value == "21%")
+    #expect(best.usedUp == ["Home"])
     #expect(best.explanation.contains("Work"))
     model.setDockAccount(.account("home"), for: codex)
     let home = model.dockSummary(for: codex, now: snapshot.generatedAt)
     #expect(home.value == "100%")
     #expect(home.monogram == "H")
+    #expect(home.usedUp.isEmpty)
     let blocked = model.dockSummary(for: snapshot.providers[1], now: snapshot.generatedAt)
     #expect(blocked.blocked)
+    #expect(blocked.usedUp.isEmpty)
     #expect(blocked.value == "Blocked")
+}
+
+@Test @MainActor func automaticDockPoolNamesOnlyOtherActiveLimits() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let snapshot = try UsageSnapshot.decode(Data("""
+    {"schemaVersion":1,"generatedAt":"2026-11-13T00:00:00Z","providers":[
+      {"id":"agy","name":"Antigravity","installed":true,"rows":[
+        {"id":"third","name":"Claude and GPT models","observedAt":"2026-11-13T00:00:00Z","windows":[
+          {"label":"5h","pct":99,"limited":true,"resetsAt":"2026-11-13T00:01:00Z"},{"label":"7d","pct":15}]},
+        {"id":"gemini","name":"Gemini Models","observedAt":"2026-11-13T00:00:00Z","windows":[{"label":"7d","pct":37}]}]}]}
+    """.utf8))
+    let provider = snapshot.providers[0]
+    let best = model.dockSummary(for: provider, now: snapshot.generatedAt)
+    #expect(best.value == "37%")
+    #expect(best.monogram == "G")
+    #expect(best.explanation.contains("Gemini"))
+    #expect(best.usedUp == ["Claude / GPT"])
+    #expect(best.explanation.contains("Claude / GPT used up"))
+    let reset = model.dockSummary(for: provider, now: snapshot.generatedAt.addingTimeInterval(60))
+    #expect(reset.value == "37%")
+    #expect(reset.usedUp.isEmpty)
 }
