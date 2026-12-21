@@ -449,6 +449,14 @@ final class UsageModel {
         return DockAccountFocus(savedValue: edgeDockAccountFocus[provider.id])
     }
 
+    func cycleDockAccount(for provider: UsageProvider) {
+        let current = dockAccount(for: provider)
+        guard current.canChoose(in: provider) else { return }
+        let options = DockAccountFocus.options(for: provider, including: current)
+        let next = options.drop(while: { $0 != current }).dropFirst().first ?? .all
+        setDockAccount(next, for: provider)
+    }
+
     func setDockAccount(_ account: DockAccountFocus, for provider: UsageProvider) {
         guard DockAccountFocus.supports(provider) else { return }
         if account == .all {

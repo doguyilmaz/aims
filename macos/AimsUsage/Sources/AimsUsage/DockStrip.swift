@@ -75,10 +75,10 @@ struct DockStrip: View {
             let id = provider.id
             let summary = model.dockSummary(for: provider, now: now)
             let active = model.dockProvider == id
-            let reading = summary.readingLabel(dual: metrics.style == .dual, now: now)
-            let label = [ProviderStyle.title(provider), reading,
-                         summary.explanation, summary.deadlineNote].compactMap { $0 }.joined(separator: " · ")
-            Button { selectProvider(id) } label: {
+            DockProviderButton(
+                model: model, provider: provider, summary: summary, now: now,
+                hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
+            ) {
                 DockIndicator(provider: provider, summary: summary, metrics: metrics,
                               side: model.edgeDockSide, now: now)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,11 +88,6 @@ struct DockStrip: View {
                     .padding(2)
                     .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
             }
-            .buttonStyle(.plain)
-            .onContinuousHover { phase in if case .active = phase { hoverProvider(id) } }
-            .overlay { DockContextMenu { showOptions(id, $0) }.accessibilityHidden(true) }
-            .accessibilityAction(named: Text("Dock options")) { showOptions(id, nil) }
-            .accessibilityLabel(label).help(label + " · right-click to customize")
         }
     }
 
