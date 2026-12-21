@@ -78,7 +78,7 @@ Inside Codex, type `!aims history` to list recent saved conversations in the cur
 
 ### `aims usage [provider]`
 
-See usage windows and reported reset times for Claude, Codex, Antigravity, Kiro, Grok and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other.
+See usage windows and reported reset times for Claude, Codex, Antigravity, Kiro, Grok and OpenCode. Columns line up across all of them, and on a narrow terminal the windows wrap under each other. Each account or provider says when it was last checked; **refresh due** means the reading is older than the [refresh interval](../usage-data#provider-data-and-resets). For Antigravity, the models that share a group's limits are listed below it.
 
 aims queries `grok usage --json`, OpenCode's server, Antigravity's `agy usage` (1.5.22 or newer) and the service behind Kiro's `/usage` using Kiro's existing login. Filter by `claude`, `codex`, `kiro`, `grok`, `grok@<profile>`, `agy`, `opencode` or `opencode@<profile>`. With [Grok or OpenCode accounts](#grok-and-opencode-accounts), each account has its own rows, with that account's own `error`, and the row's `profile` names it: a Grok row is `<profile>`, an OpenCode row `<profile>/<row>`. Without them the output is unchanged.
 

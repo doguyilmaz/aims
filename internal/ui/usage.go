@@ -14,18 +14,19 @@ import (
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/usage"
 )
-
-// staleAfter is when a reading is old enough to say its age: past one
-// keepalive run.
-const staleAfter = 2 * time.Hour
 
 const barCells = 6
 
 type usageRow struct {
 	name, plan, detail string
-	windows            []tool.Window
-	thresholds         config.Thresholds
+	// age says how old the row's own reading is, and due that a refresh
+	// would read it again.
+	age        string
+	due        bool
+	windows    []tool.Window
+	thresholds config.Thresholds
 	// slots are labels shown as a dash when the row has no such window.
 	slots []string
 }
@@ -40,6 +41,7 @@ type usageSection struct {
 // across all of them. Windows wrap onto further lines past width. The other
 // tools' windows are coloured by the global thresholds th.
 func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th config.Thresholds, width int) string {
+	now := time.Now()
 	var secs []usageSection
 	for _, t := range report {
 		if len(t.Profiles) == 0 {
@@ -66,15 +68,12 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th confi
 					detail += fmt.Sprintf(" · reset details %d/%d; other expiries not reported", details, p.BankedResets.Available)
 				}
 			}
-			if p.UsageAt.IsZero() {
-				detail += " · not checked"
-			} else if time.Since(p.UsageAt) > staleAfter {
-				detail += " · reported " + profiles.Duration(time.Since(p.UsageAt)) + " ago"
-			}
 			if p.UsageError != "" {
 				detail += " · last check: " + p.UsageError + "; previous reading retained"
 			}
-			sec.rows = append(sec.rows, usageRow{name: p.Name, plan: ShortPlan(p.Plan), detail: detail, windows: p.Usage, thresholds: p.Thresholds, slots: usageSlots})
+			row := usageRow{name: p.Name, plan: ShortPlan(p.Plan), detail: detail, windows: p.Usage, thresholds: p.Thresholds, slots: usageSlots}
+			row.age, row.due = readingAge(string(t.ID), p.UsageAt, now)
+			sec.rows = append(sec.rows, row)
 			for _, g := range p.UsageGroups {
 				sec.rows = append(sec.rows, usageRow{name: p.Name + " · " + g.Name, windows: g.Windows, thresholds: p.Thresholds})
 			}
@@ -89,20 +88,24 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th confi
 		switch {
 		case m.At.IsZero() && m.Error == "":
 			head += "  " + s.Dim.Render("not checked yet (aims usage --live)")
-		case !m.At.IsZero() && time.Since(m.At) > staleAfter:
-			head += "  " + s.Dim.Render("checked "+profiles.Duration(time.Since(m.At))+" ago")
+		case !m.At.IsZero():
+			age, due := readingAge(m.ID, m.At, now)
+			head += "  " + s.age(due).Render(age)
 		}
 		if m.Error != "" {
 			head += "  " + s.Warn.Render(m.ErrorText())
 		}
 		sec := usageSection{head: head}
 		for _, r := range m.Rows {
-			sec.rows = append(sec.rows, usageRow{name: r.Name, detail: r.Detail, windows: r.Windows, thresholds: th})
+			shared := ""
+			if len(r.Models) > 0 {
+				shared = "shared by " + strings.Join(r.Models, ", ")
+			}
+			sec.rows = append(sec.rows, usageRow{name: r.Name, detail: dots(r.Detail, shared), windows: r.Windows, thresholds: th})
 		}
 		secs = append(secs, sec)
 	}
 
-	now := time.Now()
 	var nameW, planW, labelW, resetW int
 	for _, sec := range secs {
 		for _, r := range sec.rows {
@@ -158,8 +161,11 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th confi
 			for _, w := range r.cells() {
 				cells = append(cells, cell(w, r.has(w.Label), r.thresholds))
 			}
-			if r.detail != "" && width == 0 {
-				cells = append(cells, s.Dim.Render(r.detail))
+			var notes []string
+			if width > 0 {
+				notes = r.notes(s, max(10, width-lead))
+			} else {
+				cells = append(cells, r.notes(s, 0)...)
 			}
 			for j := 0; j < len(cells) || j == 0; j += perLine {
 				line := strings.Repeat(" ", lead)
@@ -171,14 +177,61 @@ func RenderUsage(s *Styles, report []ops.ToolStatus, ms []meter.Status, th confi
 				}
 				b.WriteString(strings.TrimRight(line, " ") + "\n")
 			}
-			if r.detail != "" && width > 0 {
-				for _, line := range strings.Split(ansi.Wrap(r.detail, max(10, width-lead), ""), "\n") {
-					b.WriteString(strings.Repeat(" ", lead) + s.Dim.Render(line) + "\n")
-				}
+			for _, line := range notes {
+				b.WriteString(strings.Repeat(" ", lead) + line + "\n")
 			}
 		}
 	}
 	return b.String()
+}
+
+// readingAge says how old a provider's reading is, and whether a refresh
+// would read it again.
+func readingAge(provider string, at, now time.Time) (age string, due bool) {
+	if at.IsZero() {
+		return "not checked", true
+	}
+	age = "checked just now"
+	if d := now.Sub(at); d >= time.Minute {
+		age = "checked " + profiles.Duration(d) + " ago"
+	}
+	if due = usage.Due(provider, at, now); due {
+		age += ", refresh due"
+	}
+	return age, due
+}
+
+func (s *Styles) age(due bool) lipgloss.Style {
+	if due {
+		return s.Warn
+	}
+	return s.Dim
+}
+
+// dots joins the parts that say something.
+func dots(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " · ")
+}
+
+// notes are the lines a row adds to its windows: the age of its reading, then
+// its detail, wrapped to width (0: one line).
+func (r usageRow) notes(s *Styles, width int) []string {
+	text := dots(r.age, r.detail)
+	if text == "" {
+		return nil
+	}
+	lines := []string{text}
+	if width > 0 {
+		lines = strings.Split(ansi.Wrap(text, width, ""), "\n")
+	}
+	for i, line := range lines {
+		if rest, whole := strings.CutPrefix(line, r.age); i == 0 && whole {
+			lines[i] = s.age(r.due).Render(r.age) + s.Dim.Render(rest)
+		} else {
+			lines[i] = s.Dim.Render(line)
+		}
+	}
+	return lines
 }
 
 // cells are the row's windows, with an empty one for each missing slot.

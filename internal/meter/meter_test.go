@@ -1,6 +1,7 @@
 package meter
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -25,6 +26,18 @@ func TestParseAgy(t *testing.T) {
 	}
 	if r := parseAgy([]byte("Error: Please sign in to view account usage.\n")); r.Error == "" {
 		t.Error("no error for unexpected output")
+	}
+}
+
+func TestAgyNamesTheModelsThatShareAGroup(t *testing.T) {
+	r := parseAgy([]byte(`{"command":{"data":{"groups":[
+		{"name":"Gemini Models","description":"Models within this group: Gemini Neon, Orchestrator (Neon)","buckets":[{"window":"5h","remaining_fraction":0.5}]},
+		{"name":"Other","description":"Quota for other models: see the docs","buckets":[{"window":"5h","remaining_fraction":0.5}]}]}}}`))
+	if len(r.Rows) != 2 || !slices.Equal(r.Rows[0].Models, []string{"Gemini Neon", "Orchestrator (Neon)"}) {
+		t.Fatalf("%+v", r.Rows)
+	}
+	if r.Rows[1].Models != nil {
+		t.Errorf("read models from another description: %v", r.Rows[1].Models)
 	}
 }
 
