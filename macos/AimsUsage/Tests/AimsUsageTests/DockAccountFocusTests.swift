@@ -34,7 +34,7 @@ import UsageCore
     #expect(provider.rows.map(\.id) == ["credits", "@credits", "work"])
     #expect(provider.rows.map(\.profile) == [nil, "credits", "work"])
     #expect(DockAccountFocus.all.canChoose(in: provider))
-    #expect(DockAccountFocus.options(for: provider, including: .all) == [.all, .account("credits"), .account("work")])
+    #expect(DockAccountFocus.options(for: provider, including: .all) == [.all, .split, .account("credits"), .account("work")])
     #expect(DockSummary(provider: provider, now: snapshot.generatedAt).value == "80%")
 
     let history = try #require(snapshot.history)
@@ -117,7 +117,7 @@ import UsageCore
               {"id":"claude","name":"Claude","installed":true,"rows":[{"id":"work","name":"work"}]}
             ]}
             """#.utf8))
-    #expect(!DockAccountFocus.all.canChoose(in: snapshot.providers[0]))
+    #expect(DockAccountFocus.all.canChoose(in: snapshot.providers[0]))
     #expect(!DockAccountFocus.all.canChoose(in: snapshot.providers[1]))
     #expect(DockAccountFocus.account("removed").canChoose(in: snapshot.providers[1]))
     #expect(DockAccountFocus.account("work").title(in: snapshot.providers[1]) == "Work")
@@ -173,7 +173,7 @@ import UsageCore
             """#.utf8))
     let provider = snapshot.providers[0]
     #expect(DockAccountFocus.supports(provider))
-    #expect(DockAccountFocus.options(for: provider, including: .all) == [.all, .account("work"), .account("personal")])
+    #expect(DockAccountFocus.options(for: provider, including: .all) == [.all, .split, .account("work"), .account("personal")])
     #expect(DockAccountFocus.account("work").rows(in: provider).map(\.id) == ["work/go", "work/b1"])
     #expect(DockSummary(provider: provider, now: snapshot.generatedAt, account: .account("work")).value == "70%")
 }
@@ -195,10 +195,12 @@ import UsageCore
         let restored = UsageModel(configHomeOverride: "", pathDefaults: defaults)
         #expect(restored.dockAccount(for: codex) == expected)
     }
-    for provider in snapshot.providers.dropFirst() {
-        model.cycleDockAccount(for: provider)
-        #expect(model.dockAccount(for: provider) == .all)
-    }
+    let solo = snapshot.providers[1]
+    model.cycleDockAccount(for: solo)
+    #expect(model.dockAccount(for: solo) == .all)
+    let pools = snapshot.providers[2]
+    model.cycleDockAccount(for: pools)
+    #expect(model.dockAccount(for: pools) == .account("a"))
     model.setDockAccount(.account("missing"), for: codex)
     model.cycleDockAccount(for: codex)
     #expect(model.dockAccount(for: codex) == .all)

@@ -8,6 +8,7 @@ struct CompactProviderCard: View {
     var refreshFailed = false
     var deadlines: [ResetDeadline] = []
     var resetThresholds = DockResetThresholds.standard
+    var highlightedRows: Set<String> = []
     @Environment(\.controlSize) private var controlSize
     @Environment(\.locale) private var locale
     @Environment(\.usageHistory) private var history
@@ -160,6 +161,12 @@ struct CompactProviderCard: View {
                         if let softNote {
                             Text(softNote).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true).help(wait ?? softNote)
+                        }
+                    }
+                    .background {
+                        if highlightedRows.contains(row.id) {
+                            RoundedRectangle(cornerRadius: 8).fill(ProviderStyle.tint(provider.id).opacity(0.08))
+                                .padding(-4)
                         }
                     }
                 }

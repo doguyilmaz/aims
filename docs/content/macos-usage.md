@@ -68,12 +68,15 @@ Open **Settings → Edge Dock → Appearance**. Select a layout below to see its
 - **Edge spacing** applies to every floating layout. **Balanced** leaves 16 pt in Standard and 12 pt in Mini. **Compact** uses 10 and 8 pt. **Spacious** uses 20 and 16 pt.
 - **Placement** sets the display, size and position. Choose **Follow primary** or pick a display. If you disconnect it, Aims uses the primary display until it returns.
 - **Ribbon and Horizon** share a position. Drag the left grip anywhere on the selected display when floating or along the bottom when attached. Choose **Bottom** to lower the strip. A hidden strip leaves a marker at its saved position. Vertical layouts remember their position separately.
+- **Appearance → Second limit** starts **Off**. Choose **Bar** or **Inner ring** to show both limits for the same account under **Auto limit**. The main ring and percentage show five-hour or daily usage. The second gauge shows weekly or monthly usage and turns orange when exhausted. An account with only a weekly or monthly limit shows just the second gauge. Silk, Pulse and Spotlight stack two bars. Duo keeps its own layout. Picking a specific window hides the second gauge.
 - **Behavior** controls automatic hiding, pinning, used or remaining percentages, the 14-day token or credit strip and reset warnings. Unpin the Dock to let it hide. **Used** and **Remaining** apply to the menu bar, Overview, Dock and account details. Trend lines always show usage, and warning colours still reflect how close you are to the limit.
 - **Providers** lets you hide a provider from the menu, overview and Dock. Refreshes, history and alerts continue. Turn the provider back on to restore it.
 
 ### Select an account and limit
 
 Right-click a provider or open **Settings → Providers** to pick an account and a usage window. When the account picker is available, Option-click the indicator to cycle from **All** through each account and back to **All**.
+
+Choose **Split** to give each account, profile or Antigravity pool its own indicator. The group keeps the order the provider reports. Option-click a tile to focus that account and leave Split. If only one account remains, Aims shows **All** until another returns.
 
 With **All** and **Auto limit**, the indicator shows the available account or pool with the most quota left for the selected period. If none qualify, it shows the tightest reported limit across accounts. If you pick a window, **All** shows the tightest limit for that window across accounts. If a saved window disappears, Aims shows a warning until it returns or you choose another.
 
@@ -84,7 +87,7 @@ With **All** and **Auto limit**, the indicator shows the available account or po
 In **Providers → Order**, choose **Least remaining**, **Most remaining** or **Reset soonest**. The overview and Dock use the same order. Choose **Manual** to restore the order you saved with **Reorder**. Sorting never changes CLI routing.
 
 - **Weekly or monthly** prefers a weekly window and uses a monthly one if no weekly limit exists.
-- Sorting does not change which account **All** picks. For a specific account, **Auto limit** follows the ranked period when available and otherwise shows the tightest window.
+- Sorting does not change which account **All** picks. For a single gauge on a specific account, **Auto limit** follows the ranked period when available and otherwise shows the tightest window.
 - Accounts with stale, missing, paused or exhausted readings go last. A blocked five-hour window also rules out weekly ranking. Equal percentages favor earlier resets, then manual order.
 - **Reset soonest** needs a future reset. Readings update in place while you inspect the panel. Dollar budgets stay separate.
 
@@ -142,7 +145,7 @@ If Claude access expires, use that account in Claude Code, then Refresh. [Provid
 
 ## Dock badges
 
-In the Orbit layout, a reset icon sits at the top left of an indicator, the account letter at the top right and a status badge at the bottom right. A small orange dot at the bottom left means another account or pool has reached a limit. Hover to see which one.
+In the Orbit layout, a reset icon sits at the top left of an indicator, the account letter at the top right and a status badge at the bottom right. A small orange dot at the bottom left means another account or pool has reached a limit. Hover to see which one. **Split** replaces this dot with separate indicators. Initials distinguish accounts in the group.
 
 | Badge | Colour | Meaning | What to do |
 | --- | --- | --- | --- |

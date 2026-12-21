@@ -118,7 +118,8 @@ struct DockAccountChip: View {
     var body: some View {
         Text(monogram)
             .font(.system(size: mini ? 8 : 10, weight: .bold))
-            .foregroundStyle(.primary).lineLimit(1).fixedSize()
+            .foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.5)
+            .frame(width: Self.side(mini: mini) - 3)
             .frame(width: Self.side(mini: mini), height: Self.side(mini: mini))
             .overlay(Circle().strokeBorder(tint, lineWidth: mini ? 1.25 : 1.5))
     }
@@ -143,16 +144,36 @@ struct EdgeDockRing: View {
         }
     }
 
+    private var mini: Bool { size == .mini }
+    private var inner: Bool { summary.secondLimit == .innerRing }
+    private var chipOffset: CGFloat {
+        summary.secondLimit == .bar && mini ? 3 : DockAccountChip.offset(mini: mini)
+    }
+
     var dial: some View {
+        HStack(spacing: mini ? 5 : 7) {
+            ring
+            if summary.secondLimit == .bar, let limit = summary.secondaryLimit {
+                DockLimitBar(percent: limit.percent, tint: ProviderStyle.tint(provider.id),
+                             exhausted: summary.secondaryExhausted, vertical: true)
+                    .frame(width: mini ? 3 : 4, height: mini ? 19 : 26)
+                    .opacity(summary.isCached ? 0.5 : 1)
+            }
+        }
+    }
+
+    private var ring: some View {
         ZStack {
             let tint = ProviderStyle.tint(provider.id)
             let stroke = StrokeStyle(lineWidth: 3, lineCap: .round)
             let gaps = badgeGaps
-            ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
-                Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
-                    .rotationEffect(.degrees(-90 + arc.from * 360))
+            if !summary.longOnly {
+                ForEach(Array(Self.arcs(to: 1, skipping: gaps).enumerated()), id: \.offset) { _, arc in
+                    Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint.opacity(0.14), style: stroke)
+                        .rotationEffect(.degrees(-90 + arc.from * 360))
+                }
             }
-            if let percent = summary.displayPercent {
+            if !summary.longOnly, let percent = summary.displayPercent {
                 ForEach(Array(Self.arcs(to: min(1, percent / 100), skipping: gaps).enumerated()), id: \.offset) {
                     _, arc in
                     Circle().trim(from: 0, to: arc.to - arc.from).stroke(tint, style: stroke)
@@ -160,7 +181,19 @@ struct EdgeDockRing: View {
                         .opacity(summary.isCached ? 0.5 : 1)
                 }
             }
-            ProviderMark(id: provider.id, size: size.iconSize)
+            if inner, let limit = summary.secondaryLimit {
+                let color: Color = summary.secondaryExhausted ? .orange : tint
+                let width: CGFloat = mini ? 1.5 : 2
+                Circle().stroke(color.opacity(summary.secondaryExhausted ? 1 : 0.18), lineWidth: width)
+                    .overlay {
+                        Circle().trim(from: 0, to: min(1, limit.percent / 100))
+                            .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .padding(mini ? 4 : 5)
+                    .opacity(summary.isCached ? 0.5 : 1)
+            }
+            ProviderMark(id: provider.id, size: inner ? size.iconSize - 2 : size.iconSize)
         }
         .frame(width: size.ringSize, height: size.ringSize)
         .overlay(alignment: .bottomLeading) {
@@ -174,13 +207,15 @@ struct EdgeDockRing: View {
         .overlay(alignment: .topLeading) {
             if let alert = summary.resetAlert {
                 DockResetBadge(alert: alert, mini: size == .mini)
+                    .background(.background.opacity(inner ? 1 : 0), in: Circle().inset(by: -1))
                     .offset(x: Self.resetOffset.width, y: Self.resetOffset.height)
             }
         }
         .overlay(alignment: .topTrailing) {
             if let monogram = summary.monogram {
                 DockAccountChip(monogram: monogram, tint: ProviderStyle.tint(provider.id), mini: size == .mini)
-                    .offset(x: DockAccountChip.offset(mini: size == .mini))
+                    .background(.background.opacity(inner ? 1 : 0), in: Circle().inset(by: -1))
+                    .offset(x: chipOffset)
             }
         }
     }
@@ -198,7 +233,7 @@ struct EdgeDockRing: View {
         var gaps: [Arc] = []
         if summary.monogram != nil {
             let side = Double(DockAccountChip.side(mini: mini))
-            let x = radius + Double(DockAccountChip.offset(mini: mini)) - side / 2
+            let x = radius + Double(chipOffset) - side / 2
             gaps.append(gap(aroundX: x, y: radius - side / 2, side: side))
         }
         if summary.resetAlert != nil {

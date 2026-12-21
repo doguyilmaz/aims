@@ -34,11 +34,11 @@ enum EdgeDockLayout {
 
     static func peekFrame(
         in visibleFrame: CGRect, dock: CGRect, side: EdgeDockSide, size: EdgeDockSize,
-        providerIndex: Int, height: CGFloat, metrics: DockMetrics? = nil
+        providerIndex: Int, height: CGFloat, metrics: DockMetrics? = nil, scrollOffset: CGFloat = 0
     ) -> CGRect {
         let width = peekWidth(in: visibleFrame, size: size)
         let layout = metrics ?? DockMetrics(style: .rings, size: size, wide: false)
-        let anchor = layout.anchor(in: dock, index: providerIndex)
+        let anchor = layout.anchor(in: dock, index: providerIndex, scrollOffset: scrollOffset)
         let horizontal = layout.style.horizontal
         let maximum = horizontal ? stripPanelSpace(in: visibleFrame, dock: dock, gap: size.peekGap) : visibleFrame.height - 24
         let height = min(max(0, height), max(0, maximum))
@@ -58,11 +58,11 @@ enum EdgeDockLayout {
 
     static func frame(
         in visibleFrame: CGRect, providerCount: Int, side: EdgeDockSide = .right, size: EdgeDockSize = .standard,
-        position: Double = 0.5
+        position: Double = 0.5, groupSpacing: CGFloat = 0
     ) -> CGRect {
         let desired =
             providerCount > 0
-            ? CGFloat(providerCount) * size.rowStride + size.chromeHeight : size.contentInset * 2 + 78
+            ? CGFloat(providerCount) * size.rowStride + size.chromeHeight + groupSpacing : size.contentInset * 2 + 78
         let height = min(max(0, visibleFrame.height - 16), desired)
         let dockWidth = min(size.width, max(0, visibleFrame.width))
         let inset = min(8, max(0, visibleFrame.height / 2))

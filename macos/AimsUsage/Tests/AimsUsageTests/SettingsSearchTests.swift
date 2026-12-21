@@ -30,6 +30,8 @@ private func search(_ query: String) -> [SettingsTopic] {
     for style in EdgeDockStyle.allCases {
         #expect(search(style.title).contains { $0.target == .dockStyle })
     }
+    #expect(search("inner ring").first?.target == .secondLimit)
+    #expect(search("Codex split").first?.target == .provider("codex"))
     #expect(search("floating").first?.target == .floating)
     #expect(search("balanced").first?.target == .floating)
     #expect(search("boşluk").first?.target == .floating)

@@ -69,6 +69,7 @@ struct DockAccountSelector: View {
     private func help(for account: DockAccountFocus) -> String {
         switch account {
         case .all: model.autoLimitHint
+        case .split: "Show a separate indicator for each account or pool."
         case .account(let id): "Show \(id) usage in Edge Dock. This is a display preference."
         }
     }

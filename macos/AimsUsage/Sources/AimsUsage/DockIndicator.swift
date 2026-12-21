@@ -19,7 +19,8 @@ struct DockIndicator: View {
     }
 
     private var mark: some View {
-        ProviderMark(id: provider.id, size: metrics.markSize)
+        let separate = summary.isSplit || summary.secondaryLimit != nil
+        return ProviderMark(id: provider.id, size: metrics.markSize - (separate && summary.monogram != nil ? 3 : 0))
             .frame(width: metrics.markSize + 6, height: metrics.markSize + 4)
             .overlay(alignment: .bottomLeading) {
                 if !summary.usedUp.isEmpty { DockStatusBadge.limitDot(mini: compact) }
@@ -28,11 +29,17 @@ struct DockIndicator: View {
                 if let badge = summary.badge { DockStatusBadge(badge: badge, mini: compact).offset(x: 3, y: 2) }
             }
             .overlay(alignment: .topLeading) {
-                if let reset = summary.resetAlert { DockResetBadge(alert: reset, mini: compact).offset(x: -3, y: -3) }
+                if let reset = summary.resetAlert {
+                    DockResetBadge(alert: reset, mini: compact)
+                        .background(.background.opacity(separate ? 1 : 0), in: Circle().inset(by: -1))
+                        .offset(x: -3, y: -3)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if let letter = summary.monogram {
-                    DockAccountChip(monogram: letter, tint: tint, mini: compact).offset(x: 4, y: -3)
+                    DockAccountChip(monogram: letter, tint: tint, mini: compact)
+                        .background(.background.opacity(separate ? 1 : 0), in: Circle().inset(by: -1))
+                        .offset(x: 4, y: -3)
                 }
             }
     }
@@ -59,6 +66,21 @@ struct DockIndicator: View {
         }.frame(height: compact ? 3 : 4)
     }
 
+    @ViewBuilder private var secondaryBar: some View {
+        if let limit = summary.secondaryLimit {
+            DockLimitBar(percent: limit.percent, tint: tint, exhausted: summary.secondaryExhausted)
+                .frame(height: compact ? 2 : 2.5)
+                .opacity(summary.isCached ? 0.45 : 1)
+        }
+    }
+
+    private var bars: some View {
+        VStack(spacing: 2) {
+            if !summary.longOnly { bar(summary.displayPercent) }
+            secondaryBar
+        }
+    }
+
     private var time: some View {
         VStack(alignment: .leading, spacing: 2) {
             value
@@ -76,14 +98,15 @@ struct DockIndicator: View {
                 mark
                 if summary.blocked {
                     Image(systemName: "exclamationmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.orange)
+                    secondaryBar.frame(width: compact ? 26 : 32)
                 } else {
-                    bar(summary.displayPercent).frame(width: compact ? 26 : 32)
+                    bars.frame(width: compact ? 26 : 32)
                 }
             }
         case .bars:
             VStack(spacing: 4) {
                 HStack(spacing: 0) { mark; Spacer(minLength: 2); value }
-                bar(summary.displayPercent)
+                bars
             }.padding(.horizontal, compact ? 5 : 8)
         case .timed:
             HStack(spacing: 5) { dial; time.frame(width: compact ? 54 : 66, alignment: .leading) }
@@ -98,7 +121,7 @@ struct DockIndicator: View {
         case .focus:
             HStack(spacing: 6) {
                 mark
-                bar(summary.displayPercent)
+                bars
                 value.frame(width: compact ? 38 : 44, alignment: .trailing)
             }.padding(.horizontal, 7)
         case .dual:
@@ -133,5 +156,25 @@ struct DockIndicator: View {
                 .opacity(min(1, max(0, (proxy.size.width - 30) / 30)))
                 .frame(width: proxy.size.width)
         }.clipped()
+    }
+}
+
+struct DockLimitBar: View {
+    let percent: Double
+    let tint: Color
+    let exhausted: Bool
+    var vertical = false
+
+    var body: some View {
+        let color: Color = exhausted ? .orange : tint
+        let fraction = min(1, percent / 100)
+        GeometryReader { proxy in
+            Capsule().fill(color.opacity(exhausted ? 1 : 0.18))
+                .overlay(alignment: vertical ? .bottom : .leading) {
+                    Capsule().fill(color)
+                        .frame(width: vertical ? nil : proxy.size.width * fraction,
+                               height: vertical ? proxy.size.height * fraction : nil)
+                }
+        }
     }
 }

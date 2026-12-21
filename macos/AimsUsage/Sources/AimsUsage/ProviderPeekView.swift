@@ -64,13 +64,14 @@ struct ProviderPeekView: View {
                             deadlines: (model.snapshot?.resetDeadlines ?? []).filter { deadline in
                                 deadline.providerID == provider.id && rowIDs.contains(deadline.rowID)
                             },
-                            resetThresholds: model.edgeDockResetThresholds)
+                            resetThresholds: model.edgeDockResetThresholds,
+                            highlightedRows: Set(model.dockTile?.account?.rows(in: provider).map(\.id) ?? []))
                             .environment(\.usageHistory, showsHistory ? model.history : .empty)
                             .environment(\.inspectableTrends, showsHistory)
                         if let tokens = DockTokenSummary(
                             report: model.analytics.report, provider: providerID, visible: model.showDockTokens)
                         {
-                            let label = account == .all || tokens.period == nil ? tokens.title : tokens.title + " · All accounts"
+                            let label = account == .all || account == .split || tokens.period == nil ? tokens.title : tokens.title + " · All accounts"
                             Button(action: { showActivity(days: tokens.period) }) {
                                 HStack(spacing: 7) {
                                     Text(label)
