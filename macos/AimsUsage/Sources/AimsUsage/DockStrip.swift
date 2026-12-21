@@ -74,13 +74,12 @@ struct DockStrip: View {
         ForEach(providers) { provider in
             let id = provider.id
             let summary = model.dockSummary(for: provider, now: now)
-            let account = model.dockAccount(for: provider)
             let active = model.dockProvider == id
-            let reading = summary.readingLabel(dual: metrics.style == .dual, now: now)
-            let label = [ProviderStyle.title(provider), account.title(in: provider), reading,
-                         summary.explanation, summary.deadlineNote].compactMap { $0 }.joined(separator: " · ")
-            Button { selectProvider(id) } label: {
-                DockIndicator(provider: provider, summary: summary, account: account, metrics: metrics,
+            DockProviderButton(
+                model: model, provider: provider, summary: summary, now: now,
+                hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
+            ) {
+                DockIndicator(provider: provider, summary: summary, metrics: metrics,
                               side: model.edgeDockSide, now: now)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(ProviderStyle.tint(id).opacity(active ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
@@ -89,11 +88,6 @@ struct DockStrip: View {
                     .padding(2)
                     .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
             }
-            .buttonStyle(.plain)
-            .onContinuousHover { phase in if case .active = phase { hoverProvider(id) } }
-            .overlay { DockContextMenu { showOptions(id, $0) }.accessibilityHidden(true) }
-            .accessibilityAction(named: Text("Dock options")) { showOptions(id, nil) }
-            .accessibilityLabel(label).help(label + " · right-click to customize")
         }
     }
 

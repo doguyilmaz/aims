@@ -167,7 +167,7 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
     }
 }
 
-@MainActor @Test func automaticDockLimitUsesRankedRowAndPeriodWithoutChangingPreferences() throws {
+@MainActor @Test func automaticDockLimitShowsMostRemainingRegardlessOfProviderOrder() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -176,9 +176,12 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
     m.snapshot = try quotas(at: now)
     let provider = try #require(m.displayProviders.first)
     func ring() -> DockSummary { m.dockSummary(for: provider, now: now) }
-    #expect(ring().percent == 99)
+    #expect(ring().percent == 23)
     m.quotaOrder = .least
-    #expect(ring().percent == 92)
+    #expect(m.orderingBasis(provider)?.row.id == "home")
+    #expect(ring().percent == 23)
+    #expect(ring().monogram == "W")
+    #expect(ring().explanation.contains("Work"))
     #expect(ring().explanation.contains("Weekly"))
     m.quotaOrder = .most
     #expect(ring().percent == 23)
@@ -188,9 +191,10 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
     m.setDockAccount(.account("work"), for: provider)
     m.quotaOrder = .least
     #expect(ring().percent == 23)
-    m.setDockAccount(.all, for: provider)
     m.quotaOrder = .manual
-    #expect(ring().percent == 99)
+    #expect(ring().percent == 94)
+    m.setDockAccount(.all, for: provider)
+    #expect(ring().percent == 23)
     #expect(m.dockAccount(for: provider) == .all)
     #expect(m.dockFocus(for: provider.id) == .automatic)
 }

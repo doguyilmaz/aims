@@ -144,7 +144,7 @@ private struct DockStyleSample: View {
         let providers = Array(snapshot.providers.prefix(count))
         let items = ForEach(providers) { provider in
             DockIndicator(provider: provider, summary: DockSummary(provider: provider, now: date, valueMode: mode),
-                          account: .all, metrics: metrics, side: side, now: date)
+                          metrics: metrics, side: side, now: date)
                 .padding(2)
                 .frame(width: horizontal ? metrics.stride : nil, height: horizontal ? nil : metrics.stride)
         }

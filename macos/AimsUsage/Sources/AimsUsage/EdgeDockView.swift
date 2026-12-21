@@ -36,14 +36,13 @@ struct EdgeDockView: View {
                     VStack(spacing: 4) {
                         ForEach(providers) { provider in
                             TimelineView(.periodic(from: .now, by: 60)) { context in
-                                let account = model.dockAccount(for: provider)
                                 let summary = model.dockSummary(for: provider, now: context.date)
-                                let reading = summary.readingLabel(dual: false, now: context.date)
-                                Button {
-                                    selectProvider(provider.id)
-                                } label: {
+                                DockProviderButton(
+                                    model: model, provider: provider, summary: summary, now: context.date,
+                                    hoverProvider: hoverProvider, selectProvider: selectProvider, showOptions: showOptions
+                                ) {
                                     EdgeDockRing(
-                                        provider: provider, summary: summary, account: account, size: size
+                                        provider: provider, summary: summary, size: size
                                     )
                                     .frame(width: size.width - 10, height: size.rowStride - 4)
                                     .background(
@@ -53,21 +52,6 @@ struct EdgeDockView: View {
                                     )
                                     .contentShape(RoundedRectangle(cornerRadius: 13))
                                 }
-                                .buttonStyle(.plain)
-                                .onContinuousHover { phase in
-                                    if case .active = phase { hoverProvider(provider.id) }
-                                }
-                                .overlay {
-                                    DockContextMenu { showOptions(provider.id, $0) }
-                                        .accessibilityHidden(true)
-                                }
-                                .accessibilityAction(named: Text("Dock options")) { showOptions(provider.id, nil) }
-                                .accessibilityLabel(
-                                    "\(ProviderStyle.title(provider))\(account == .all ? "" : " " + account.title(in: provider)) usage, \(reading), \(summary.explanation)\(summary.deadlineNote.map { ", " + $0 } ?? "")"
-                                )
-                                .help(
-                                    "\(ProviderStyle.title(provider)) · \(reading) · \(summary.explanation)\(summary.deadlineNote.map { " · " + $0 } ?? "") · right-click to customize"
-                                )
                             }
                         }
                     }

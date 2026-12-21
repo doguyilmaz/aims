@@ -67,8 +67,9 @@ struct DockSummary {
     private let reading: Reading
     private let focus: DockWindowFocus
     private let valueMode: DockValueMode
-    private let account: DockAccountFocus
-    private let accountTitle: String
+    private let selectionDescription: String
+    let monogram: String?
+    let usedUp: [String]
     private let failure: String?
     let issue: UsageIssue?
     let resetAlert: DockResetAlert?
@@ -117,8 +118,32 @@ struct DockSummary {
         let focus = ranked.map { DockWindowFocus.window($0.point.label) } ?? focus
         self.focus = focus
         self.valueMode = valueMode
-        self.account = ranked.map { .account($0.row.id) } ?? account
-        accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
+        let accountTitle = ranked.map { ProviderStyle.accountName($0.row) } ?? account.title(in: provider)
+        let showsBest = account == .all && ranked != nil && rows.count > 1
+        monogram = showsBest ? accountTitle.first?.uppercased() : account.monogram(in: provider)
+        if showsBest {
+            let routed = provider.id == "claude" || provider.id == "codex"
+            usedUp = rows.compactMap { row in
+                guard !rowIDs.contains(row.id), !routed || !row.id.contains("/"), let windows = row.windows else { return nil }
+                let state = ReadingState(row: row, provider: provider, now: now)
+                let limits = windows.filter { !routed || $0.label.split(whereSeparator: \.isWhitespace).count <= 1 }
+                let exhausted = limits.contains { window in
+                    let reading = WindowReading(window: window, state: state, now: now)
+                    return reading.blocked || (reading.warns && (reading.percent ?? 0) >= 100)
+                }
+                return exhausted ? ProviderStyle.accountName(row) : nil
+            }
+        } else {
+            usedUp = []
+        }
+        if ranked != nil {
+            selectionDescription = "\(showsBest ? "All · " : "")\(accountTitle) · \(focus.title)"
+        } else {
+            let scope = account == .all
+                ? "\(valueMode.selectionDescription) across accounts"
+                : "\(accountTitle) · \(valueMode.selectionDescription)"
+            selectionDescription = "\(scope) · \(focus == .automatic ? "all windows" : focus.title)"
+        }
         let providerFailure = provider.error.flatMap { $0.isEmpty ? nil : $0 }
         let worstRow = rows.filter { $0.issue != nil }
             .max { $0.issue! < $1.issue! }
@@ -222,7 +247,8 @@ struct DockSummary {
         case .cached(_, let date):
             "\(failure.map { $0 + " · " } ?? "")\(selectionDescription) · Last known usage · \(date.map { "reported \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "observation time unavailable")"
         case .unavailable(let reason): reason
-        case .current, .blocked: "\(selectionDescription) · Current reading"
+        case .current, .blocked:
+            ([selectionDescription, "Current reading"] + usedUp.map { "\($0) used up" }).joined(separator: " · ")
         }
     }
 
@@ -244,13 +270,5 @@ struct DockSummary {
 
     static func formatted(_ percent: Double) -> String {
         percent >= 1_000 ? "999+%" : String(format: "%.0f%%", percent)
-    }
-
-    private var selectionDescription: String {
-        let scope =
-            account == .all
-            ? "\(valueMode.selectionDescription) across accounts"
-            : "\(accountTitle) · \(valueMode.selectionDescription)"
-        return "\(scope) · \(focus == .automatic ? "all windows" : focus.title)"
     }
 }

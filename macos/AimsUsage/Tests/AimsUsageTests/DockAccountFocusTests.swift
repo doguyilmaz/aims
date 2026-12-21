@@ -177,3 +177,31 @@ import UsageCore
     #expect(DockAccountFocus.account("work").rows(in: provider).map(\.id) == ["work/go", "work/b1"])
     #expect(DockSummary(provider: provider, now: snapshot.generatedAt, account: .account("work")).value == "70%")
 }
+
+@Test @MainActor func dockAccountCyclePersistsPickerOrderAndSkipsUnavailableChoices() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+    let snapshot = try UsageSnapshot.decode(Data("""
+    {"schemaVersion":1,"generatedAt":"2026-11-15T00:00:00Z","providers":[
+      {"id":"codex","name":"Codex","installed":true,"rows":[{"id":"work","name":"work"},{"id":"home","name":"home"}]},
+      {"id":"claude","name":"Claude","installed":true,"rows":[{"id":"solo","name":"solo"}]},
+      {"id":"agy","name":"Antigravity","installed":true,"rows":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}]}
+    """.utf8))
+    let codex = snapshot.providers[0]
+    #expect(model.dockAccount(for: codex) == .all)
+    for expected in [DockAccountFocus.account("work"), .account("home"), .all] {
+        model.cycleDockAccount(for: codex)
+        #expect(model.dockAccount(for: codex) == expected)
+        let restored = UsageModel(configHomeOverride: "", pathDefaults: defaults)
+        #expect(restored.dockAccount(for: codex) == expected)
+    }
+    for provider in snapshot.providers.dropFirst() {
+        model.cycleDockAccount(for: provider)
+        #expect(model.dockAccount(for: provider) == .all)
+    }
+    model.setDockAccount(.account("missing"), for: codex)
+    model.cycleDockAccount(for: codex)
+    #expect(model.dockAccount(for: codex) == .all)
+}

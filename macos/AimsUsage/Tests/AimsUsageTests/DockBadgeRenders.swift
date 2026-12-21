@@ -104,7 +104,7 @@ import Testing
             provider: render.provider, now: now, account: render.account, deadlines: render.deadlines)
         for theme in themes {
             let view = EdgeDockRing(
-                provider: render.provider, summary: summary, account: render.account, size: render.size
+                provider: render.provider, summary: summary, size: render.size
             )
             .frame(width: render.size.width - 10, height: render.size.rowStride - 4)
             .padding(4)

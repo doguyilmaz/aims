@@ -176,10 +176,9 @@ struct ProviderSettings: View {
 
     private func preview(_ provider: UsageProvider, hidden: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let account = model.dockAccount(for: provider)
             let summary = model.dockSummary(for: provider, now: context.date)
             HStack(spacing: 12) {
-                EdgeDockRing(provider: provider, summary: summary, account: account, size: .mini)
+                EdgeDockRing(provider: provider, summary: summary, size: .mini)
                     .dial.accessibilityHidden(true).opacity(hidden ? 0.45 : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ProviderStyle.title(provider)).fontWeight(.medium).lineLimit(1)

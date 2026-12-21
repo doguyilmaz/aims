@@ -73,7 +73,9 @@ Open **Settings → Edge Dock → Appearance**. Select a layout below to see its
 
 ### Select an account and limit
 
-Right-click a provider or open **Settings → Providers**. Pick an account and a usage window. **All** includes every account for that provider. If a saved window disappears, Aims shows a warning until it returns or you choose another.
+Right-click a provider or open **Settings → Providers** to pick an account and a usage window. When the account picker is available, Option-click the indicator to cycle from **All** through each account and back to **All**.
+
+With **All** and **Auto limit**, the indicator shows the available account or pool with the most quota left for the selected period. If none qualify, it shows the tightest reported limit across accounts. If you pick a window, **All** shows the tightest limit for that window across accounts. If a saved window disappears, Aims shows a warning until it returns or you choose another.
 
 **Duo** only pairs readings from the same account. If the percentages match, the tooltip lists both resets. **Tempo** shows a dash when a reading has no unique reset time.
 
@@ -82,7 +84,7 @@ Right-click a provider or open **Settings → Providers**. Pick an account and a
 In **Providers → Order**, choose **Least remaining**, **Most remaining** or **Reset soonest**. The overview and Dock use the same order. Choose **Manual** to restore the order you saved with **Reorder**. Sorting never changes CLI routing.
 
 - **Weekly or monthly** prefers a weekly window and uses a monthly one if no weekly limit exists.
-- **Auto limit** follows the account and period that determined the rank. In manual order it shows the tightest available window. An explicit account or limit takes priority.
+- Sorting does not change which account **All** picks. For a specific account, **Auto limit** follows the ranked period when available and otherwise shows the tightest window.
 - Accounts with stale, missing, paused or exhausted readings go last. A blocked five-hour window also rules out weekly ranking. Equal percentages favor earlier resets, then manual order.
 - **Reset soonest** needs a future reset. Readings update in place while you inspect the panel. Dollar budgets stay separate.
 
@@ -140,7 +142,7 @@ If Claude access expires, use that account in Claude Code, then Refresh. [Provid
 
 ## Dock badges
 
-In the Orbit layout, a reset icon sits at the top left of an indicator, the account letter at the top right and a status badge at the bottom right. An account at its limit gets no badge of its own; hover for reset times.
+In the Orbit layout, a reset icon sits at the top left of an indicator, the account letter at the top right and a status badge at the bottom right. A small orange dot at the bottom left means another account or pool has reached a limit. Hover to see which one.
 
 | Badge | Colour | Meaning | What to do |
 | --- | --- | --- | --- |
@@ -149,7 +151,7 @@ In the Orbit layout, a reset icon sits at the top left of an indicator, the acco
 | {{< dock-badge reset-credit-red "Red banked reset icon at the top left" >}} | Red | A banked reset credit expires in less than the red threshold (3 days by default). | Use it soon or it is lost. |
 | {{< dock-badge reminder-yellow "Yellow bell at the top left" >}} | Yellow | A custom reset reminder is due in less than the yellow threshold. | Check the reminder in More. |
 | {{< dock-badge reminder-red "Red bell at the top left" >}} | Red | A custom reset reminder is due in less than the red threshold. | Act on it or remove it in More. |
-| {{< dock-badge account "Letter W at the top right" >}} | Provider colour ring | The indicator shows one account, marked by its first letter, instead of all accounts. | Right-click to choose another account or All. |
+| {{< dock-badge account "Letter W at the top right" >}} | Provider colour ring | The letter identifies the account or pool shown, including one Aims picks under **All**. | Right-click to choose another account or All. |
 | {{< dock-badge sign-in "Red person badge at the bottom right" >}} | Red | An account's login expired. | Sign in again in the provider's CLI, then Refresh. |
 | {{< dock-badge update "Blue arrow badge at the bottom right" >}} | Blue | The provider CLI is too old to report usage. | Update the provider CLI. |
 | {{< dock-badge unsupported "Grey minus badge at the bottom right" >}} | Grey | The provider does not report usage for this account, and there is no value to show. | Nothing to fix; choose another account or window if one reports. |
