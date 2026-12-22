@@ -12,16 +12,18 @@ import Testing
               {"pid":4242,"tool":"claude","profile":"work","mode":"watched","dir":"/Users/me/src/aims","started":"2026-12-06T10:00:00.5+03:00",
                "lastActivity":"2026-12-06T12:57:00+03:00","state":"waiting","stateSince":"2026-12-06T12:50:00+03:00",
                "waiting":{"on":"personal","at":"2026-12-06T11:05:00Z"},"conversation":"0f3c9d2e-5b7a"},
-              {"pid":4243,"tool":"codex","profile":"personal","mode":"watched","started":"2026-12-06T09:00:00Z","state":"moving","moving":{"to":"work","why":"asked"},"conversation":"019a-6f2b"},
+              {"pid":4243,"tool":"codex","profile":"personal","mode":"watched","started":"2026-12-06T09:00:00Z","state":"moving","moving":{"to":"work","why":"asked","dir":"/Users/me/src/web"},"conversation":"019a-6f2b","canChangeFolder":true},
               {"pid":4244,"tool":"claude","profile":"home","mode":"pinned","started":"2026-12-06T09:30:00Z"}]}
             """#.utf8))
     #expect(report.sessions.map(\.pid) == [4242, 4243, 4244])
     let waiting = report.sessions[0]
     #expect(waiting.isWatched && waiting.state == .waiting && waiting.waiting?.on == "personal")
     #expect(waiting.started != nil && waiting.lastActivity != nil && waiting.waiting?.at != nil)
-    #expect(waiting.resumeCommand == "aims claude --resume 0f3c9d2e-5b7a")
+    #expect(waiting.resumeCommand == "cd '/Users/me/src/aims' && aims claude --resume 0f3c9d2e-5b7a")
+    #expect(!waiting.canChangeFolder)
     let moving = report.sessions[1]
-    #expect(moving.state == .moving && moving.moving == .init(to: "work", why: "asked"))
+    #expect(moving.state == .moving && moving.moving == .init(to: "work", why: "asked", dir: "/Users/me/src/web"))
+    #expect(moving.canChangeFolder)
     #expect(moving.resumeCommand == "aims codex resume 019a-6f2b")
     let pinned = report.sessions[2]
     #expect(pinned.mode == .pinned && !pinned.isWatched && pinned.state == nil && pinned.resumeCommand == nil)
@@ -43,10 +45,14 @@ import Testing
 }
 
 @Test func copiesOnlyResumeCommandsSafeToPaste() {
-    func session(_ id: String) -> SessionStatus {
-        SessionStatus(pid: 1, tool: "claude", profile: "work", mode: .watched, conversation: id)
+    func session(_ id: String, in dir: String? = nil) -> SessionStatus {
+        SessionStatus(pid: 1, tool: "claude", profile: "work", mode: .watched, dir: dir, conversation: id)
     }
     #expect(session("abc-123_x.y").resumeCommand == "aims claude --resume abc-123_x.y")
+    #expect(session("a", in: "/src/it's $(x)").resumeCommand == #"cd '/src/it'\''s $(x)' && aims claude --resume a"#)
+    for unsafe in ["~/src/web", "relative", "/src/a\nrm"] {
+        #expect(session("a", in: unsafe).resumeCommand == "aims claude --resume a")
+    }
     for bad in ["", "-rf", "a b", "a;rm", "$(x)", "é"] {
         #expect(session(bad).resumeCommand == nil)
     }

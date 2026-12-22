@@ -72,10 +72,13 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         public let to: String
         /// asked, hold or limit.
         public let why: String?
+        /// The folder, when that changes too.
+        public let dir: String?
 
-        public init(to: String, why: String?) {
+        public init(to: String, why: String?, dir: String? = nil) {
             self.to = to
             self.why = why
+            self.dir = dir
         }
     }
 
@@ -93,6 +96,8 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
     public let moving: Moving?
     /// The tool's id of the conversation, once known.
     public let conversation: String?
+    /// Its aims can go on with the conversation in another folder.
+    public let canChangeFolder: Bool
 
     public var id: Int { pid }
     /// aims moves the session between accounts, and aims move --session can.
@@ -101,7 +106,7 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
     public init(
         pid: Int, tool: String, profile: String, mode: Mode, dir: String? = nil, started: Date? = nil,
         lastActivity: Date? = nil, state: State? = nil, stateSince: Date? = nil, waiting: Waiting? = nil,
-        moving: Moving? = nil, conversation: String? = nil
+        moving: Moving? = nil, conversation: String? = nil, canChangeFolder: Bool = false
     ) {
         self.pid = pid
         self.tool = tool
@@ -115,10 +120,12 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         self.waiting = waiting
         self.moving = moving
         self.conversation = conversation
+        self.canChangeFolder = canChangeFolder
     }
 
     private enum CodingKeys: String, CodingKey {
         case pid, tool, profile, mode, dir, started, lastActivity, state, stateSince, waiting, moving, conversation
+        case canChangeFolder
     }
 
     public init(from decoder: any Decoder) throws {
@@ -135,6 +142,7 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         waiting = try? c.decodeIfPresent(Waiting.self, forKey: .waiting)
         moving = try? c.decodeIfPresent(Moving.self, forKey: .moving)
         conversation = try? c.decodeIfPresent(String.self, forKey: .conversation)
+        canChangeFolder = ((try? c.decodeIfPresent(Bool.self, forKey: .canChangeFolder)) ?? nil) ?? false
     }
 
     func shifted(by offset: TimeInterval) -> Self {
@@ -143,17 +151,20 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
             lastActivity: lastActivity?.addingTimeInterval(offset), state: state,
             stateSince: stateSince?.addingTimeInterval(offset),
             waiting: waiting.map { Waiting(on: $0.on, at: $0.at?.addingTimeInterval(offset)) }, moving: moving,
-            conversation: conversation)
+            conversation: conversation, canChangeFolder: canChangeFolder)
     }
 
-    /// The command that resumes this conversation through aims, when its id is known and safe to paste.
+    /// The command that resumes this conversation through aims in its folder, when its id is known and safe to paste.
     public var resumeCommand: String? {
         guard let conversation, Self.safeID(conversation) else { return nil }
+        let command: String
         switch tool {
-        case "claude": return "aims claude --resume \(conversation)"
-        case "codex": return "aims codex resume \(conversation)"
+        case "claude": command = "aims claude --resume \(conversation)"
+        case "codex": command = "aims codex resume \(conversation)"
         default: return nil
         }
+        guard let dir, dir.hasPrefix("/"), !dir.contains(where: \.isNewline) else { return command }
+        return "cd '\(dir.replacingOccurrences(of: "'", with: #"'\''"#))' && \(command)"
     }
 
     static func safeID(_ id: String) -> Bool {
