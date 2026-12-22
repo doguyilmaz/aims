@@ -120,7 +120,7 @@ Choose one of ten layouts in **Settings → Edge Dock → Appearance**. Ribbon, 
 
 ## Local analytics
 
-Open **Settings → Analytics** or run `aims tokens enable` to opt in. Explore daily tokens, account capacity and budgets with `aims tokens --days 30 --group model`. [Local analytics](docs/content/analytics.md) explains ownership, coverage and removal.
+Open **Settings → Analytics** or run `aims tokens enable` to opt in. See tokens and their API price by model, account, project or app with `aims tokens --days 30 --group app`, along with account capacity and budgets. An app or orchestrator can [show what one conversation used](docs/content/other-apps.md#show-tokens-and-cost-in-an-app). [Local analytics](docs/content/analytics.md) explains ownership, coverage and removal.
 
 ## FAQ
 
