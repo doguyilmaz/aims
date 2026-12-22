@@ -243,7 +243,7 @@ struct ProviderSettings: View {
                 set: { model.setDockAccount($0, for: provider) })
         ) {
             ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
-                Label(account == .all ? "All accounts" : account.title(in: provider), systemImage: "person").tag(account)
+                Label(account.menuTitle(in: provider), systemImage: "person").tag(account)
             }
         }.labelsHidden().help("Account shown in Edge Dock").settingsControlSizing(width: 132)
     }

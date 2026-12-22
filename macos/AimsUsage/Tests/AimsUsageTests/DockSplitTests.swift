@@ -87,6 +87,13 @@ import UsageCore
     #expect(model.dockTiles.current(DockTile.ID(providerID: "removed")) == nil)
 }
 
+@MainActor @Test func accountMenusNameWhatTheProviderReports() throws {
+    let providers = try splitSnapshot().providers
+    #expect(DockAccountFocus.all.menuTitle(in: providers[1]) == "All accounts")
+    #expect(DockAccountFocus.all.menuTitle(in: providers[2]) == "All groups")
+    #expect(DockAccountFocus.account("west").menuTitle(in: providers[1]) == "West")
+}
+
 @MainActor @Test(arguments: EdgeDockStyle.allCases) func splitTileGeometry(style: EdgeDockStyle) throws {
     let model = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     let snapshot = try splitSnapshot()

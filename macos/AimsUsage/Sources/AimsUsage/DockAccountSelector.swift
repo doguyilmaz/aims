@@ -4,7 +4,7 @@ import UsageCore
 struct DockAccountSelector: View {
     @Bindable var model: UsageModel
     let provider: UsageProvider
-    var label = "Account"
+    var label: String?
     @Environment(\.controlSize) private var controlSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: DockAccountFocus?
@@ -14,7 +14,7 @@ struct DockAccountSelector: View {
         let selected = model.dockAccount(for: provider)
         let options = DockAccountFocus.options(for: provider, including: selected)
         HStack(spacing: isMini ? 6 : 8) {
-            Text(label).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
+            Text(label ?? ProviderStyle.rowNoun(provider).capitalized).font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary)
             ViewThatFits(in: .horizontal) {
                 if options.count <= 5 {
                     let chip = Capsule(style: .circular)
@@ -58,7 +58,7 @@ struct DockAccountSelector: View {
                         set: { model.setDockAccount($0, for: provider) })
                 ) {
                     ForEach(options) { account in
-                        Text(account == .all ? "All accounts" : account.title(in: provider)).tag(account)
+                        Text(account.menuTitle(in: provider)).tag(account)
                     }
                 }
                 .labelsHidden().pickerStyle(.menu).help(help(for: selected))

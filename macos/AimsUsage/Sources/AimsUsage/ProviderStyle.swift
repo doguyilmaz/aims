@@ -26,6 +26,8 @@ enum ProviderStyle {
         provider.id == "claude" ? "Claude" : provider.name
     }
     static func accountName(_ row: UsageRow) -> String { displayName(row.name) }
+    /// Antigravity reports model groups of one account instead of accounts.
+    static func rowNoun(_ provider: UsageProvider) -> String { provider.id == "agy" ? "group" : "account" }
 
     /// Profile names are lowercase in aims; a model group row joins one to a
     /// provider's name with " · ", so each part is named on its own.

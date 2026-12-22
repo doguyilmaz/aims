@@ -36,7 +36,7 @@ struct ProviderPeekView: View {
                     Text(ProviderStyle.title(provider)).font(.system(size: isMini ? 13 : 15, weight: .semibold))
                         .lineLimit(1).layoutPriority(1)
                     Spacer()
-                    let unit = provider.id == "agy" ? "group" : "account"
+                    let unit = ProviderStyle.rowNoun(provider)
                     let count = provider.id == "opencode" ? Set(provider.rows.map(\.profile)).count : provider.rows.count
                     Text("\(count) \(unit)\(count == 1 ? "" : "s")")
                         .font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).fixedSize()
@@ -71,7 +71,8 @@ struct ProviderPeekView: View {
                         if let tokens = DockTokenSummary(
                             report: model.analytics.report, provider: providerID, visible: model.showDockTokens)
                         {
-                            let label = account == .all || account == .split || tokens.period == nil ? tokens.title : tokens.title + " · All accounts"
+                            let label = account == .all || account == .split || tokens.period == nil
+                                ? tokens.title : tokens.title + " · " + DockAccountFocus.all.menuTitle(in: provider)
                             Button(action: { showActivity(days: tokens.period) }) {
                                 HStack(spacing: 7) {
                                     Text(label)
