@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
@@ -119,7 +121,7 @@ func TestWithSettings(t *testing.T) {
 		return gjson.ParseBytes(b)
 	}
 	command := shellQuote("/opt/it's/aims") + " hook claude"
-	got, err := withSettings([]string{"--model", "opus"}, command, hooks, out)
+	got, err := withSettings([]string{"--model", "opus"}, command, hooks, out, nil)
 	if err != nil || !slices.Equal(got, []string{"--settings", hooks, "--model", "opus"}) {
 		t.Fatalf("prepended: %q %v", got, err)
 	}
@@ -134,7 +136,7 @@ func TestWithSettings(t *testing.T) {
 		t.Fatalf("settings readable by others: %v", fi.Mode())
 	}
 	nativeResume := []string{"--settings", hooks, "--resume", "saved"}
-	got, err = withSettings(nativeResume, "current-aims hook claude", hooks, out)
+	got, err = withSettings(nativeResume, "current-aims hook claude", hooks, out, nil)
 	if err != nil || !slices.Equal(got, nativeResume) {
 		t.Fatalf("native resume: %q %v", got, err)
 	}
@@ -147,22 +149,85 @@ func TestWithSettings(t *testing.T) {
 
 	user := filepath.Join(dir, "s.json")
 	testutil.Write(t, user, `{"model":"haiku","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}`)
-	got, err = withSettings([]string{"--settings", user, "hi"}, "'aims' hook claude", hooks, out)
+	got, err = withSettings([]string{"--settings", user, "hi"}, "'aims' hook claude", hooks, out, nil)
 	if err != nil || !slices.Equal(got, []string{"--settings", out, "hi"}) {
 		t.Fatalf("merged: %q %v", got, err)
 	}
 	if j := read(out); j.Get("model").String() != "haiku" || j.Get("hooks.Stop.0.hooks.0.command").String() != "mine" || j.Get("hooks.Stop.1.hooks.0.command").String() != "'aims' hook claude" {
 		t.Fatalf("user settings lost: %s", j.Raw)
 	}
-	got, _ = withSettings([]string{`--settings={"x":1}`}, "'aims' hook claude", hooks, out)
+	got, _ = withSettings([]string{`--settings={"x":1}`}, "'aims' hook claude", hooks, out, nil)
 	if j := read(out); got[0] != "--settings="+out || j.Get("x").Int() != 1 || !j.Get("hooks.Stop").Exists() {
 		t.Fatalf("inline: %q %s", got, j.Raw)
 	}
 	if j := read(hooks); j.Get("model").Exists() || j.Get("x").Exists() {
 		t.Fatalf("user settings reached the durable hook file: %s", j.Raw)
 	}
-	if _, err := withSettings([]string{"--settings", "/missing.json"}, "aims", hooks, out); err == nil {
+	if _, err := withSettings([]string{"--settings", "/missing.json"}, "aims", hooks, out, nil); err == nil {
 		t.Fatal("a missing settings file must fail")
+	}
+
+	testutil.Write(t, user, `{"permissions":{"additionalDirectories":["/mine"]}}`)
+	for _, given := range []string{"", hooks, user} {
+		args := []string{"--settings", given}
+		if given == "" {
+			args = nil
+		}
+		got, err := withSettings(args, "aims", hooks, out, []string{"/a.b", "/c"})
+		if err != nil || !slices.Equal(got, []string{"--settings", out}) {
+			t.Fatalf("folders, with %q: %q %v", given, got, err)
+		}
+		want := `["/a.b","/c"]`
+		if given == user {
+			want = `["/mine","/a.b","/c"]`
+		}
+		if j := read(out); j.Get("permissions.additionalDirectories").Raw != want || !j.Get("hooks.Stop").Exists() {
+			t.Fatalf("folders, with %q: %s", given, j.Raw)
+		}
+	}
+	if j := read(hooks); j.Get("permissions").Exists() {
+		t.Fatalf("folders reached the durable hook file: %s", j.Raw)
+	}
+}
+
+// A restart keeps --add-dir for the folders Claude Code trusts: it asks about
+// the others at every start.
+func TestWatchAgain(t *testing.T) {
+	root := fsx.Real(t.TempDir())
+	home := tool.Home{Dir: filepath.Join(root, "home"), EnvValue: filepath.Join(root, "home")}
+	trusted := filepath.Join(root, "own.repo")
+	config, _ := json.Marshal(map[string]any{"projects": map[string]any{
+		trusted:                      map[string]any{"hasTrustDialogAccepted": true},
+		filepath.Join(root, "other"): map[string]any{"hasTrustDialogAccepted": false},
+	}})
+	testutil.Write(t, filepath.Join(home.Dir, ".claude.json"), string(config))
+	watch := func(again bool, args ...string) ([]string, string) {
+		t.Helper()
+		run := t.TempDir()
+		got, _, err := New().Watch(tool.Watch{
+			Args: args, Self: "aims", RunDir: run, HookSettings: filepath.Join(root, "hooks.json"),
+			Home: home, Dir: trusted, Again: again,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, _ := os.ReadFile(filepath.Join(run, "settings.json"))
+		return got[2:], gjson.GetBytes(settings, "permissions.additionalDirectories").Raw
+	}
+	quoted := func(dirs ...string) string {
+		b, _ := json.Marshal(dirs)
+		return string(b)
+	}
+	args := []string{"--add-dir", "sub", "../other", "--model", "opus", "--add-dir=../third", "--resume", "S", "--", "--add-dir", "x"}
+	if got, dirs := watch(false, args...); !slices.Equal(got, args) || dirs != "" {
+		t.Errorf("a first start: %q, opens %s", got, dirs)
+	}
+	got, dirs := watch(true, args...)
+	if want := []string{"--add-dir=" + filepath.Join(trusted, "sub"), "--model", "opus", "--resume", "S", "--", "--add-dir", "x"}; !slices.Equal(got, want) {
+		t.Errorf("a restart: %q", got)
+	}
+	if want := quoted(filepath.Join(root, "other"), filepath.Join(root, "third")); dirs != want {
+		t.Errorf("a restart opens %s, want %s", dirs, want)
 	}
 }
 

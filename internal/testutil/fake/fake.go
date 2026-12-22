@@ -179,6 +179,9 @@ func Claude() int {
 			args = slices.Delete(slices.Clone(args), slices.Index(args, "--settings"), slices.Index(args, "--settings")+2)
 		}
 		fmt.Printf("claude interactive as %s args=%q session=%s api_key=%q\n", label, args, os.Getenv("AIMS_SESSION_PROFILE"), os.Getenv("ANTHROPIC_API_KEY"))
+		if dirs := untrusted(readJSON(jsonFile), args); len(dirs) > 0 {
+			fmt.Printf("claude asks as %s whether to trust %q\n", label, dirs)
+		}
 		if settings != "" {
 			interactiveTurn(settings, label, args, has)
 		}
@@ -240,6 +243,41 @@ func Claude() int {
 		return 1
 	}
 	return 0
+}
+
+// untrusted lists the folders given with --add-dir that config does not
+// trust, nor a folder above them: Claude Code asks about those at its start.
+func untrusted(config map[string]any, args []string) []string {
+	projects, _ := config["projects"].(map[string]any)
+	trusted := func(dir string) bool {
+		for d := dir; ; d = filepath.Dir(d) {
+			if p, _ := projects[d].(map[string]any); p["hasTrustDialogAccepted"] == true {
+				return true
+			}
+			if d == filepath.Dir(d) {
+				return false
+			}
+		}
+	}
+	var out []string
+	adding := false
+	for _, a := range args {
+		value, inline := strings.CutPrefix(a, "--add-dir=")
+		switch {
+		case a == "--":
+			return out
+		case inline:
+		case strings.HasPrefix(a, "-"):
+			adding = a == "--add-dir"
+			continue
+		case !adding:
+			continue
+		}
+		if dir, _ := filepath.Abs(value); !trusted(dir) {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 // claudeHelp is the part of `claude --help` aims reads: which options take
@@ -308,12 +346,18 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		Hooks map[string][]struct {
 			Hooks []struct{ Command string } `json:"hooks"`
 		} `json:"hooks"`
+		Permissions struct {
+			Dirs []string `json:"additionalDirectories"`
+		} `json:"permissions"`
 	}
 	doc := []byte(settings)
 	if !strings.HasPrefix(settings, "{") {
 		doc, _ = os.ReadFile(settings)
 	}
 	_ = json.Unmarshal(doc, &cfg)
+	if dirs := cfg.Permissions.Dirs; len(dirs) > 0 {
+		fmt.Printf("claude opens as %s %q\n", label, dirs)
+	}
 	run := func(event string, in []byte) string {
 		var out bytes.Buffer
 		for _, g := range cfg.Hooks[event] {
