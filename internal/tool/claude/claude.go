@@ -369,7 +369,7 @@ func (*Adapter) Seed(hub tool.Home, profileDir string) error {
 
 var (
 	seedKeys        = []string{"theme", "editorMode", "mcpServers", "autoUpdates", "verbose", "preferredNotifChannel"}
-	seedProjectKeys = []string{"allowedTools", "mcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers", "hasTrustDialogAccepted", "hasCompletedProjectOnboarding"}
+	seedProjectKeys = []string{"allowedTools", "mcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers", "hasTrustDialogAccepted", "hasCompletedProjectOnboarding", importsAsked, importsAllowed}
 )
 
 func (*Adapter) InstallStatusLine(home, command string) (string, error) {

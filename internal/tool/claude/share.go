@@ -31,7 +31,15 @@ var (
 	// listKeys are sets: their members merge one by one.
 	listKeys = []string{"allowedTools", "enabledMcpjsonServers", "disabledMcpjsonServers"}
 	// onceKeys only ever turn true.
-	onceKeys = []string{"hasTrustDialogAccepted", "hasCompletedProjectOnboarding"}
+	onceKeys = []string{"hasTrustDialogAccepted", "hasCompletedProjectOnboarding", importsAsked}
+)
+
+// importsAllowed is the answer to whether a project's CLAUDE.md may import
+// files outside it. Its default is false, so it says nothing until
+// importsAsked is true.
+const (
+	importsAsked   = "hasClaudeMdExternalIncludesWarningShown"
+	importsAllowed = "hasClaudeMdExternalIncludesApproved"
 )
 
 // configLockWait is how long a write waits for Claude Code's own lock.
@@ -166,7 +174,7 @@ func merge(prev flat, hs []*home) flat {
 				continue
 			case h.base != nil && has == had && hv == bv:
 				continue
-			case !has && once(k):
+			case !has && answer(k):
 				continue
 			case !newest.IsZero() && !h.mod.After(newest):
 				continue
@@ -219,6 +227,10 @@ func flattenProject(out flat, p string, v gjson.Result) {
 		case contains(onceKeys, key):
 			if iv.Type == gjson.True {
 				out[join("projects", p, key)] = "true"
+			}
+		case key == importsAllowed:
+			if v.Get(importsAsked).Bool() {
+				out[join("projects", p, key)] = compact(iv.Raw)
 			}
 		}
 		return true
@@ -282,9 +294,12 @@ func diff(a, b flat) flat {
 	return out
 }
 
-func once(k string) bool {
+// answer tells whether k is an answer to a question Claude Code asks. A home
+// that lost one did not take it back.
+func answer(k string) bool {
 	c := strings.Split(k, sep)
-	return contains(onceKeys, c[len(c)-1])
+	key := c[len(c)-1]
+	return key == importsAllowed || contains(onceKeys, key)
 }
 
 // label names a shared key for people: "MCP server coolify", "~/app: trust".
@@ -303,6 +318,8 @@ func label(k string) string {
 		"mcpServers":                    "MCP servers",
 		"enabledMcpjsonServers":         ".mcp.json approvals",
 		"disabledMcpjsonServers":        ".mcp.json approvals",
+		importsAsked:                    "CLAUDE.md imports",
+		importsAllowed:                  "CLAUDE.md imports",
 	}[c[2]]
 	return fsx.Tildify(c[1]) + ": " + what
 }

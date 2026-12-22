@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +110,29 @@ func TestShareSettingsSpreadsARemovalButNeverTakesTrustBack(t *testing.T) {
 			t.Errorf("home %d lost trust", i)
 		}
 	}
+}
+
+// A changed answer about imports reaches the others. The default of a project
+// Claude Code has not asked about yet does not.
+func TestShareSettingsSpreadsTheAnswerAboutImports(t *testing.T) {
+	project := func(allowed, asked bool) string {
+		return fmt.Sprintf(`{"projects":{"/p":{%q:%t,%q:%t}}}`, importsAllowed, allowed, importsAsked, asked)
+	}
+	f := newShare(t, project(true, true), project(false, false))
+	expect := func(what string, allowed bool) {
+		t.Helper()
+		f.share()
+		for i := range 2 {
+			if p := f.get(i, `projects.\/p`); p.Get(importsAllowed).Bool() != allowed || !p.Get(importsAsked).Bool() {
+				t.Errorf("%s: home %d has %s", what, i, p.Raw)
+			}
+		}
+	}
+	expect("allowed in one", true)
+	f.write(1, project(false, false))
+	expect("asked again in the other", true)
+	f.write(1, project(false, true))
+	expect("taken back", false)
 }
 
 func TestShareSettingsNewerEditWins(t *testing.T) {
