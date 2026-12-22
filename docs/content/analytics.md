@@ -35,10 +35,13 @@ aims tokens --days 14 --provider kiro
 aims tokens week --group account
 aims tokens month --group model
 aims tokens month --group app
+aims tokens --session <conversation id>
 aims tokens --days 30 --provider codex --group session --json
 aims tokens --days 90 --group project --cached
 aims tokens --health
 ```
+
+`--session` reports one conversation and the agents it started, by the ID its own tool gives it or the short one from `--group session`. It covers the whole conversation unless you choose a period. To show these numbers in another app, see [Show tokens and cost in an app](../other-apps#show-tokens-and-cost-in-an-app).
 
 ## Capacity
 
@@ -105,6 +108,7 @@ Use `aims tokens --json` for the version 1 report. Add `--cached` to skip log sc
 | Field | Meaning |
 | --- | --- |
 | `Days`, `Groups`, `Total` | Selected period and provider. Today, month, Dock, alerts, plans, live sessions and capacity stay global. |
+| `Session` | Set with `--session`: the hashed identifier of the conversation. `Provider` is then its tool, every number is about that conversation, and capacity, plans and alerts are left out. |
 | `Records` | Number of measurements. An empty selection does not prove zero usage. |
 | `APIUSD`, `Hit` | Estimated API equivalent and cache hit rate. A null value means unavailable. |
 | `LastRecord` | Most recent event for this provider in Unix milliseconds, possibly before the selected range. Zero means none. The scan time records when Aims checked. |

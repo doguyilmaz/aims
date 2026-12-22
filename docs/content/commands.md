@@ -400,4 +400,4 @@ Prints the completion script for `bash`, `zsh`, `fish` or `powershell`.
 
 ## Local token analytics
 
-Use `aims tokens enable` to opt in. `aims tokens today`, `aims tokens week` and `aims tokens month` select common ranges. Combine `--days 30`, `--group provider|model|account|project|session`, `--provider codex` and `--json` for reports. See [Local analytics](../analytics) for budgets, privacy and removal.
+Use `aims tokens enable` to opt in. `aims tokens today`, `aims tokens week` and `aims tokens month` select common ranges. Combine `--days 30`, `--group provider|model|account|project|session|app`, `--provider codex` and `--json` for reports. `--session <conversation id>` reports one conversation and the agents it started. See [Local analytics](../analytics) for budgets, privacy and removal.

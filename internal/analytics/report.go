@@ -10,6 +10,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/profiles"
+	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/usage"
 )
 
@@ -18,6 +19,7 @@ type Query struct {
 	EventLimit      int
 	EventProvider   string
 	Group, Provider string
+	Session         string // one conversation, all of it when Days is 0
 	Cached, Health  bool
 }
 type Metric struct {
@@ -40,6 +42,7 @@ type Report struct {
 	Version                        int
 	Settings                       Settings
 	From, Through, Group, Provider string
+	Session                        string `json:",omitempty"`
 	Stats                          Stats
 	Total                          Metric
 	Groups, Days                   []Metric
@@ -391,6 +394,9 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 		}
 		return 1
 	})
+	if q.Session != "" {
+		return
+	}
 	for _, p := range out.Settings.Plans {
 		if active[p.Account] {
 			continue
@@ -546,7 +552,10 @@ func (q Query) Validate() error {
 	if q.EventLimit < -1 || q.EventLimit > 10000 {
 		return errors.New("event limit must be -1 or 0–10000")
 	}
-	if q.Days < 1 || q.Days > 366 || !slices.Contains([]string{"provider", "model", "project", "session", "account", "app"}, q.Group) {
+	if q.Session != "" && !tool.ValidSessionID(q.conversation()) {
+		return errors.New("choose a conversation by its id")
+	}
+	if q.Days < 1 && (q.Days < 0 || q.Session == "") || q.Days > 366 || !slices.Contains([]string{"provider", "model", "project", "session", "account", "app"}, q.Group) {
 		return errors.New("choose 1–366 days and a supported grouping")
 	}
 	providers := []string{"", "claude", "codex", "kiro", "grok", "opencode", "agy"}
@@ -554,6 +563,20 @@ func (q Query) Validate() error {
 		return errors.New("unknown provider")
 	}
 	return nil
+}
+
+func (out *Report) quotas(cfg *config.Config, q Query, now time.Time) {
+	state, stateErr := config.LoadStateView(cfg)
+	snap, err := usage.Load("")
+	if err != nil || stateErr != nil {
+		out.Notes = append(out.Notes, "Quota cache unavailable")
+		return
+	}
+	snap.AddHistory("")
+	out.capacity(snap, cfg, state, now)
+	if q.Health {
+		out.health(snap, cfg)
+	}
 }
 
 func Read(ctx context.Context, q Query) (Report, error) {
@@ -569,24 +592,18 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	if err = activity(ctx, cfg, q, now, &out); err != nil || !out.Settings.Enabled {
 		return out, err
 	}
-	state, stateErr := config.LoadStateView(cfg)
-	snap, e := usage.Load("")
-	if e != nil || stateErr != nil {
-		out.Notes = append(out.Notes, "Quota cache unavailable")
-	} else {
-		snap.AddHistory("")
-		out.capacity(snap, cfg, state, now)
-		if q.Health {
-			out.health(snap, cfg)
-		}
+	if q.Session == "" {
+		out.quotas(cfg, q, now)
+	} else if out.Total.Records == 0 {
+		out.Notes = append(out.Notes, "No token records for this conversation in this period.")
 	}
 	if out.Stats.Skipped+out.Stats.Unavailable > 0 {
 		out.Notes = append(out.Notes, "Partial coverage. Some records or sources were unavailable.")
 	}
-	if out.Stats.UnverifiedAgy > 0 && (q.Provider == "" || q.Provider == "agy") {
+	if out.Stats.UnverifiedAgy > 0 && (out.Provider == "" || out.Provider == "agy") {
 		out.Notes = append(out.Notes, "Antigravity coverage is partial. Only individually timed responses with stable IDs are counted. Untimed metadata can overlap these responses.")
 	}
-	if out.Stats.UnmeasuredKiro > 0 && (q.Provider == "" || q.Provider == "kiro") {
+	if out.Stats.UnmeasuredKiro > 0 && (out.Provider == "" || out.Provider == "kiro") {
 		out.Notes = append(out.Notes, "Kiro omitted usage for some local turns. Empty counters are excluded.")
 	}
 	if out.Total.MissingCache > 0 {
@@ -607,6 +624,8 @@ func Read(ctx context.Context, q Query) (Report, error) {
 	if out.Total.Unpriced > 0 {
 		out.Notes = append(out.Notes, "Unpriced requests excluded from API equivalent.")
 	}
-	out.Notes = append(out.Notes, "Local evidence only. Kiro requires measured turns, OpenCode checkpointed SQLite or legacy JSON, Antigravity checkpointed CLI databases.")
+	if q.Session == "" {
+		out.Notes = append(out.Notes, "Local evidence only. Kiro requires measured turns, OpenCode checkpointed SQLite or legacy JSON, Antigravity checkpointed CLI databases.")
+	}
 	return out, ctx.Err()
 }
