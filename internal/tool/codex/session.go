@@ -31,8 +31,10 @@ var subcommands = []string{
 	"features", "help", "agents",
 }
 
+// Supervises leaves out --cloud too: that conversation runs on the account's
+// own Codex Cloud, and codex refuses the settings Watch adds to it.
 func (*Adapter) Supervises(args []string) bool {
-	for _, f := range []string{"-h", "--help", "-V", "--version"} {
+	for _, f := range []string{"-h", "--help", "-V", "--version", "--cloud"} {
 		if tool.HasFlag(args, f) {
 			return false
 		}
@@ -76,17 +78,17 @@ func (*Adapter) Continues(args []string) bool {
 var resumeFlags = []string{"--last", "--all", "--include-non-interactive"}
 
 // ResumeArgs keeps the options of args and drops the command and its words:
-// the prompt, or resume's or fork's conversation. Which options take a
-// value comes from the installed codex's help, and from valueFlags when
-// that cannot be read. A resumed conversation also drops the options that
-// pick its model and effort (setupFlags): codex restores the ones it had at
-// its last turn, which the options would override. Sandbox and approvals
-// stay as the session started.
+// the prompt with its images, or resume's or fork's conversation. Which
+// options take a value comes from the installed codex's help, and from
+// valueFlags when that cannot be read. A resumed conversation also drops the
+// options that pick its model and effort (setupFlags): codex restores the
+// ones it had at its last turn, which the options would override. Sandbox
+// and approvals stay as the session started.
 func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, error) {
 	arity := optionArity(bin)
 	var out []string
 	keep := func(seg []string) {
-		if r.ID == "" || !setsUp(seg) {
+		if !isImage(seg[0]) && (r.ID == "" || !setsUp(seg)) {
 			out = append(out, seg...)
 		}
 	}
@@ -124,6 +126,13 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 		out = append(out, "--", r.Prompt)
 	}
 	return out, nil
+}
+
+// isImage reports whether an option attaches images to the prompt: -i FILE,
+// -iFILE, --image FILE or --image=FILE.
+func isImage(option string) bool {
+	name, _, _ := strings.Cut(option, "=")
+	return strings.HasPrefix(option, "-i") || name == "--image"
 }
 
 // bypassHookTrust skips codex's review of new or changed hooks.
