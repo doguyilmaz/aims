@@ -124,6 +124,8 @@ type Watch struct {
 	// Env is what the commands the session runs (a shell command, the aims
 	// MCP server) must see, so `aims move` finds its session.
 	Env map[string]string
+	// Reads are folders outside the project whose files the session reads.
+	Reads []string
 	// Again: the conversation ran with Args before, so the user has answered
 	// what the tool asks about them when it starts.
 	Again bool
@@ -151,6 +153,8 @@ type SessionEvent struct {
 	// is the provider's message.
 	Failure Failure `json:"failure,omitempty"`
 	Text    string  `json:"text,omitempty"`
+	// Grace: the turn that failed goes on for a little, to wind down.
+	Grace bool `json:"grace,omitempty"`
 	// Lost: aims cannot tell which conversation is the session's, so it
 	// does not follow it.
 	Lost bool `json:"lost,omitempty"`

@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -361,37 +359,7 @@ func newHookCmd() *cobra.Command {
 		Short:  "Record the end of a turn for the session's supervisor",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
-		Run: func(_ *cobra.Command, args []string) {
-			dir := os.Getenv(profiles.RunVar)
-			a, ok := tools.Parse(args[0])
-			if dir == "" || !ok {
-				return
-			}
-			h, ok := a.(tool.Hooker)
-			if !ok {
-				return
-			}
-			raw, _ := launch.ReadStdin(2*time.Second, false)
-			ev, ok := h.HookEvent(raw)
-			if !ok {
-				return
-			}
-			if ev.Started {
-				if b, err := os.ReadFile(filepath.Join(dir, tool.ExpectedFile)); err == nil && ev.Session != strings.TrimSpace(string(b)) {
-					_ = tool.RecordEvent(dir, tool.SessionEvent{Session: ev.Session})
-					_, _ = os.Stdout.Write(h.HoldPrompt("aims: the original conversation did not resume. Message blocked."))
-					return
-				}
-			}
-			if b, err := os.ReadFile(filepath.Join(dir, tool.HoldFile)); err == nil && ev.Started {
-				ev.HeldFor = strings.TrimSpace(string(b))
-				if err := tool.RecordEvent(dir, ev); err == nil {
-					_, _ = os.Stdout.Write(h.HoldPrompt("aims: moving this conversation to " + ev.HeldFor + "; your message goes along"))
-				}
-				return
-			}
-			_ = tool.RecordEvent(dir, ev)
-		},
+		Run:    func(_ *cobra.Command, args []string) { launch.Hook(args[0]) },
 	}
 }
 

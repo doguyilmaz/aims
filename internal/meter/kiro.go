@@ -37,6 +37,8 @@ func (kiro) ID() string    { return "kiro" }
 func (kiro) Title() string { return "Kiro" }
 func (kiro) Bin() string   { return "kiro-cli" }
 
+func (kiro) OpenArgs(_ []string, prompt string) []string { return []string{"chat", prompt} }
+
 // kiroDB is kiro-cli's database under the home folder of env.
 func kiroDB(env []string) string {
 	if runtime.GOOS == "darwin" {

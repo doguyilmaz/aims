@@ -66,6 +66,8 @@ func TestSessionSaysWhereItMoves(t *testing.T) {
 		{&profiles.MovingTo{To: "work"}, "moving to work"},
 		{&profiles.MovingTo{To: "personal", Dir: web}, "moving to " + web},
 		{&profiles.MovingTo{To: "work", Dir: web}, "moving to work in " + web},
+		{&profiles.MovingTo{Tool: "codex", To: "personal"}, "moving to Codex on personal"},
+		{&profiles.MovingTo{Tool: "grok"}, "moving to Grok"},
 	} {
 		o := profiles.OpenSession{Profile: "personal", State: profiles.Moving, Moving: c.to}
 		if got := sessionState(s, o); got != c.want {

@@ -149,6 +149,17 @@ func TestFailoverUsesSessionProfile(t *testing.T) {
 	}
 }
 
+func TestMoveNamesATool(t *testing.T) {
+	setup(t)
+	cs := connect(t)
+	if out, isErr := call(t, cs, "aims_move", map[string]any{"tool": "nope"}); !isErr || !strings.Contains(out, "tool must be one of: claude, codex, kiro") {
+		t.Errorf("unknown tool: %s", out)
+	}
+	if out, isErr := call(t, cs, "aims_move", map[string]any{"tool": "codex"}); !isErr || !strings.Contains(out, "aims move works inside a session") {
+		t.Errorf("outside a session: %s", out)
+	}
+}
+
 func TestRunFailsOver(t *testing.T) {
 	home := setup(t)
 	testutil.Write(t, filepath.Join(home, ".claude", "LIMITED"), "")

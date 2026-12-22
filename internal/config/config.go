@@ -139,6 +139,10 @@ type Failover struct {
 	// TrustHooks runs Codex's hooks without its review on the restarts aims
 	// makes itself.
 	TrustHooks bool `json:"trustHooks,omitempty"`
+	// Tools are the tools, by ID, a conversation may go on in once no account
+	// of its own can take it, in the order aims tries them. An ID this aims
+	// does not know is passed over.
+	Tools []string `json:"tools,omitempty"`
 }
 
 // DefaultThreshold is Failover.Threshold when the config sets none.

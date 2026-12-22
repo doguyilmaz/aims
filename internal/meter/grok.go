@@ -27,6 +27,10 @@ func (grok) ID() string    { return "grok" }
 func (grok) Title() string { return "Grok" }
 func (grok) Bin() string   { return "grok" }
 
+func (grok) OpenArgs(dirs []string, prompt string) []string {
+	return append(tool.Repeat("--add-dir", dirs), "--", prompt)
+}
+
 func (grok) Read(ctx context.Context, bin string, env []string) Reading {
 	ctx, cancel := context.WithTimeout(ctx, grokReadTimeout)
 	defer cancel()

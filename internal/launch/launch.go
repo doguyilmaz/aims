@@ -47,6 +47,10 @@ type Options struct {
 	// project is the folder whose account order a supervised session keeps
 	// when its tool changes folders by itself.
 	project string
+	// entry is set when the session takes over another tool's conversation, and
+	// started is when it began, in its first tool.
+	entry   *entry
+	started time.Time
 }
 
 // Level grades a Notify message.
@@ -67,6 +71,9 @@ type Result struct {
 	// FinalText and ErrorText come from the analyzer of headless runs.
 	FinalText string
 	ErrorText string
+
+	// next is set when the conversation goes on in another tool.
+	next *onward
 }
 
 func (o *Options) say(l Level, format string, args ...any) {
@@ -87,14 +94,11 @@ func (o *Options) tell(l Level, format string, args ...any) {
 // without a status line (tool.StatusLiner) covers the screen.
 const startPause = 2 * time.Second
 
-func (o *Options) pause() {
-	if _, line := o.Tool.(tool.StatusLiner); line {
-		return
-	}
+func (o *Options) pause(bin string) {
 	if f, ok := o.Stderr.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) {
 		return
 	}
-	o.say(Hint, "%s starts in %ds", o.Tool.Layout().Bin, int(startPause.Seconds()))
+	o.say(Hint, "%s starts in %ds", bin, int(startPause.Seconds()))
 	time.Sleep(startPause)
 }
 
@@ -104,15 +108,29 @@ const busyFor = 2 * time.Minute
 // ErrNotInstalled is returned when the tool's binary is not on PATH.
 var ErrNotInstalled = errors.New("not installed")
 
-// Run launches the tool.
+// Run launches the tool, and the ones its conversation goes on in after it.
 func Run(ctx context.Context, o Options) (Result, error) {
-	a := o.Tool
 	if o.Stdout == nil {
 		o.Stdout = os.Stdout
 	}
 	if o.Stderr == nil {
 		o.Stderr = os.Stderr
 	}
+	res, err := run(ctx, o)
+	var last *onward
+	for err == nil && res.next != nil {
+		last = res.next
+		res, err = last.start(ctx)
+	}
+	if last != nil {
+		profiles.Untrack()
+		last.sayWhere(o)
+	}
+	return res, err
+}
+
+func run(ctx context.Context, o Options) (Result, error) {
+	a := o.Tool
 	bin := profiles.Bin(a)
 	if bin == "" {
 		return Result{Code: 127}, fmt.Errorf("%s is %w (or set %s)", a.Layout().Bin, ErrNotInstalled, a.Layout().BinEnv)
@@ -143,7 +161,12 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	}
 	auto := cfg.Failover.Auto && o.Profile == ""
 	name := preferred
-	if auto {
+	if e := o.entry; e != nil && t.Profiles[e.account] != nil {
+		name = e.account
+		if e.held || slices.Contains(profiles.Apart(cfg, a.ID(), name), preferred) {
+			preferred = name // it does not go back
+		}
+	} else if auto {
 		var apart []string
 		if continues(a, o.Args) {
 			apart = profiles.Apart(cfg, a.ID(), preferred)
@@ -183,22 +206,30 @@ func Run(ctx context.Context, o Options) (Result, error) {
 			o.ExtraEnv = append(o.ExtraEnv, profiles.ModeVar+"="+string(mode))
 			if session {
 				explain(o, cfg, preferred, name, mode)
-				defer profiles.Untrack()
-				if name != preferred {
-					o.pause()
+				if _, line := a.(tool.StatusLiner); !line && (name != preferred || o.entry != nil) {
+					o.pause(a.Layout().Bin)
 				}
 			}
 			if mode == profiles.Watched {
-				return supervise(ctx, o, sv, bin, name)
+				res, err := supervise(ctx, o, sv, bin, name)
+				if res.next == nil {
+					profiles.Untrack()
+				}
+				return res, err
 			}
 			if session {
+				defer profiles.Untrack()
 				profiles.Track(profiles.OpenSession{Tool: a.ID(), Profile: name, Mode: mode, Dir: sessionDir(o), Started: time.Now()})
 			}
 			env, err := sessionEnv(o, cfg, name)
 			if err != nil {
 				return Result{Code: 1, Profile: name}, err
 			}
-			code, err := proc.RunAttached(bin, o.Args, env, o.Dir)
+			args := o.Args
+			if o.entry != nil {
+				args = o.entry.args
+			}
+			code, err := proc.RunAttached(bin, args, env, o.Dir)
 			return Result{Code: code, Profile: name}, err
 		}
 		env, err := sessionEnv(o, cfg, name)
@@ -409,8 +440,17 @@ func explain(o Options, cfg *config.Config, preferred, name string, mode profile
 		tag = "auto off"
 	case name != preferred:
 		tag += ", back to " + preferred
-	case len(others) > 0:
-		tag += " → " + profiles.Names(others, ", ")
+	default:
+		var then []string
+		if len(others) > 0 {
+			then = append(then, profiles.Names(others, ", "))
+		}
+		if next := OnwardNames(cfg, o.Tool.ID()); next != "" {
+			then = append(then, next)
+		}
+		if len(then) > 0 {
+			tag += " → " + strings.Join(then, ", then ")
+		}
 	}
 	o.say(Info, "%s: %s (%s)", o.Tool.ID(), name, tag)
 	// The first session after an upgrade says once what the tag means.

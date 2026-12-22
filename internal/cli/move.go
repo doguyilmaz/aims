@@ -12,34 +12,43 @@ import (
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/handoff"
+	"github.com/doguyilmaz/aims/internal/launch"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/tools"
 	"github.com/doguyilmaz/aims/internal/ui"
 )
 
-// newMoveCmd is `aims move`: it moves a conversation to another account, from
-// inside a session aims moves between accounts, or to another folder.
+// newMoveCmd is `aims move`: it moves a conversation to another account or
+// tool, from inside a session aims moves between accounts, or to another
+// folder.
 func newMoveCmd() *cobra.Command {
 	var pid int
 	var f folderFlags
 	cmd := &cobra.Command{
-		Use:   "move [profile | [session] folder]",
-		Short: "Move a conversation to another account or project folder",
+		Use:   "move [profile | tool | [session] folder]",
+		Short: "Move a conversation to another account, tool or project folder",
 		Long: "Run inside a session started with `aims claude` or `aims codex` (without\n" +
 			"@profile), for example as `!aims move work` in Claude Code. aims restarts the\n" +
 			"session on that account and resumes the conversation: right away when the\n" +
 			"session is idle, once the current turn ends otherwise. The conversation then\n" +
 			"stays on that account while it works. Without a profile, the next usable\n" +
 			"account takes it.\n\n" +
+			"With a tool (claude, codex, agy, grok, kiro or opencode), the conversation\n" +
+			"goes on there. aims writes down what was asked, done, planned and said last,\n" +
+			"starts the other tool in the same folder and has it read that, so all of it\n" +
+			"goes to that tool's provider. Model and permission options stay behind. The\n" +
+			"account is the first usable one, or the one named: codex@work. Back in a tool\n" +
+			"it was in before, the conversation there goes on.\n\n" +
 			"With a folder, the conversation goes on there instead, with the instructions,\n" +
 			"memory, settings and MCP servers of that folder. aims shows first what that\n" +
 			"changes. Write a folder with a slash or a dot (./web), so it is not read as a\n" +
-			"profile. A session is a pid from `aims sessions`, or the id of a conversation:\n" +
-			"a closed one opens in the new folder.\n\n" +
+			"profile or a tool. A session is a pid from `aims sessions`, or the id of a\n" +
+			"conversation: a closed one opens in the new folder.\n\n" +
 			"From anywhere else, --session names the session by the pid `aims sessions`\n" +
 			"lists. A restart loses text typed into the tool but not sent yet.",
 		Example: `aims move work
 aims move
+aims move codex
 aims move --session 4242 work
 aims move ../web
 aims move 4242 ../web --check
@@ -52,9 +61,13 @@ aims move 7c9e6679-7425-40de-944b-e07fc1f90ae7 ../web`,
 			case len(args) > 1:
 				return nil, cobra.ShellCompDirectiveNoFileComp
 			}
-			return profileNames(""), cobra.ShellCompDirectiveNoFileComp
+			return append(profileNames(""), launch.OnwardIDs()...), cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			isTool := false
+			if len(args) == 1 {
+				_, _, isTool = launch.OnwardTarget(args[0])
+			}
 			session := ""
 			if cmd.Flags().Changed("session") {
 				session = strconv.Itoa(pid)
@@ -64,7 +77,7 @@ aims move 7c9e6679-7425-40de-944b-e07fc1f90ae7 ../web`,
 				return errors.New("name the session once: with --session, or before the folder")
 			case len(args) == 2:
 				return moveFolder(cmd, args[0], args[1], f)
-			case len(args) == 1 && !config.ValidName(args[0]):
+			case len(args) == 1 && !isTool && !config.ValidName(args[0]):
 				return moveFolder(cmd, session, args[0], f)
 			case f.changed(cmd):
 				return errors.New("--check, --notes, --yes and --json are for a move to a folder (write it as ./web)")
@@ -99,7 +112,10 @@ aims move 7c9e6679-7425-40de-944b-e07fc1f90ae7 ../web`,
 }
 
 func movedText(res ops.MoveResult) string {
-	if res.To == res.From {
+	switch {
+	case res.Into != nil:
+		return "This conversation goes on in " + res.Into.String() + " " + whenMoved
+	case res.To == res.From:
 		return "This conversation stays on " + res.To + ", also once the first account works again"
 	}
 	return "This conversation moves to " + res.To + " " + whenMoved

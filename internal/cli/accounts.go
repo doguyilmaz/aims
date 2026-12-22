@@ -428,6 +428,7 @@ aims failover codex --to work --minutes 90`,
 	cmd.Flags().BoolVar(&resume, "resume", false, "continue the last conversation on the new account")
 	cmd.AddCommand(newFailoverThresholdCmd())
 	cmd.AddCommand(newFailoverStrategyCmd())
+	cmd.AddCommand(newFailoverToolsCmd())
 	return cmd
 }
 

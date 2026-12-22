@@ -19,13 +19,8 @@ import (
 	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/profiles"
-	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
-
-// continuePrompt is sent when a conversation moves on after a limit cut a
-// turn short.
-const continuePrompt = "continue. This session just restarted on another account: MCP tools may take a few seconds to reconnect, so retry a missing tool before asking the user."
 
 const (
 	stopGrace = 5 * time.Second
@@ -39,9 +34,6 @@ const (
 	// unmarkedFor is how long a session passes over an account whose limit
 	// or login error it could not record, when the error says no reset.
 	unmarkedFor = time.Hour
-	// settle is how long a session must sit idle before a move aims chose
-	// restarts it, when no hook can hold the user's next prompt instead.
-	settle = 2 * time.Minute
 )
 
 var (
@@ -53,12 +45,17 @@ var (
 	// waitProbe is how often a session waiting for a reset asks a provider
 	// that answers for free (tool.FreeProber) whether an account works.
 	waitProbe = 5 * time.Minute
+	// settle is how long a session must sit idle before a move aims chose
+	// restarts it, when no hook can hold the user's next prompt instead.
+	settle = 2 * time.Minute
 )
 
 // supervise runs an interactive session that moves between profiles: to the
 // next usable one when its profile hits a limit or loses its login, back to
 // the preferred one once a turn ends and that works again, and, when every
-// profile is limited, on to whichever resets first once it does.
+// profile is limited, on to whichever resets first once it does. When none can
+// go on and another tool may (config.Failover.Tools), the result has the start
+// of that one.
 func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name string) (Result, error) {
 	a := o.Tool
 	runs := profiles.RunsDir()
@@ -85,12 +82,14 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	}
 	hookSettings := filepath.Join(config.Home(), "claude-watch-settings.json")
 
-	started := time.Now()
+	if o.started.IsZero() {
+		o.started = time.Now()
+	}
 	args := o.Args
 	// asked is the profile `aims move` asked for; held is the one it moved
-	// to, which the conversation stays on while it works. folder is the one
-	// it asked to go on in.
-	var asked, held, folder string
+	// to, which the conversation stays on while it works. folder and askedTool
+	// (OnwardTarget) are the ones it asked to go on in.
+	var asked, held, folder, askedTool string
 	relocator, _ := a.(tool.Relocator)
 	// at is the folder the conversation works in. The tool's own commands can
 	// change it; a folder that stays keeps the user's spelling.
@@ -101,8 +100,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 	}
 	o.project = o.Dir
-	// parked is the reset a conversation waited for when it changed folders.
-	var parked *profiles.Pick
+	// parked is what a conversation waited for when it changed folders.
+	var parked *halt
 	// avoid: accounts that failed here without a mark other sessions see.
 	avoid := unmarked{}
 	// probed is when a session waiting for a reset last asked the provider.
@@ -119,13 +118,31 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	var source string
 	var prepared *config.Config
 	transition := "start"
+	// origin is the first conversation here. One that came from another tool
+	// has a trail.
+	var origin string
+	var trail []leg
+	var reads []string
+	if e := o.entry; e != nil {
+		args, trail, reads, o.entry = e.args, e.trail, e.reads, nil
+		if e.held {
+			held = name
+		}
+		if e.proof != nil {
+			expected, source, prepared, origin = e.proof, e.source, e.cfg, e.proof.ID
+		}
+	}
+	_, recalls := a.(tool.Recaller)
+	// toolsAsked is when aims last asked the other tools' providers whether
+	// they have room.
+	var toolsAsked time.Time
 	publish := func(name, dir, session string, state profiles.SessionState, waiting *profiles.WaitingFor, moving *profiles.MovingTo) {
 		if !tool.ValidSessionID(session) {
 			session = ""
 		}
 		tracker.Publish(profiles.OpenSession{
-			Tool: a.ID(), Profile: name, Mode: profiles.Watched, Dir: at, Started: started, RunDir: dir,
-			State: state, Waiting: waiting, Moving: moving, Conversation: session, CanChangeFolder: relocator != nil,
+			Tool: a.ID(), Profile: name, Mode: profiles.Watched, Dir: at, Started: o.started, RunDir: dir,
+			State: state, Waiting: waiting, Moving: moving, Conversation: session, CanChangeFolder: relocator != nil, CanChangeTool: recalls,
 		})
 	}
 	for launch := 1; ; launch++ {
@@ -153,7 +170,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			Args: args, Self: self, RunDir: dir, HookSettings: hookSettings,
 			Home: profiles.Home(cfg, a, name), Dir: o.Dir, Since: time.Now(), PID: pid,
 			Env:   map[string]string{profiles.RunVar: dir, profiles.SessionVar: string(a.ID()) + ":" + name},
-			Again: expected != nil,
+			Reads: reads, Again: expected != nil,
 		})
 		if err != nil {
 			return Result{Code: 2, Profile: name}, err
@@ -203,10 +220,11 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			if session != "" {
 				from = time.Now()
 			}
-			ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], revision, started, from)
+			ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], revision, o.started, from)
 			transition = "resume"
 		}
-		wake := parked
+		// halted is set while no account can go on with a turn cut short.
+		halted := parked
 		parked = nil
 		var carry []tool.SessionEvent
 		running := false // a turn is under way: no move that is not forced
@@ -295,9 +313,14 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			if to := takeRequest(dir, FolderFile); to != "" {
 				folder = to
 			}
+			if to := takeRequest(dir, ToolFile); to != "" && recalls {
+				if id, _, _ := OnwardTarget(to); id != string(a.ID()) {
+					asked, askedTool = "", to
+				}
+			}
 			if to := takeRequest(dir, MoveFile); to != "" {
 				if validMove(a.ID(), name, to) {
-					asked = to
+					asked, askedTool = to, ""
 				} else {
 					o.tell(Warn, "%s: move cancelled; check the target profile and shared history (aims doctor --handoff)", a.ID())
 				}
@@ -312,21 +335,22 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				}
 				lastEvent = time.Now()
 				warnedFor = ""
-				// Another conversation was opened in the tool: a continue
-				// waiting for a reset was the last one's.
+				// Another conversation was opened in the tool: what waits to go
+				// on was the last one's.
 				if ev.Session != "" && session != "" && ev.Session != session {
 					// Never forward a pending prompt or a continuation to a
 					// different conversation opened in the same polling interval.
 					if heldFor != "" {
 						o.tell(Warn, "%s: conversation changed; your held message was not sent", a.ID())
 					}
-					running, wake, chosen, next, prompt, heldFor = false, nil, "", "", "", ""
+					running, halted, chosen, next, prompt, heldFor = false, nil, "", "", "", ""
 					checked = time.Now()
 					hold(dir, false, "")
 				}
 				observe(ev)
 				if ev.Session != "" && ev.Session != session {
 					session, transcript, mode = ev.Session, "", ""
+					origin = cmp.Or(origin, session)
 				}
 				if ev.Transcript != "" {
 					transcript = ev.Transcript
@@ -342,10 +366,10 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				case ev.Started && ev.HeldFor != "":
 					heldFor, heldPrompt = ev.HeldFor, ev.Prompt
 				case ev.Started:
-					running, wake = true, nil
+					running, halted = true, nil
 				case ev.Failure != tool.FailNone:
 					running, held, chosen = false, "", ""
-					next, prompt, why, wake = onFailure(ctx, o, cfg, name, ev, avoid)
+					next, prompt, why, halted = onFailure(ctx, o, cfg, name, ev, avoid)
 					if early {
 						probeEvery = min(2*probeEvery, time.Hour)
 					}
@@ -358,7 +382,13 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 							successState = nil
 						}
 					}
-					running, wake = false, nil
+					running = false
+					if halted != nil && halted.winding {
+						// What the turn was asked for is still open.
+						halted.winding = false
+						break
+					}
+					halted = nil
 					chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names())
 					checked = time.Now()
 					probeEvery, early = waitProbe, false
@@ -367,14 +397,14 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			locate()
 			// While the session sits idle, accounts can come back (a reset,
 			// aims clear): look again now and then.
-			if !running && session != "" && wake == nil && next == "" && time.Since(checked) >= recheck {
+			if !running && session != "" && halted == nil && next == "" && time.Since(checked) >= recheck {
 				chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names())
 				checked = time.Now()
 			}
 			// Waiting for a reset, an account can come back sooner (aims clear,
-			// a limit lifted early): look again now and then.
-			sooner, told := false, why == ""
-			if wake != nil && next == "" && time.Since(checked) >= recheck {
+			// a new login, a limit lifted early): look again now and then.
+			sooner := false
+			if halted != nil && next == "" && time.Since(checked) >= recheck {
 				live := time.Since(probed) >= probeEvery
 				if live {
 					probed = time.Now()
@@ -384,15 +414,87 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					if why == "" {
 						why = pick.Name + " works again"
 					}
-					next, prompt, sooner = pick.Name, continuePrompt, true
+					next, prompt, sooner = pick.Name, handoff.ContinuePrompt, true
 					why += "; continuing this conversation on " + next
-				case pick.Soonest != "" && (pick.Soonest != wake.Soonest || waitAt(pick) != waitAt(*wake)):
-					wake, told = &pick, false
+				case pick.Soonest != "" && !halted.waitsFor(pick):
+					halted.wake, halted.told = &pick, false
 				}
 				checked = time.Now()
 			}
-			if !told && next == "" && wake != nil {
-				tellWait(o, *wake)
+			// With no account left that can go on, or when asked to, another
+			// tool takes the conversation over.
+			identified := !ambiguous && tool.ValidSessionID(session)
+			if askedTool != "" && !identified && !running && expected == nil {
+				o.tell(Warn, "%s: move cancelled; cannot identify the conversation", a.ID())
+				askedTool = ""
+			}
+			if identified && recalls && !running && heldFor == "" && folder == "" && (askedTool != "" || next == "" && asked == "" && halted.due()) {
+				from := leg{profile: name, session: session, transcript: saved, mode: mode, dir: at, left: time.Now(), cut: halted != nil || prompt != ""}
+				from.o, _ = startIn(o, at)
+				known := trail
+				if session != origin {
+					known = nil
+				}
+				to := askedTool
+				askedTool = ""
+				var going *onward
+				current, err := config.LoadIn(o.project)
+				if to != "" {
+					if err == nil {
+						going, err = from.onto(ctx, current, to, known)
+					}
+					if err != nil {
+						o.tell(Warn, "%s: move cancelled; %v", a.ID(), err)
+					}
+				} else {
+					ask := time.Since(toolsAsked) >= waitProbe
+					if err == nil {
+						going = from.takeover(ctx, current, known, halted, ask)
+					}
+					halted.looked = time.Now()
+					if ask {
+						toolsAsked = halted.looked
+					}
+				}
+				if going != nil {
+					// What happened meanwhile comes first.
+					if carry = poll(); len(carry) > 0 {
+						going.drop()
+						askedTool = to
+						if halted != nil {
+							halted.looked = time.Time{}
+						}
+						continue
+					}
+					ticker.Stop()
+					select {
+					case <-child.Done():
+						going.drop()
+						return finish()
+					default:
+					}
+					switch {
+					case to != "":
+						moveWhy, why = profiles.MoveAsked, "moving this conversation to "+going.to.String()+", as asked"
+					case going.back != nil:
+						moveWhy, why = profiles.MoveLimit, halted.why+"; this conversation goes back to "+going.to.String()
+					default:
+						moveWhy, why = profiles.MoveLimit, halted.why+"; this conversation goes on in "+going.to.String()
+					}
+					// Listed until the next tool has started: without the run
+					// directory, which goes with this one.
+					publish(name, "", session, profiles.Moving, nil, &profiles.MovingTo{To: going.to.Account, Tool: going.to.ID, Why: moveWhy})
+					child.Stop(stopGrace)
+					o.tell(Info, "%s: %s", a.ID(), why)
+					return Result{Profile: name, next: going}, nil
+				}
+			}
+			var wake *profiles.Pick
+			if halted != nil {
+				wake = halted.wake
+				if next == "" && !halted.told && (halted.over() || len(cfg.Failover.Tools) == 0) {
+					halted.tell(o)
+				}
 			}
 			switch {
 			case running:
@@ -425,7 +527,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				delete(avoid, asked)
 				held, asked, chosen = asked, "", ""
 			case wake != nil && !config.Now().Before(wake.ReadyAt.Add(wakeAfter)):
-				next, prompt = wake.Soonest, continuePrompt
+				next, prompt = wake.Soonest, handoff.ContinuePrompt
 				moveWhy = profiles.MoveLimit
 				why = wake.Soonest + "'s limit has reset; continuing this conversation"
 				if next != name {
@@ -479,7 +581,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					o.tell(Warn, "%s: %s; staying on %s (aims doctor --handoff)", a.ID(), reason, name)
 					warnedFor = next
 				}
-				wake, chosen, held, checked = nil, "", "", time.Now()
+				halted, chosen, held, checked = nil, "", "", time.Now()
 			}
 			if ambiguous || !tool.ValidSessionID(session) {
 				cancelMove("cannot identify the conversation")
@@ -534,11 +636,11 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			default:
 			}
 			// A limit stopped the conversation: what it was set to do goes on too.
-			if prompt == continuePrompt {
+			if prompt == handoff.ContinuePrompt {
 				revive = session
 			}
 			if next == name && prompt == "" {
-				parked = wake
+				parked = halted
 			}
 			expected, source, prepared = proof, name, current
 			early = sooner
@@ -593,14 +695,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 // Claude's exit command can include the generated --settings path. Build
 // aims' hint from the caller's original options, before Watch adds that path.
 func printClaudeResume(o Options, cfg *config.Config, profile, dir, session, hookSettings string) {
-	command := "aims claude"
-	if len(profiles.Apart(cfg, o.Tool.ID(), profile)) > 0 {
-		command += "@" + profile
-	}
-	command += " --resume " + session
-	if wd, err := os.Getwd(); err == nil && fsx.Real(dir) != fsx.Real(wd) {
-		command = shell.In(shell.Detect(), dir, command)
-	}
+	command := openCommand(cfg, o.Tool, profile, dir, []string{"--resume", session})
 	for i, arg := range o.Args {
 		if arg == "--" {
 			break
@@ -640,10 +735,10 @@ func (u unmarked) names() []string {
 }
 
 // onFailure handles a turn that ended on an error: it marks the profile and
-// names the profile to continue on, or, when every one is limited, what to
-// wait for and why. A mark that cannot be saved is said, and avoid keeps
-// this session off the profile instead.
-func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked) (next, prompt, why string, wake *profiles.Pick) {
+// names the profile to continue on. halted is set when none can go on. A mark
+// that cannot be saved is said, and avoid keeps this session off the profile
+// instead.
+func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked) (next, prompt, why string, halted *halt) {
 	a := o.Tool
 	cfg, err := config.LoadIn(o.project)
 	if err != nil {
@@ -697,15 +792,19 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 	if pick.Name == "" && len(apart) > 0 {
 		o.tell(Warn, "%s: %s cannot receive this conversation because history is not fully shared (aims doctor)", a.ID(), profiles.Names(apart, ", "))
 	}
+	why = name + " hit " + failureText(f)
+	halted = &halt{why: why, at: time.Now(), winding: ev.Grace, failed: map[string]Onward{}}
 	switch {
 	case pick.Name != "" && pick.Name != name:
-		return pick.Name, continuePrompt, name + " hit " + failureText(f) + "; continuing this conversation on " + pick.Name, nil
+		return pick.Name, handoff.ContinuePrompt, why + "; continuing this conversation on " + pick.Name, nil
 	case pick.Name == "" && pick.Soonest != "":
-		return "", "", name + " hit " + failureText(f), &pick
+		halted.wake = &pick
 	case markErr != nil:
-		return "", "", name + " hit " + failureText(f), &profiles.Pick{Soonest: name, ReadyAt: avoid[name]}
+		halted.wake = &profiles.Pick{Soonest: name, ReadyAt: avoid[name]}
+	case pick.Name != "":
+		return "", "", "", nil
 	}
-	return "", "", "", nil
+	return "", "", why, halted
 }
 
 // onWait looks, while every account is limited, for one that works before
@@ -729,10 +828,6 @@ func onWait(ctx context.Context, o Options, name string, live bool, avoid []stri
 	}
 	preferred, _ := cfg.Preferred(a.ID(), "")
 	return profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, apart)
-}
-
-func tellWait(o Options, pick profiles.Pick) {
-	o.tell(Warn, "%s: every account is limited; this conversation continues on %s at %s", o.Tool.ID(), pick.Soonest, waitAt(pick))
 }
 
 // waitAt is when a conversation waiting for pick goes on: the time, with the
@@ -778,11 +873,13 @@ func onStop(ctx context.Context, o Options, name, held string, avoid []string) (
 	return pick.Name, pick.Name + " works again; this conversation goes back to it"
 }
 
-// MoveFile and FolderFile are the requests `aims move` leaves in a run's
-// directory: the profile, or the folder, the conversation is to go on in.
+// MoveFile, FolderFile and ToolFile are the requests `aims move` leaves in a
+// run's directory: the profile, the folder or the tool the conversation is to
+// go on in.
 const (
 	MoveFile   = "move"
 	FolderFile = "folder"
+	ToolFile   = "tool"
 )
 
 func isDir(path string) bool {

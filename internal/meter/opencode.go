@@ -20,6 +20,8 @@ func (opencode) ID() string    { return "opencode" }
 func (opencode) Title() string { return "OpenCode" }
 func (opencode) Bin() string   { return "opencode" }
 
+func (opencode) OpenArgs(_ []string, prompt string) []string { return []string{"--prompt", prompt} }
+
 func (o opencode) Read(ctx context.Context, bin string, env []string) Reading {
 	return o.read(ctx, bin, env)
 }
