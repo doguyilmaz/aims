@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/links"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -111,6 +112,60 @@ func TestApartRequiresMatchingPersistentStorageRouting(t *testing.T) {
 var now = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 // setup makes codex profiles a, b and c, all logged in.
+// On a new machine the hub is empty: what the first account writes must land
+// there, or its conversation could not move to another account at a limit.
+func TestFirstAccountSharesNewHistory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file links need developer mode on Windows")
+	}
+	for _, id := range []tool.ID{"claude", "codex"} {
+		t.Run(string(id), func(t *testing.T) {
+			testutil.Sandbox(t)
+			cfg, err := config.Update(func(c *config.Config) error {
+				for _, n := range []string{"personal", "work"} {
+					c.Tools[id].Profiles[n] = &config.Profile{}
+					c.Tools[id].Order = append(c.Tools[id].Order, n)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := tools.Get(id)
+			Sync(cfg, a, "personal", false)
+			for _, e := range a.Layout().History {
+				if e.Pattern != nil {
+					continue
+				}
+				path := filepath.Join(cfg.Dir(id, "personal"), e.Name)
+				if slices.Contains(a.Layout().SharedDirs, e.Name) {
+					path = filepath.Join(path, "new")
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = f.WriteString("{}\n")
+				_ = f.Close()
+			}
+			if got := Apart(cfg, id, "personal"); len(got) != 0 {
+				t.Fatalf("cannot move to %v", got)
+			}
+			for _, r := range CheckSharing(cfg, a, "personal") {
+				if r.Action != links.OK && r.Action != links.Skipped {
+					t.Errorf("%s: %s %s", r.Name, r.Action, r.Detail)
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(cfg.EnsureHub(id), "history.jsonl")); err != nil || string(b) != "{}\n" {
+				t.Errorf("shared prompt history: %q %v", b, err)
+			}
+		})
+	}
+}
+
 func setup(t *testing.T) (*config.Config, tool.Adapter) {
 	t.Helper()
 	home := testutil.Sandbox(t)

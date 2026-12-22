@@ -569,18 +569,27 @@ func dropUnused(o Options, name string) (Report, error) {
 	return r, nil
 }
 
+// seed is what a shared file starts out with in the hub; ok is false for an
+// entry that waits until a tool writes it.
+func (o Options) seed(name string) (contents string, ok bool) {
+	if name == o.Layout.SettingsFile {
+		return o.Layout.InitialSettings, o.Layout.InitialSettings != ""
+	}
+	return "", slices.Contains(o.Layout.SharedFiles, name)
+}
+
 func (o Options) wrongType(name string, fi os.FileInfo) bool {
 	if fi == nil {
 		return false
 	}
-	if name == o.Layout.SettingsFile {
+	if name == o.Layout.SettingsFile || slices.Contains(o.Layout.SharedFiles, name) {
 		return fi.IsDir()
 	}
 	return !fi.IsDir() && slices.Contains(o.Layout.SharedDirs, name)
 }
 
-func seedSettings(path, contents string) error {
-	f, err := fsx.CreatePrivateTemp(filepath.Dir(path), ".aims-settings-*")
+func seedFile(path, contents string) error {
+	f, err := fsx.CreatePrivateTemp(filepath.Dir(path), ".aims-seed-*")
 	if err != nil {
 		return err
 	}
@@ -601,15 +610,15 @@ func ensureOne(o Options, name string) (Report, error) {
 	lfi := fsx.Lstat(link)
 	hfi := fsx.Stat(target)
 	r := Report{Name: name}
-	// Publish a complete, valid file before either home installs its first integration.
-	if name == o.Layout.SettingsFile && hfi == nil {
+	// Publish a complete, valid file before either home writes its first one.
+	if contents, ok := o.seed(name); ok && hfi == nil {
 		if _, err := os.Lstat(target); err == nil {
-			return Report{Name: name, Action: Conflict, Detail: "shared settings target is unavailable; existing link kept"}, nil
+			return Report{Name: name, Action: Conflict, Detail: "shared target is unavailable; existing link kept"}, nil
 		} else if !os.IsNotExist(err) {
 			return r, err
 		}
-		if o.Layout.InitialSettings != "" && (lfi == nil || pointsTo(link, target)) {
-			if err := seedSettings(target, o.Layout.InitialSettings); err != nil {
+		if lfi == nil || pointsTo(link, target) {
+			if err := seedFile(target, contents); err != nil {
 				return r, err
 			}
 			hfi = fsx.Stat(target)

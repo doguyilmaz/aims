@@ -295,6 +295,10 @@ type Layout struct {
 	Shared []Entry
 	// SharedDirs are created in the hub up front so a profile never forks them.
 	SharedDirs []string
+	// SharedFiles start out empty in the hub, for the same reason. Without
+	// them the first account on a new machine writes its own copy, and its
+	// conversations cannot move to another account until its next start.
+	SharedFiles []string
 	// LockDirs coordinate writers to shared history. Existing private lock
 	// directories must never be merged or replaced while a tool may use them.
 	LockDirs []string

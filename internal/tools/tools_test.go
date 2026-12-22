@@ -45,9 +45,17 @@ func TestAdapters(t *testing.T) {
 				t.Errorf("%s: history entry %q is not shared", id, h.Name)
 			}
 		}
-		for _, d := range l.SharedDirs {
+		upFront := append(slices.Clone(l.SharedDirs), l.SharedFiles...)
+		for _, d := range upFront {
 			if !l.IsShared(d) {
-				t.Errorf("%s: shared dir %q is not in Shared", id, d)
+				t.Errorf("%s: %q is created in the hub but not in Shared", id, d)
+			}
+		}
+		// A history entry the first account writes on its own would keep its
+		// conversations from moving to another account.
+		for _, h := range l.History {
+			if h.Pattern == nil && !slices.Contains(upFront, h.Name) {
+				t.Errorf("%s: history entry %q is not created up front", id, h.Name)
 			}
 		}
 		// Keep credential stores and Computer Use session data in their own homes.
