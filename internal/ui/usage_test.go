@@ -53,6 +53,35 @@ func TestUsageColumnsLineUp(t *testing.T) {
 	}
 }
 
+func TestUsageSaysHowOldEachReadingIs(t *testing.T) {
+	now := time.Now()
+	account := func(name string, at time.Time) ops.ProfileStatus {
+		return ops.ProfileStatus{Name: name, UsageAt: at, Usage: []tool.Window{{Label: "5h", Percent: 10}}}
+	}
+	report := []ops.ToolStatus{{ID: "claude", Title: "Claude Code", Profiles: []ops.ProfileStatus{
+		account("fresh", now), account("recent", now.Add(-3*time.Minute)), account("old", now.Add(-20*time.Minute)), account("never", time.Time{}),
+	}}}
+	agy := func(age time.Duration) meter.Status {
+		return meter.Status{ID: "agy", Title: "Antigravity", Reading: meter.Reading{At: now.Add(-age), Rows: []meter.Row{
+			{Name: "Gemini Models", Models: []string{"Gemini Neon", "Gemini Hydrogen"}, Windows: []tool.Window{{Label: "5h"}}},
+		}}}
+	}
+	for _, width := range []int{0, 50, 120} {
+		out := RenderUsage(NewStyles(&bytes.Buffer{}), report, []meter.Status{agy(12 * time.Minute), agy(time.Hour)}, config.Thresholds{Short: 90, Weekly: 90}, width)
+		for _, want := range []string{
+			"checked just now · banked", "checked 3m ago · banked", "checked 20m ago, refresh due", "not checked",
+			"Antigravity  checked 12m ago\n", "Antigravity  checked 1h ago, refresh due\n", "shared by Gemini Neon",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("width %d: no %q in\n%s", width, want, out)
+			}
+		}
+		if n := strings.Count(out, "refresh due"); n != 2 {
+			t.Errorf("width %d: %d readings marked, want 2:\n%s", width, n, out)
+		}
+	}
+}
+
 func TestDashboardUsageView(t *testing.T) {
 	m := &dashboard{width: 100, usage: true, checking: map[string]bool{}, help: help.New(),
 		report: []ops.ToolStatus{{Title: "Codex", Profiles: []ops.ProfileStatus{{Name: "personal", Usage: []tool.Window{{Label: "5h", Percent: 40}}}}}},

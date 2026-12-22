@@ -61,6 +61,32 @@ type Row struct {
 	Profile string `json:"profile,omitempty"`
 	// OrderBlocked keeps paused or unavailable accounts out of display ranking.
 	OrderBlocked bool `json:"orderBlocked,omitempty"`
+	// Models are the models that share these windows, when the tool names them.
+	Models []string `json:"models,omitempty"`
+	// AgeSeconds is how old the reading was at generatedAt; nil without one.
+	AgeSeconds *int64 `json:"ageSeconds,omitempty"`
+	// RefreshDue marks a missing reading, and one older than the provider's
+	// refresh interval.
+	RefreshDue bool `json:"refreshDue,omitempty"`
+}
+
+// RefreshInterval is how long a refresh of every provider leaves this one's
+// last reading alone.
+func RefreshInterval(id string) time.Duration {
+	switch tool.ID(id) {
+	case claude.ID:
+		return claude.UsageInterval
+	case codex.ID:
+		return codex.UsageInterval
+	}
+	return meter.RefreshInterval(id)
+}
+
+// Due reports whether a reading taken at is older than the provider's refresh
+// interval.
+func Due(id string, at, now time.Time) bool {
+	interval := RefreshInterval(id)
+	return interval > 0 && (at.IsZero() || at.After(now) || now.Sub(at) > interval)
 }
 
 // Load reads aims caches only: no provider, keychain, account inspection,
@@ -81,13 +107,7 @@ func Load(filter string) (Snapshot, error) {
 	}
 	for _, id := range tools.IDs() {
 		a := tools.Get(id)
-		p := Provider{ID: string(id), Name: a.Title(), Installed: profiles.Bin(a) != "", Rows: []Row{}}
-		switch id {
-		case claude.ID:
-			p.RefreshInterval = int(claude.UsageInterval / time.Second)
-		case codex.ID:
-			p.RefreshInterval = int(codex.UsageInterval / time.Second)
-		}
+		p := Provider{ID: string(id), Name: a.Title(), Installed: profiles.Bin(a) != "", Rows: []Row{}, RefreshInterval: int(RefreshInterval(string(id)) / time.Second)}
 		if observationErr != nil {
 			p.Error = "Usage observation cache could not be read; usage-observations.json was left unchanged. Run aims doctor --check."
 			p.ErrorKind = meter.KindFailed
@@ -135,6 +155,11 @@ func Load(filter string) (Snapshot, error) {
 	for _, spec := range []struct{ id, name string }{{"kiro", "Kiro"}, {"grok", "Grok"}, {"agy", "Antigravity"}, {"opencode", "OpenCode"}} {
 		s.Providers = append(s.Providers, meterProvider(spec.id, spec.name, meters[spec.id]))
 	}
+	for _, p := range s.Providers {
+		for i := range p.Rows {
+			p.Rows[i].measureAge(p.ID, s.GeneratedAt)
+		}
+	}
 	if filter != "" {
 		provider, profile := meter.ParseTarget(filter)
 		for _, p := range s.Providers {
@@ -167,11 +192,19 @@ func Load(filter string) (Snapshot, error) {
 	return s, nil
 }
 
+func (r *Row) measureAge(provider string, now time.Time) {
+	r.RefreshDue = Due(provider, r.ObservedAt, now)
+	if !r.ObservedAt.IsZero() {
+		age := int64(max(0, now.Sub(r.ObservedAt)) / time.Second)
+		r.AgeSeconds = &age
+	}
+}
+
 // meterProvider is one meter's provider: its readings without profiles as
 // before; with profiles, one row per profile reading, each with its own error,
 // plus the tool's own login while no profile adopted it.
 func meterProvider(id, name string, ms []meter.Status) Provider {
-	p := Provider{ID: id, Name: name, Rows: []Row{}, RefreshInterval: int(meter.RefreshInterval(id) / time.Second)}
+	p := Provider{ID: id, Name: name, Rows: []Row{}, RefreshInterval: int(RefreshInterval(id) / time.Second)}
 	for _, m := range ms {
 		p.Installed = p.Installed || m.Installed
 	}
@@ -181,7 +214,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 		if !profiled {
 			p.Error, p.ErrorKind, p.AttemptedAt = errMsg, kind, m.AttemptedAt
 			for i, r := range m.Rows {
-				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, LimitKind: r.LimitKind, Amount: r.Amount, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
+				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, LimitKind: r.LimitKind, Amount: r.Amount, Models: r.Models, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage"})
 			}
 			continue
 		}
@@ -189,7 +222,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 			// The tool's own login, which no profile adopted: its rows as
 			// before, and nothing when it has none to show.
 			for i, r := range m.Rows {
-				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, LimitKind: r.LimitKind, Amount: r.Amount, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage", Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt})
+				p.Rows = append(p.Rows, Row{ID: meter.RowID(r, i), Name: r.Name, Plan: m.Plan, Detail: r.Detail, LimitKind: r.LimitKind, Amount: r.Amount, Models: r.Models, Windows: r.Windows, ObservedAt: m.At, Source: "native-usage", Error: errMsg, ErrorKind: kind, AttemptedAt: m.AttemptedAt})
 			}
 			continue
 		}
@@ -200,7 +233,7 @@ func meterProvider(id, name string, ms []meter.Status) Provider {
 		}
 		for i, r := range m.Rows {
 			row.ID, row.Detail, row.Windows, row.ObservedAt, row.Source = m.ProfileRowID(r, i), r.Detail, r.Windows, m.At, "native-usage"
-			row.Amount, row.LimitKind = r.Amount, r.LimitKind
+			row.Amount, row.LimitKind, row.Models = r.Amount, r.LimitKind, r.Models
 			row.Name = m.Profile
 			if row.ID != m.RowPrefix() {
 				row.Name = m.Profile + " · " + r.Name

@@ -151,12 +151,12 @@ struct EdgeDockRing: View {
     }
 
     var dial: some View {
-        HStack(spacing: mini ? 5 : 7) {
+        HStack(spacing: size.limitBarGap) {
             ring
             if summary.secondLimit == .bar, let limit = summary.secondaryLimit {
                 DockLimitBar(percent: limit.percent, tint: ProviderStyle.tint(provider.id),
                              exhausted: summary.secondaryExhausted, vertical: true)
-                    .frame(width: mini ? 3 : 4, height: mini ? 19 : 26)
+                    .frame(width: size.limitBarWidth, height: mini ? 19 : 26)
                     .opacity(summary.isCached ? 0.5 : 1)
             }
         }

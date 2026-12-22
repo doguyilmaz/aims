@@ -12,4 +12,11 @@ public struct UsageProvider: Decodable, Identifiable, Sendable {
 
     public var isDiscovered: Bool { installed || !rows.isEmpty }
     public var issue: UsageIssue? { UsageIssue(error: error, kind: errorKind) }
+    public var oldestReading: Date? { rows.compactMap(\.observedAt).min() }
+
+    /// Older than the refresh interval, with room for the app's one-minute tick and a slow read.
+    public func isRefreshOverdue(at now: Date) -> Bool {
+        guard let oldestReading, let refreshInterval, refreshInterval > 0 else { return false }
+        return now.timeIntervalSince(oldestReading) > TimeInterval(refreshInterval) + 120
+    }
 }

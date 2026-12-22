@@ -177,9 +177,12 @@ struct ProviderSettings: View {
     private func preview(_ provider: UsageProvider, hidden: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let summary = model.dockSummary(for: provider, now: context.date)
+            let size = EdgeDockSize.mini
+            let barWidth = model.dockSecondLimit == .bar ? size.limitBarGap + size.limitBarWidth : 0
             HStack(spacing: 12) {
-                EdgeDockRing(provider: provider, summary: summary, size: .mini)
+                EdgeDockRing(provider: provider, summary: summary, size: size)
                     .dial.accessibilityHidden(true).opacity(hidden ? 0.45 : 1)
+                    .frame(minWidth: size.ringSize + barWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ProviderStyle.title(provider)).fontWeight(.medium).lineLimit(1)
                         .foregroundStyle(hidden ? .secondary : .primary)
@@ -243,7 +246,7 @@ struct ProviderSettings: View {
                 set: { model.setDockAccount($0, for: provider) })
         ) {
             ForEach(DockAccountFocus.options(for: provider, including: selected)) { account in
-                Label(account == .all ? "All accounts" : account.title(in: provider), systemImage: "person").tag(account)
+                Label(account.menuTitle(in: provider), systemImage: "person").tag(account)
             }
         }.labelsHidden().help("Account shown in Edge Dock").settingsControlSizing(width: 132)
     }

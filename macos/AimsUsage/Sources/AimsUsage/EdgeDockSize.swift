@@ -10,6 +10,8 @@ enum EdgeDockSize: String, CaseIterable, Identifiable {
     var rowStride: CGFloat { self == .standard ? 64 : 48 }
     var contentInset: CGFloat { self == .standard ? 32 : 24 }
     var ringSize: CGFloat { self == .standard ? 38 : 28 }
+    var limitBarGap: CGFloat { self == .standard ? 7 : 5 }
+    var limitBarWidth: CGFloat { self == .standard ? 4 : 3 }
     var iconSize: CGFloat { self == .standard ? 19 : 14 }
     var labelSize: CGFloat { self == .standard ? 12 : 11 }
     var chromeHeight: CGFloat { contentInset * 2 + 24 }

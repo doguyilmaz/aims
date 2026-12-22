@@ -429,6 +429,9 @@ final class UsageModel {
         if stored == nil && !configHome.isEmpty { pathDefaults.set(configHome, forKey: "configHome") }
     }
 
+    /// Duo always shows both limits, so the setting does not change it.
+    var dockSecondLimit: DockSecondLimit { edgeDockStyle == .dual ? .off : edgeDockSecondLimit }
+
     var autoLimitHint: String {
         "With All, Auto limit shows the available account or pool with the most remaining quota for the period."
     }
@@ -449,7 +452,7 @@ final class UsageModel {
             provider: provider, now: now, globalError: error, focus: focus, valueMode: edgeDockValueMode,
             account: account, deadlines: snapshot?.resetDeadlines ?? [],
             resetThresholds: edgeDockResetThresholds, ranked: ranked,
-            secondLimit: edgeDockStyle == .dual ? .off : edgeDockSecondLimit, splitMonogram: tile?.monogram)
+            secondLimit: dockSecondLimit, splitMonogram: tile?.monogram)
     }
 
     func dockFocus(for providerID: String) -> DockWindowFocus {

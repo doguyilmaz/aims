@@ -96,14 +96,9 @@ var usageSlots = []string{"5h", "7d"}
 // Usage renders the usage windows as small bars: always 5h and 7d (a dash
 // when unknown), then any other window, then when the fullest one resets.
 func Usage(s *Styles, ws []tool.Window, th config.Thresholds) string {
-	return usage(s, ws, th, usageSlots)
-}
-
-// usage is Usage with the windows that always show given.
-func usage(s *Styles, ws []tool.Window, th config.Thresholds, slots []string) string {
 	const cells = 6
 	byLabel := map[string]tool.Window{}
-	labels := slices.Clone(slots)
+	labels := slices.Clone(usageSlots)
 	for _, w := range ws {
 		byLabel[w.Label] = w
 		if !slices.Contains(labels, w.Label) {

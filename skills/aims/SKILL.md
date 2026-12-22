@@ -38,7 +38,7 @@ cross-account resume. Never copy login files to make a conversation visible.
 
 ## Tools
 
-Prefer the MCP tools when they are available: `aims_status`, `aims_switch`,
+Prefer the MCP tools when they are available: `aims_status`, `aims_usage`, `aims_switch`,
 `aims_failover`, `aims_move`, `aims_clear`, `aims_run`, `aims_login_help`. Codex may not list
 them up front: look for `mcp__aims__aims_status` and the rest among its deferred
 tools (in `exec`, `ALL_TOOLS`; call `await tools.mcp__aims__aims_status({})`).
@@ -46,6 +46,11 @@ Plugin installations can namespace tools. Match the available tool names by
 suffix and use one server. Do not install a second copy over a working setup.
 Start with cached status. A live check can contact providers, and `aims_run`
 starts a model request. Never use it as a connectivity test.
+
+`aims_usage` also covers Kiro, Grok, Antigravity and OpenCode. Before you send
+heavy or parallel work to a provider, call it with that `provider` and
+`refresh: true`: a pool that looked free minutes ago can be gone. When a pool
+runs out, every model in its row's `models` is out too; pick another pool.
 
 Otherwise use the CLI:
 

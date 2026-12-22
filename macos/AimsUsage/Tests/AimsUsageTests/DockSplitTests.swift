@@ -70,6 +70,30 @@ import UsageCore
     #expect(model.dockAccount(for: provider) == .account("west"))
 }
 
+@MainActor @Test func openTileFollowsItsProviderWhenAccountsAreSplitOrMerged() throws {
+    let model = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
+    let snapshot = try splitSnapshot()
+    model.snapshot = snapshot
+    let whole = DockTile.ID(providerID: "codex")
+    #expect(model.dockTiles.current(whole)?.id == whole)
+
+    model.setDockAccount(.split, for: snapshot.providers[1])
+    let warm = DockTile.ID(providerID: "codex", account: .account("warm"))
+    #expect(model.dockTiles.current(whole)?.id.account == .account("west"))
+    #expect(model.dockTiles.current(warm)?.id == warm)
+
+    model.setDockAccount(.all, for: snapshot.providers[1])
+    #expect(model.dockTiles.current(warm)?.id == whole)
+    #expect(model.dockTiles.current(DockTile.ID(providerID: "removed")) == nil)
+}
+
+@MainActor @Test func accountMenusNameWhatTheProviderReports() throws {
+    let providers = try splitSnapshot().providers
+    #expect(DockAccountFocus.all.menuTitle(in: providers[1]) == "All accounts")
+    #expect(DockAccountFocus.all.menuTitle(in: providers[2]) == "All groups")
+    #expect(DockAccountFocus.account("west").menuTitle(in: providers[1]) == "West")
+}
+
 @MainActor @Test(arguments: EdgeDockStyle.allCases) func splitTileGeometry(style: EdgeDockStyle) throws {
     let model = UsageModel(configHomeOverride: "", pathDefaults: TestDefaults())
     let snapshot = try splitSnapshot()

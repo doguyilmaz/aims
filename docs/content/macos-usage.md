@@ -132,6 +132,8 @@ See the [overview and provider panels](#menu-bar-and-provider-details) for examp
 
 - **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
 - **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset or reminder that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
+- **12 min ago** beside a provider in the Overview, and at the bottom of its Dock panel, is the age of its oldest reading. It turns orange when a check is overdue.
+- **Shared limits**: hover over an Antigravity group's name, or select its ⓘ, to see which models draw from it.
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
 - **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock flags them on the indicator once they are close.

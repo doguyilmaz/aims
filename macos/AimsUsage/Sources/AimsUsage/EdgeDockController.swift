@@ -157,8 +157,12 @@ final class EdgeDockController: NSObject {
                 for: dockFrame, side: model.edgeDockSide, marker: model.edgeDockMarkerStyle,
                 size: model.edgeDockSize, horizontal: model.edgeDockStyle.horizontal,
                 screen: frame, edgeGap: model.dockMetrics.edgeGap), display: true)
-        if let id = model.dockTile, model.dockTiles.index(of: id) == nil {
-            dismissPeek()
+        if let id = model.dockTile {
+            if let tile = model.dockTiles.current(id) {
+                if tile.id != id { model.dockTile = tile.id }
+            } else {
+                dismissPeek()
+            }
         }
         if let id = options.providerID, !model.displayProviders.contains(where: { $0.id == id }) {
             options.close()

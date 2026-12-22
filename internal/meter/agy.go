@@ -84,9 +84,10 @@ func parseAgy(raw []byte) Reading {
 		Command struct {
 			Data struct {
 				Groups []struct {
-					ID      string `json:"id"`
-					Name    string `json:"name"`
-					Buckets []struct {
+					ID          string `json:"id"`
+					Name        string `json:"name"`
+					Description string `json:"description"`
+					Buckets     []struct {
 						ID        string    `json:"id"`
 						Window    string    `json:"window"`
 						Remaining *float64  `json:"remaining_fraction"`
@@ -103,7 +104,7 @@ func parseAgy(raw []byte) Reading {
 	var r Reading
 	buckets, enabled, measured := 0, 0, 0
 	for _, g := range doc.Command.Data.Groups {
-		row := Row{ID: g.ID, Name: g.Name}
+		row := Row{ID: g.ID, Name: g.Name, Models: agyModels(g.Description)}
 		if row.ID == "" {
 			row.ID = g.Name
 		}
@@ -137,6 +138,22 @@ func parseAgy(raw []byte) Reading {
 		return Reading{Error: AgyNoQuota}
 	}
 	return r
+}
+
+// agyModels reads the models of a group from its description, "Models within
+// this group: Gemini Neon, Gemini Carbon".
+func agyModels(description string) []string {
+	_, list, ok := strings.Cut(description, "Models within this group:")
+	if !ok {
+		return nil
+	}
+	var out []string
+	for m := range strings.SplitSeq(list, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // agy lists the weekly bucket first; rows show the shortest window first.

@@ -34,7 +34,7 @@ struct DockStrip: View {
                         DockFocusHeader(
                             provider: tile.provider, summary: model.dockSummary(for: tile.provider, now: context.date, tile: tile),
                             metrics: metrics, valueMode: model.edgeDockValueMode, now: context.date,
-                            account: tile.id.account)
+                            account: tile.id.account, divider: layout.groups.first?.split != true)
                     }
                     ScrollView(horizontal ? .horizontal : .vertical) {
                         DockTileGroups(model: model, layout: layout) { tile in
@@ -123,6 +123,8 @@ struct DockFocusHeader: View {
     let valueMode: DockValueMode
     let now: Date
     var account: DockAccountFocus?
+    /// Off when a split provider's capsule comes next: its edge already separates them.
+    var divider = true
     @Environment(\.locale) private var locale
     private var horizontal: Bool { metrics.style.horizontal }
 
@@ -149,7 +151,9 @@ struct DockFocusHeader: View {
         .lineLimit(1).minimumScaleFactor(0.78).monospacedDigit()
         .padding(.horizontal, 8).padding(.bottom, horizontal ? 0 : 6)
         .frame(width: horizontal ? metrics.header : metrics.width, height: horizontal ? nil : metrics.header, alignment: .leading)
-        .overlay(alignment: horizontal ? .trailing : .bottom) { Divider().padding(horizontal ? .vertical : .horizontal, 6) }
+        .overlay(alignment: horizontal ? .trailing : .bottom) {
+            if divider { Divider().padding(horizontal ? .vertical : .horizontal, 6) }
+        }
         .accessibilityElement(children: .combine)
     }
 

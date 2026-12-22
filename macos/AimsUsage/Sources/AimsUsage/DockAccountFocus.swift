@@ -46,6 +46,11 @@ enum DockAccountFocus: Hashable, Identifiable {
         }
     }
 
+    /// The title where nothing nearby says what is being chosen.
+    func menuTitle(in provider: UsageProvider) -> String {
+        self == .all ? "All \(ProviderStyle.rowNoun(provider))s" : title(in: provider)
+    }
+
     func title(in provider: UsageProvider) -> String {
         switch self {
         case .all: return "All"

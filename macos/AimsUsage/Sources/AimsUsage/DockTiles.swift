@@ -73,6 +73,12 @@ struct DockTiles {
         return nil
     }
 
+    /// The tile for `id`, or the provider's first tile when its accounts were split or merged since.
+    func current(_ id: DockTile.ID) -> DockTile? {
+        let tiles = groups.lazy.flatMap(\.tiles)
+        return tiles.first { $0.id == id } ?? tiles.first { $0.id.providerID == id.providerID }
+    }
+
     func focused(_ id: DockTile.ID?) -> DockTile? {
         groups.lazy.flatMap(\.tiles).first { $0.id == id } ?? groups.first?.tiles.first
     }

@@ -142,6 +142,9 @@ type Row struct {
 	// Detail is the amount behind the percentage, "$33.50 of $50".
 	Detail string  `json:"detail,omitempty"`
 	Amount *Amount `json:"amount,omitempty"`
+	// Models are the models that draw from these windows together, when the
+	// tool names them.
+	Models []string `json:"models,omitempty"`
 }
 
 type Amount struct {
