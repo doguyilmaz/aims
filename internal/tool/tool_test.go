@@ -25,9 +25,17 @@ func TestClassify(t *testing.T) {
 		"API Error: 429 {\"type\":\"rate_limit_error\"}":                         FailBusy,
 		"5-hour limit reached ∙ resets 3pm":                                      FailLimit,
 		"Claude AI usage limit reached|1767225600":                               FailLimit,
-		"Error: ENOENT: no such file or directory":                               FailNone,
-		"connection reset by peer":                                               FailNone,
-		"port 14290 in use":                                                      FailNone,
+		"You've hit your monthly spend limit":                                    FailLimit,
+		"You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit": FailLimit,
+		"You’ve hit your org’s monthly usage limit":                                                           FailLimit,
+		"You're out of usage credits. Run /usage-credits to keep using Fable":                                 FailLimit,
+		"You're out of extra usage":                            FailLimit,
+		"You've reached your Fable limit for this week.":       FailLimit,
+		"You've hit your Fable 5 limit · resets Dec 25 at 1pm": FailLimit,
+		"You've hit your rate limit":                           FailBusy,
+		"Error: ENOENT: no such file or directory":             FailNone,
+		"connection reset by peer":                             FailNone,
+		"port 14290 in use":                                    FailNone,
 	}
 	for in, want := range cases {
 		if got := Classify(in); got != want {
@@ -48,12 +56,17 @@ func TestWindows(t *testing.T) {
 		}
 	}
 	cases := map[string]string{
-		"You've hit your session limit · resets 1:10am (Europe/Istanbul)": "5h",
-		"5-hour limit reached ∙ resets 3pm":                               "5h",
-		"You’ve hit your weekly limit":                                    "7d",
-		"Opus weekly limit reached ∙ resets Oct 9, 11am":                  "7d",
-		"Claude AI usage limit reached|1767225600":                        "",
-		"You've hit your usage limit. Try again in 2 days 3 hours":        "",
+		"You've hit your session limit · resets 1:10am (Europe/Istanbul)":                               "5h",
+		"5-hour limit reached ∙ resets 3pm":                                                             "5h",
+		"You’ve hit your weekly limit":                                                                  "7d",
+		"Weekly limit reached ∙ resets Oct 9, 11am":                                                     "7d",
+		"You've hit your org's monthly spend limit · your 5-hour limit resets 5:20pm (Europe/Istanbul)": "5h",
+		"You've hit your monthly spend limit":                                                           "",
+		// One model's limit is not a window of the account.
+		"Opus weekly limit reached ∙ resets Oct 9, 11am":           "",
+		"You've reached your Fable limit for this week.":           "",
+		"Claude AI usage limit reached|1767225600":                 "",
+		"You've hit your usage limit. Try again in 2 days 3 hours": "",
 		// Only the first line that reports a limit counts.
 		"Approaching your weekly allowance\nYou've hit your session limit · resets 5pm": "5h",
 		"You've hit your session limit · resets 5pm\nApproaching weekly limit":          "5h",
@@ -135,7 +148,13 @@ func TestResetTime(t *testing.T) {
 		"You've hit your usage limit. Try again at 3:14 PM.":             time.Date(2026, 6, 1, 15, 14, 0, 0, loc),
 		"You've hit your usage limit. Try again in 2 days 3 hours 5 min": now.Add(51*time.Hour + 5*time.Minute),
 		"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 2nd, 2026 3:14 PM.": time.Date(2026, 11, 2, 15, 14, 0, 0, loc),
-		"Opus weekly limit reached ∙ resets Oct 9, 11am":                   time.Date(2026, 10, 9, 11, 0, 0, 0, loc),
+		"Weekly limit reached ∙ resets Oct 9, 11am":                                                     time.Date(2026, 10, 9, 11, 0, 0, 0, loc),
+		"You've hit your weekly limit · resets Jun 4 at 1pm (Europe/Istanbul)":                          time.Date(2026, 6, 4, 13, 0, 0, 0, loc),
+		"You've hit your weekly limit · resets Jan 3, 2027 at 9:30am":                                   time.Date(2027, 1, 3, 9, 30, 0, 0, loc),
+		"You've hit your org's monthly spend limit · your 5-hour limit resets 5:20pm (Europe/Istanbul)": time.Date(2026, 6, 1, 17, 20, 0, 0, loc),
+		// The account's other models work, so it must not rest until then.
+		"Opus weekly limit reached ∙ resets Oct 9, 11am":                   {},
+		"You've hit your Fable limit · resets Jun 4 at 1pm":                {},
 		"Weekly limit reached ∙ resets Jan 3, 9:30am (Europe/Istanbul)":    time.Date(2027, 1, 3, 9, 30, 0, 0, loc),
 		"You've hit your usage limit. Try again at May 2nd, 2026 3:14 PM.": {}, // in the past
 		"You've hit your usage limit.":                                     {},
