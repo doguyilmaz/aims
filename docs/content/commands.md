@@ -43,8 +43,8 @@ What is going on, in a few lines. Alias: `aims ls`.
 With no accounts, `aims` and plain `aims status` offer guided setup in an interactive terminal. Decline to get the `aims init` hint. Scripts still get the status report.
 
 - **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`, `on hold`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
-- **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`).
-- **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`, `moving to ~/src/web`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
+- **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`). With [tools to go on in](../failover#go-on-in-another-tool), also which those are.
+- **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`, `moving to Codex on work`, `moving to ~/src/web`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
 - **Next:** what is left to set up, each with the command that does it. Empty once aims is fully set up. It can say:
   - an account is not logged in, is logged in to the same account as another, or has out-of-date details: `aims login <tool> <profile>`
   - a tool has one account, so there is nothing to move to: `aims login <tool> <name>`
@@ -66,11 +66,11 @@ With no accounts, `aims` and plain `aims status` offer guided setup in an intera
 
 ### `aims sessions`
 
-The sessions started with `aims claude` or `aims codex` that still run, one line each: pid, tool, account, what it does, folder, age and last activity. A session aims moves between accounts is `running` (a turn is under way), `idle`, `waiting for <account> at <time>` (every account is limited) or `moving to <account or folder>`; others are `pinned` or `auto off`. It reads only aims' own records in `~/.aims/sessions`: no provider is asked, and nothing you typed is shown. Records of sessions whose aims died, or whose pid now belongs to another process, are dropped.
+The sessions started with `aims claude` or `aims codex` that still run, one line each: pid, tool, account, what it does, folder, age and last activity. A session aims moves between accounts is `running` (a turn is under way), `idle`, `waiting for <account> at <time>` (every account is limited) or `moving to <account, tool or folder>`; others are `pinned` or `auto off`. It reads only aims' own records in `~/.aims/sessions`: no provider is asked, and nothing you typed is shown. Records of sessions whose aims died, or whose pid now belongs to another process, are dropped.
 
 | Flag | |
 | --- | --- |
-| `--json` | `{"schemaVersion":1,"generatedAt":…,"sessions":[…]}`; each session has `pid`, `tool`, `profile`, `mode` (`watched`, `pinned`, `unwatched`), `dir`, `started`, `lastActivity`, and for watched sessions `state`, `stateSince`, `waiting` (`on`, `at`), `moving` (`to`, `why`: `asked`, `hold`, `limit`, and `dir` when it goes to another folder), `canChangeFolder` (it can go on in [another folder](#move-to-another-folder); an aims from before that says nothing) and `conversation` (the tool's id of the conversation) |
+| `--json` | `{"schemaVersion":1,"generatedAt":…,"sessions":[…]}`; each session has `pid`, `tool`, `profile`, `mode` (`watched`, `pinned`, `unwatched`), `dir`, `started`, `lastActivity`, and for watched sessions `state`, `stateSince`, `waiting` (`on`, `at`), `moving` (`to`, `why`: `asked`, `hold`, `limit`, and `tool` or `dir` when it goes to another tool or folder), `canChangeFolder` and `canChangeTool` (it can go on in [another folder](#move-to-another-folder) or [tool](#move-to-another-tool); an aims from before that says nothing) and `conversation` (the tool's id of the conversation) |
 
 ### `aims history [search]`
 
@@ -183,13 +183,35 @@ Sets the usage at which an account counts as near its limit, per window: `--5h` 
 
 Sets how a tool picks among its usable accounts, for new sessions and for a session that hits a limit: `order` (the default) takes the active account, then the order; `reset-first` takes the one whose weekly window resets soonest, then the five-hour one, then the order, and leaves a running conversation where it is until that account is about to run out. Without a value it prints each tool's strategy, or the named tool's. `--json` prints them as `{"claude": "order", "codex": "reset-first"}`. See [Strategy](../failover#strategy).
 
-### `aims move [profile | [session] folder]`
+### `aims failover tools [tool]...`
 
-Moves a conversation to another account, or to [another folder](#move-to-another-folder).
+Sets the tools a conversation goes on in when every account of its own is limited, in the order aims tries them: `claude`, `codex`, `agy`, `grok`, `kiro`, `opencode`. Without a tool it prints them and says of each tool whether it could take a conversation now, or why not. By default there are none, and a conversation waits for the first reset. The next tool, and so its provider, reads what the conversation was about: see [Go on in another tool](../failover#go-on-in-another-tool).
+
+| Flag | |
+| --- | --- |
+| `--off` | Wait for the reset again |
+| `--cached` | Go by the last usage readings, without asking the providers |
+| `--json` | `{"tools": ["codex"], "states": [...]}`; each state has the tool's `id` and `title`, the `account` it would use, `installed`, `usable` and `why` not |
+
+### `aims move [profile | tool | [session] folder]`
+
+Moves a conversation to another account, to [another tool](#move-to-another-tool) or to [another folder](#move-to-another-folder).
 
 Run inside a session started with `aims claude` or `aims codex` (no `@profile`), for example as `!aims move work` in Claude Code. aims restarts the session on that account and resumes the conversation: right away when the session is idle, once the current turn ends otherwise. The conversation then stays there while that account works, instead of going back to the first one. Without a profile, the next usable account takes it. The model can do the same with the `aims_move` MCP tool.
 
 From anywhere else, `aims move --session <pid> [profile]` moves the session `aims sessions` lists with that pid. It works for sessions aims moves only (not `pinned` or `auto off` ones), runs the same checks (the account exists, shares the conversation's history and can be used now), and restarts the tool once it is idle: text typed into it but not sent yet is lost.
+
+#### Move to another tool
+
+```bash
+aims move codex                       # the session this runs in
+aims move codex@work                  # on that account, where it then stays
+aims move --session 4242 grok         # from anywhere else
+```
+
+The conversation goes on in Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`), Grok (`grok`), Kiro (`kiro`) or OpenCode (`opencode`), also when no account is limited. aims writes down what was said and done, starts the tool in the same folder and has it read that, so all of it goes to that tool's provider. If the last turn was finished, the tool says where things stand and waits for you; otherwise it goes on. `aims move claude` from there takes it back to where it was, with what happened since. What goes along and what does not is in [Go on in another tool](../failover#go-on-in-another-tool).
+
+aims refuses a tool that cannot take the conversation now and says why. If a profile has the name of a tool, `aims move` goes to the profile.
 
 #### Move to another folder
 
@@ -201,7 +223,7 @@ aims move 4242 ../web                                  # an open one, by its pid
 aims move 7c9e6679-7425-40de-944b-e07fc1f90ae7 ../web  # a closed one, by its id
 ```
 
-Write the folder with a slash or a dot (`./web`), so it is not read as a profile. Before anything changes, aims lists what the conversation no longer loads and what it loads there: instructions (`CLAUDE.md`, `AGENTS.md`), project settings, MCP servers and Claude Code's memory notes. It also says what to expect, such as a folder the tool will ask you to trust.
+Write the folder with a slash or a dot (`./web`), so it is not read as a profile or a tool. Before anything changes, aims lists what the conversation no longer loads and what it loads there: instructions (`CLAUDE.md`, `AGENTS.md`), project settings, MCP servers and Claude Code's memory notes. It also says what to expect, such as a folder the tool will ask you to trust.
 
 - **Open session.** It has to be one aims moves. It restarts in the new folder on the same account: right away when idle, once the current turn ends otherwise. When a limit ends that turn, it goes to the next account and the new folder in one restart. Text typed into it but not sent yet is lost.
 - **Closed conversation.** aims opens it in the new folder. Outside a terminal, and with `--json`, it prints the command that does.
@@ -366,7 +388,7 @@ Renews every login whose access token has run out or is within 10 minutes of it,
 
 ### `aims clean`
 
-Takes aims out of your tools (skill, MCP server, status line, shell line, keepalive) and forgets its settings and marks. Every login and account folder stays, so `aims init` brings them back without logging in again. If an integration cannot be removed, configuration and marks are retained for retry. Recovery copies and user additions stay. Alias: `aims uninstall`. `-y` skips the question.
+Takes aims out of your tools (skill, MCP server, status line, shell line, keepalive) and forgets its settings and marks, and the [briefs](../failover#go-on-in-another-tool) it wrote for other tools. Every login and account folder stays, so `aims init` brings them back without logging in again. If an integration cannot be removed, configuration and marks are retained for retry. Recovery copies and user additions stay. Alias: `aims uninstall`. `-y` skips the question.
 
 ### `aims wipe`
 

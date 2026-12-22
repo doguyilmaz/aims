@@ -28,7 +28,7 @@ Local token analytics reads files on this computer. It does not send transcripts
 | npm registry and Homebrew formula API | Provider version checks | Package or cask name and standard HTTPS request metadata. |
 | GitHub releases, raw GitHub files, the Sparkle feed and package registries | Release checks, installation and upgrades | Release, platform and package requests. Script upgrades fetch the installer from the selected release tag. Set `AIMS_NO_UPDATE_CHECK=1` to disable terminal background release checks. The app has separate update settings. |
 
-Aims has no central collection service. The tools send prompts and conversations to the services you configure. Custom gateways and cloud backends can use a different account from the one shown by a quota check. Doctor reports relevant environment variable names without their values.
+Aims has no central collection service. The tools send prompts and conversations to the services you configure. A conversation goes to another tool, and so to its provider, only when you ask for it or list that tool in [`failover.tools`](../failover#go-on-in-another-tool), which is empty by default. What aims writes down for that tool stays in `~/.aims/handoffs`, readable by you only, for 30 days. Custom gateways and cloud backends can use a different account from the one shown by a quota check. Doctor reports relevant environment variable names without their values.
 
 ## Files
 
