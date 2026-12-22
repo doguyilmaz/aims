@@ -158,7 +158,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 	encoder := json.NewEncoder(sum)
 	// Hash the proof rather than persisting any live session path or raw ID.
 	// Bump when parser or pricing semantics change, even for unchanged source files.
-	const reportRevision = 10
+	const reportRevision = 11
 	for _, x := range []any{reportRevision, q, v, own, open, reg, now.Format("2006-01-02 MST -0700"), now.Location().String()} {
 		if encoder.Encode(x) != nil {
 			return ""
@@ -302,17 +302,30 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 			match = ""
 		}
 	}
+	rows := uniqueRegistered(idx, &out.Stats, reg)
+	if q.Session != "" {
+		scope := conversation(rows, q.conversation())
+		rows = scope.rows
+		events = slices.DeleteFunc(events, func(i interval) bool { return !scope.sessions[i.Session] })
+		open = slices.DeleteFunc(open, func(s profiles.OpenSession) bool { return !scope.sessions[key(s.Conversation)] })
+		out.Session = scope.id
+		if q.Provider == "" && len(rows) > 0 {
+			q.Provider = rows[0].Provider
+		}
+		if q.Days == 0 {
+			q.Days = scope.days(now)
+		}
+	}
 	out.timeline(events, q, now, own)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	rows := uniqueRegistered(idx, &out.Stats, reg)
 	out.aggregate(rows, own, reg, q, now)
 	out.live(open, rows, own, now)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if !q.Cached && len(out.Groups) <= 5000 {
+	if !q.Cached && q.Session == "" && len(out.Groups) <= 5000 {
 		if match == "" {
 			// Keep coverage for cached regrouping without reusing a failed scan.
 			cachedMatch = ""

@@ -23,6 +23,14 @@ func newTokensCmd() *cobra.Command {
 	c := &cobra.Command{Use: "tokens [today|week|month|enable|disable|clear|settings|plan]", Short: "Inspect local token usage, capacity and budgets", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if q.Session != "" {
+			if !c.Flags().Changed("days") {
+				q.Days = 0
+			}
+			if !c.Flags().Changed("group") {
+				q.Group = "model"
+			}
+		}
 		if today {
 			q.Days = 1
 		}
@@ -103,8 +111,9 @@ func newTokensCmd() *cobra.Command {
 	f.IntVar(&q.Days, "days", 7, "Last N calendar days, including today (1–366)")
 	f.StringVar(&q.EventProvider, "event-provider", "", "Filter account changes independently (--provider by default, all for every provider)")
 	f.IntVar(&q.EventLimit, "event-limit", 200, "Newest account changes in the period (0 for all in range, -1 for the full journal)")
-	f.StringVar(&q.Group, "group", "provider", "provider, model, project, session or account")
+	f.StringVar(&q.Group, "group", "provider", "provider, model, project, session, account or app")
 	f.StringVar(&q.Provider, "provider", "", "Filter token activity by provider")
+	f.StringVar(&q.Session, "session", "", "Report only this conversation and the agents it started, by the id its own tool gives it (all of it unless you choose a period)")
 	f.BoolVar(&q.Cached, "cached", false, "Use only the existing index")
 	f.BoolVar(&q.Health, "health", false, "Include read-only integration checks")
 	f.BoolVar(&jsonOut, "json", false, "Print a machine-readable report")
@@ -125,7 +134,11 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 		fmt.Fprintln(w, "Local analytics off. Start with aims tokens enable. Clear removes the index and switch history, keeping plans and source files.")
 		return
 	}
-	fmt.Fprintf(w, "%s – %s · local evidence · %d ready accounts\n", report.From, report.Through, report.Ready)
+	about := fmt.Sprintf("%d ready accounts", report.Ready)
+	if report.Session != "" {
+		about = fmt.Sprintf("conversation %.12s", report.Session)
+	}
+	fmt.Fprintf(w, "%s – %s · local evidence · %s\n", report.From, report.Through, about)
 	display := func(label string, v analytics.Metric) {
 		if v.KiroCredits > 0 {
 			fmt.Fprintf(w, "%s · %.6g Kiro credits used (local)\n", label, v.KiroCredits)
@@ -201,8 +214,10 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 	for _, v := range report.Events {
 		fmt.Fprintf(w, "%s · %s/%s · %s · %.12s\n", date(v.From), v.Provider, v.Account, v.Reason, v.Session)
 	}
-	for _, v := range report.Settings.Plans {
-		fmt.Fprintf(w, "%s · $%.2f/month + $%.2f extra · renewal %s\n", v.Account, v.Monthly, v.Extra, v.Renewal)
+	if report.Session == "" {
+		for _, v := range report.Settings.Plans {
+			fmt.Fprintf(w, "%s · $%.2f/month + $%.2f extra · renewal %s\n", v.Account, v.Monthly, v.Extra, v.Renewal)
+		}
 	}
 	if report.UnassignedTokens > 0 {
 		fmt.Fprintf(w, "%d tokens included in totals without verified account ownership\n", report.UnassignedTokens)
@@ -213,7 +228,9 @@ func printTokenReport(w io.Writer, report analytics.Report) {
 	for _, v := range report.Idle {
 		fmt.Fprintln(w, v, "· no attributed activity in 30 days")
 	}
-	fmt.Fprintf(w, "Alerts · %d tokens/day · $%.2f/month API equivalent · %d min running (0 disables)\n", report.Settings.DailyTokens, report.Settings.MonthlyUSD, report.Settings.LongMinutes)
+	if report.Session == "" {
+		fmt.Fprintf(w, "Alerts · %d tokens/day · $%.2f/month API equivalent · %d min running (0 disables)\n", report.Settings.DailyTokens, report.Settings.MonthlyUSD, report.Settings.LongMinutes)
+	}
 	for _, lines := range [][]string{report.Alerts, report.Health, report.Notes} {
 		for _, v := range lines {
 			fmt.Fprintln(w, v)

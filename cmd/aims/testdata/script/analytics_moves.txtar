@@ -29,6 +29,20 @@ stdout 'claude/work · limit'
 exec aims tokens --group session --cached
 stdout 'codex/[a-z0-9]+  50 tokens'
 stdout 'claude/[a-z0-9]+  30 tokens'
+# One conversation keeps its accounts and moves apart from the others.
+exec aims tokens --session s-default
+stdout 'conversation [a-z0-9]+'
+stdout 'Total  30 tokens'
+stdout 'claude/claude-sonnet-4-6  30 tokens'
+stdout 'claude/work · limit'
+! stdout 'codex|ready accounts|Alerts'
+exec aims tokens --session c-default --group account --cached
+stdout 'Total  50 tokens'
+stdout 'codex/personal  25 tokens'
+exec aims tokens --group app --cached
+stdout 'terminal  50 tokens'
+! exec aims tokens --session 'no id'
+stderr 'choose a conversation by its id'
 exec aims tokens clear
 ! exists $HOME/.aims/analytics/events.json
 ! exists $HOME/.aims/analytics/index-v1.json

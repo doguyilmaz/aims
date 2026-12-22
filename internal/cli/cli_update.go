@@ -50,7 +50,7 @@ func terminalCLIUpgrade(ctx context.Context, version, path string) [][]string {
 	if method != release.Homebrew && method != release.Npm && method != release.Script {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, path, "--version")
 	c.Env = append(os.Environ(), "AIMS_NO_UPDATE_CHECK=1", "AIMS_NO_APP_UPDATE=1")

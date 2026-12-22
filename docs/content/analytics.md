@@ -1,6 +1,6 @@
 ---
 title: Local analytics
-description: Track token usage by model, project, session or account. Check cache hit rates, estimated API costs and budgets using local logs.
+description: Track token usage by model, project, session, account or app. Check cache hit rates, estimated API costs and budgets using local logs.
 weight: 29
 ---
 
@@ -12,11 +12,12 @@ Select a page below to see sample data. Open any image at full size.
 
 ## Explore activity
 
-Choose a provider and a date range, then group by model, project, session or account. Expand a row for details. **30d** includes today and the previous 29 local days. **Month** starts on the first of this month.
+Choose a provider and a date range, then group by model, project, session, account or app. Expand a row for details. **30d** includes today and the previous 29 local days. **Month** starts on the first of this month.
 
 - **90d** and **1y** show a calendar. Each column starts on Monday. Darker cells mean more usage relative to the busiest day in the selection. Gray means no measurement. Blank corners fall outside the range.
 - **Kiro** shows measured credits, the average per measured day and days covered. **Daily breakdown** lists dates. Switch to **Tokens** when both units are available. An empty credit reading never counts as zero.
 - **Unassigned** means Aims couldn’t prove which account used the tokens. These records still count toward the total.
+- **App** shows what each app or orchestrator used, with Claude Code and Codex together. **Terminal** is `claude` or `codex` run by hand, **Headless** is `claude -p` or `codex exec`, and **Agent SDK** is an app that gave no name of its own. A Codex conversation counts for the app it was started in. Other tools do not record an app and stay **Unknown**.
 - **API equivalent** estimates what the measured usage would cost at reference prices. Your actual bill depends on your plan. A star indicates incomplete pricing. A dash means no estimate is available.
 
 ### Dock details
@@ -33,10 +34,14 @@ aims tokens today
 aims tokens --days 14 --provider kiro
 aims tokens week --group account
 aims tokens month --group model
+aims tokens month --group app
+aims tokens --session <conversation id>
 aims tokens --days 30 --provider codex --group session --json
 aims tokens --days 90 --group project --cached
 aims tokens --health
 ```
+
+`--session` reports one conversation and the agents it started, by the ID its own tool gives it or the short one from `--group session`. It covers the whole conversation unless you choose a period. To show these numbers in another app, see [Show tokens and cost in an app](../other-apps#show-tokens-and-cost-in-an-app).
 
 ## Capacity
 
@@ -103,6 +108,7 @@ Use `aims tokens --json` for the version 1 report. Add `--cached` to skip log sc
 | Field | Meaning |
 | --- | --- |
 | `Days`, `Groups`, `Total` | Selected period and provider. Today, month, Dock, alerts, plans, live sessions and capacity stay global. |
+| `Session` | Set with `--session`: the hashed identifier of the conversation. `Provider` is then its tool, every number is about that conversation, and capacity, plans and alerts are left out. |
 | `Records` | Number of measurements. An empty selection does not prove zero usage. |
 | `APIUSD`, `Hit` | Estimated API equivalent and cache hit rate. A null value means unavailable. |
 | `LastRecord` | Most recent event for this provider in Unix milliseconds, possibly before the selected range. Zero means none. The scan time records when Aims checked. |
@@ -113,7 +119,7 @@ The account timeline returns up to 200 recent changes within the selected days, 
 
 ### What counts as usage?
 
-Input includes cache reads and writes once. Reasoning is a subset of output. Tokens never determine subscription quota. Other machines, deleted logs and unsupported formats can leave gaps. Missing sources and skipped records affect their own provider. For records without usable dates, Aims uses the source modification time when available.
+Input includes cache reads and writes once. Reasoning is a subset of output. The history that a fork copies counts once, for the conversation it came from. When Claude consults a second model inside a reply, those tokens count for that model at its own price. Tokens never determine subscription quota. Other machines, deleted logs and unsupported formats can leave gaps. Missing sources and skipped records affect their own provider. For records without usable dates, Aims uses the source modification time when available.
 
 | Provider | Local source and limits |
 | --- | --- |

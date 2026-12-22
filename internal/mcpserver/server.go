@@ -60,6 +60,14 @@ func New(version string) *mcp.Server {
 	}, usageTool)
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name: "aims_tokens",
+		Description: "Tokens used and what they would cost at API prices, from the logs on this computer: by model, provider, account, project, session or app " +
+			"(the app or orchestrator a conversation was started in), or for one conversation and the agents it started (session). " +
+			"The cost is an estimate, not a bill, and says nothing about plan limits: use aims_usage for those. It contacts no provider.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)},
+	}, tokensTool)
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "aims_switch",
 		Description: "Make a profile the account new sessions start on in this project (the git repository or folder this session runs in), for one tool or every tool that has a profile with that name; `global` does it for every folder. The running session keeps its account.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},

@@ -43,6 +43,7 @@ Codex starts MCP servers with only a few variables (`HOME`, `PATH` and the like)
 | --- | --- |
 | `aims_status` | Every account with its login, plan usage and marks, and which account this session runs as. `live: true` asks the providers first and can use Claude quota. |
 | `aims_usage` | The limits of every provider in `aims usage --json`: Claude Code, Codex, Kiro, Grok, Antigravity and OpenCode, with the age of each reading and the models that share a pool. `provider` picks one. `refresh: true` asks it first, without a model prompt and at most every 2 minutes (Claude: 5). |
+| `aims_tokens` | What was used, in tokens and API price, from [local analytics](../analytics): today or the last `days`, by `group` (model, provider, account, project, session or app), or for one conversation with `session`. Reads the logs on this computer and contacts no provider. |
 | `aims_switch` | Make a profile the one new sessions start on in this project (the git repository or folder the session runs in), for one tool or every tool that has it; `global` for every folder. |
 | `aims_failover` | This account hit its limit or lost its login: mark it, so new sessions use the next one (until it works again). With `to`, that profile comes first in this project (`global`: every folder). Answers with the command that continues the conversation there. |
 | `aims_clear` | Remove marks from one profile or all of a tool's profiles. |

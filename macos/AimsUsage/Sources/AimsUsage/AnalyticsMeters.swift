@@ -5,6 +5,23 @@ enum AnalyticsLabel {
         id == "agy" ? "Antigravity" : id == "opencode" ? "OpenCode" : id.capitalized
     }
 
+    static func app(_ id: String) -> String {
+        switch id {
+        case "vscode": "VS Code"
+        case "sdk": "Agent SDK"
+        default: id.split(separator: "-").map(\.capitalized).joined(separator: " ")
+        }
+    }
+
+    static func group(_ name: String, by group: String) -> String {
+        switch group {
+        case "provider": provider(name)
+        case "account": account(name)
+        case "app": app(name)
+        default: name
+        }
+    }
+
     static func remaining(_ percent: Double) -> String {
         let tiny = percent > 0 && percent < 0.1
         let label = ((tiny ? 0.1 : percent) / 100).formatted(.percent.precision(.fractionLength(0...1)))

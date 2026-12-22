@@ -286,7 +286,7 @@ struct AnalyticsView: View {
                                 run(cached: true)
                             })
                     ) {
-                        ForEach(["provider", "model", "project", "session", "account"], id: \.self) { id in
+                        ForEach(["provider", "model", "project", "session", "account", "app"], id: \.self) { id in
                             Text(id.capitalized).tag(id)
                         }
                     }
@@ -305,11 +305,8 @@ struct AnalyticsView: View {
                     } label: {
                         HStack(spacing: 10) {
                             if r.Group == "provider" { ProviderMark(id: item.Name, size: 16) }
-                            Text(
-                                r.Group == "provider" ? AnalyticsLabel.provider(item.Name) :
-                                    r.Group == "account" ? AnalyticsLabel.account(item.Name) : item.Name
-                            )
-                            .lineLimit(1).truncationMode(.middle).help(item.Name)
+                            Text(AnalyticsLabel.group(item.Name, by: r.Group))
+                                .lineLimit(1).truncationMode(.middle).help(item.Name)
                             Spacer()
                             TokenShare(item: item, report: r)
                             Text(item.amount).monospacedDigit().frame(minWidth: 52, alignment: .trailing)
@@ -323,6 +320,9 @@ struct AnalyticsView: View {
                 if r.Group == "account" {
                     Text(r.assignmentSummary ?? "Only activity with verified profile evidence is attributed.")
                         .help("Claude and Codex use supervised session times. Grok and OpenCode use isolated profile stores and login dates. Shared or ambiguous records stay unassigned.")
+                } else if r.Group == "app" {
+                    Text("Claude Code and Codex record the app a conversation was started in. Other tools stay Unknown.")
+                        .help("Terminal is claude or codex run by hand. Headless is claude -p and codex exec. Agent SDK is an app that gave no name of its own.")
                 }
             }
         }

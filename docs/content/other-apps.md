@@ -130,6 +130,24 @@ Keep one provider process per account connection when its home is fixed for the 
 
 Run aims on the machine or in the container that actually executes the CLI. A local launcher does not mount a host home into a sandbox, copy accounts to a remote worker, or authenticate a cloud runtime.
 
+## Show tokens and cost in an app
+
+An app or orchestrator can show what its conversations used without reading any logs itself. The person turns [local analytics](../analytics) on once with `aims tokens enable`.
+
+| To show | Ask aims |
+| --- | --- |
+| One conversation, with the agents it started | `aims tokens --session <conversation id> --json` |
+| What each app used this month, across tools and accounts | `aims tokens month --group app --json` |
+| What is left of each account's limits | `aims usage --json` |
+
+`<conversation id>` is the ID the tool itself gives: the session ID of Claude Code or the thread ID of Codex. Read `Total.Tokens`, `Total.APIUSD` and, for the split by model, `Groups`. `APIUSD` is an estimate at API prices in US dollars, not a bill, and `null` without a known price. `Total.Unpriced` counts the records it leaves out. `Total.Records` is `0` until the conversation has its first reply. See [Reading the JSON](../analytics#reading-the-json) for the rest.
+
+Each call first reads what the logs gained since the last one. Ask when a turn ends instead of on a timer, and add `--cached` to repeat an answer without looking at the logs. A model gets the same numbers from the [`aims_tokens`](../ai-integration#mcp-server) MCP tool.
+
+aims names an app the way it names itself: `entrypoint` in Claude Code's logs and `originator` in Codex's, which is the `clientInfo.name` an app-server client sends. The name is in lower case with hyphens, so `T3 Code` and `t3-code` are one app.
+
+**Point a cost tracker at one folder per tool.** With shared history, which is the default, every profile folder links to the transcripts in `~/.claude` and `~/.codex`. A tracker that reads the profile folders too can count a conversation several times. A profile with its own history (`share: none`) needs its folder added.
+
 ## T3 Code
 
 T3 supports multiple provider instances. Its **managed** Codex connections manage authentication themselves, outside a normal CLI `auth.json`. An existing-CLI connection can use an aims account's actual home instead. Keep managed connections if you want them: they do not need to be logged out, removed, or converted.

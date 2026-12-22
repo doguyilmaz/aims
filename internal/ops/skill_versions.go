@@ -22,4 +22,5 @@ var previousSkillDigests = map[string]bool{
 	"6080b645039bdbe0aec831dd660efeb71a94d2e9a9eb9bc844ae0a9e4abb6a32": true,
 	"5fde432f2fb03435725912d593483093b6530be425e50058cee92108c0b06402": true,
 	"b9cb2f8a3593fccf0ce3af2e7a62027ab3135e8757901e514eac91b79ee460d0": true,
+	"4dfd90558ceda96d5def91182c3c875a254adb6fdc67044eff850f55d8a841f3": true,
 }

@@ -87,7 +87,7 @@ func TestTools(t *testing.T) {
 			t.Errorf("%s has no input schema", tl.Name)
 		}
 	}
-	want := "aims_status aims_usage aims_switch aims_failover aims_clear aims_run aims_login_help"
+	want := "aims_status aims_usage aims_tokens aims_switch aims_failover aims_clear aims_run aims_login_help"
 	for _, n := range strings.Fields(want) {
 		if !strings.Contains(strings.Join(names, " "), n) {
 			t.Errorf("missing tool %s in %v", n, names)
