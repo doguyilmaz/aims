@@ -60,6 +60,9 @@ func doctorProviderBinaries() map[string]string {
 	return bins
 }
 
+// installedVersionTimeout is how long one installed CLI may take to print its version.
+var installedVersionTimeout = 3 * time.Second
+
 func doctorProviderVersions(ctx context.Context, bins map[string]string) map[string]string {
 	var work sync.WaitGroup
 	var lock sync.Mutex
@@ -69,7 +72,7 @@ func doctorProviderVersions(ctx context.Context, bins map[string]string) map[str
 			continue
 		}
 		work.Go(func() {
-			version := probeToolVersion(ctx, id, bin, 3*time.Second)
+			version := probeToolVersion(ctx, id, bin, installedVersionTimeout)
 			lock.Lock()
 			versions[id] = version
 			lock.Unlock()
