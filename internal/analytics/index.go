@@ -247,7 +247,7 @@ func parserRevision(provider string) int {
 		return 3
 	case "opencode", "opencode-db", "codex":
 		return 2
-	case "agy-db":
+	case "agy-db", "claude":
 		return 1
 	}
 	return 0

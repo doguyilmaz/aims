@@ -208,6 +208,9 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			old, ok := byID[id]
 			if ok {
 				stats.Duplicates++
+				if r.Copied != old.Copied {
+					r, old = original(r, old)
+				}
 				// Repeated content blocks may have partial counters. Never add them.
 				if r.Session != old.Session || r.At != old.At && r.Kind == "request" || r.profile != old.profile {
 					left, right := *r, *old
@@ -260,6 +263,17 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 		return 1
 	})
 	return rows
+}
+
+// original gives the copy of a fork the place in time, conversation and
+// account of the record it repeats.
+func original(a, b *record) (*record, *record) {
+	if a.Copied {
+		a, b = b, a
+	}
+	copied := *b
+	copied.At, copied.Session, copied.profile, copied.Copied = a.At, a.Session, a.profile, false
+	return a, &copied
 }
 func group(r record, account, by string) string {
 	switch by {

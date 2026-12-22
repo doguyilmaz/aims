@@ -65,6 +65,7 @@ type record struct {
 	ID, Session, Provider, Project, Model, Kind, Turn, Parent string
 	Context, Window                                           int64
 	Agent, UnknownTTL, MissingCache                           bool
+	Copied                                                    bool `json:",omitempty"` // history a fork took over
 }
 type cursor struct {
 	Session, Project, Model, Turn, Parent string
@@ -180,6 +181,9 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		r.MissingCache = !u.Get("cache_read_input_tokens").Exists() || !u.Get("cache_creation_input_tokens").Exists()
 		r.UnknownTTL = c.Write > 0 && u.Get("cache_creation.ephemeral_5m_input_tokens").Int()+c.Hour != c.Write
 		r.Session = key(v.Get("sessionId").Str)
+		if from := v.Get("forkedFrom.sessionId").Str; from != "" {
+			r.Session, r.Copied = key(from), true
+		}
 		r.Model = v.Get("message.model").Str
 		r.Project = project(v.Get("cwd").Str, hide)
 		r.Agent = v.Get("isSidechain").Bool() || v.Get("agentId").Str != ""
