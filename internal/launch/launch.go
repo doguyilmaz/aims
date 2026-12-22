@@ -120,7 +120,12 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	var last *onward
 	for err == nil && res.next != nil {
 		last = res.next
+		begun := time.Now()
 		res, err = last.start(ctx)
+		if back := last.undo(res, err, time.Since(begun)); back != nil {
+			last = back
+			res, err = back.start(ctx)
+		}
 	}
 	if last != nil {
 		profiles.Untrack()

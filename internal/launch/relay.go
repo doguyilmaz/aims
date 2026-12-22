@@ -29,7 +29,13 @@ const (
 	// windDown is how long a turn may take to end once the tool let it go on
 	// past a limit (tool.SessionEvent.Grace).
 	windDown = 3 * time.Minute
+	// startGrace is how soon a tool ends that could not start.
+	startGrace = 15 * time.Second
 )
+
+// endedOnPurpose are the exit codes of a tool that was quit, or stopped by a
+// hangup, Ctrl+C, Ctrl+\ or SIGTERM.
+var endedOnPurpose = []int{0, 129, 130, 131, 143}
 
 // halt is a turn that ended early, with no account of the tool left that can
 // go on with it.
@@ -89,6 +95,8 @@ type leg struct {
 	// o are the options the tool ran with, for the folder in dir.
 	o                                       Options
 	profile, session, transcript, mode, dir string
+	// held: the conversation stays on profile while that works.
+	held bool
 	// left is when the conversation went on elsewhere; cut, whether that was
 	// in the middle of a turn.
 	left time.Time
@@ -109,6 +117,8 @@ type entry struct {
 	proof  *handoff.Conversation
 	source string
 	cfg    *config.Config
+	// parked is what the conversation waits for, nil when it does not.
+	parked *halt
 	// reads are the folders of the brief it starts with.
 	reads []string
 }
@@ -123,6 +133,10 @@ type onward struct {
 	proof *handoff.Conversation
 	// trail are the parts the other tools have, the last one last.
 	trail []leg
+	// was is the trail before this move, and halt what the conversation waited
+	// for, nil when it did not.
+	was  []leg
+	halt *halt
 	// prompt is the first message there. It names the brief, which is in
 	// folder brief and refers to files in reads.
 	prompt, brief string
@@ -247,7 +261,7 @@ func (l leg) handOver(cfg *config.Config, to Onward, trail []leg) (*onward, erro
 	if l.transcript == "" {
 		return nil, errNothingSaid
 	}
-	n := &onward{to: to}
+	n := &onward{to: to, was: trail}
 	b := handoff.Brief{From: l.o.Tool.Title(), Dir: l.dir, Record: l.transcript, To: to.Title, Cut: l.cut}
 	if back := lastOf(trail, to.ID); back != nil {
 		if n.proof = back.open(cfg, l.dir, to.Account); n.proof != nil {
@@ -290,7 +304,7 @@ func (l leg) handOver(cfg *config.Config, to Onward, trail []leg) (*onward, erro
 		err = n.plain(o)
 	} else {
 		o.Tool = target
-		err = n.supervised(o, cfg)
+		err = n.supervised(o, cfg, nil)
 	}
 	if err != nil {
 		n.drop()
@@ -314,8 +328,49 @@ func (l leg) open(cfg *config.Config, dir, account string) *handoff.Conversation
 	return handoff.Capture(cfg, l.o.Tool, l.profile, account, l.session, l.transcript)
 }
 
-// supervised gets a tool ready that aims moves between accounts too.
-func (n *onward) supervised(o Options, cfg *config.Config) error {
+// undo gets the conversation ready to go on where it was, when the tool that
+// was to take it could not start: nobody may be there to open it again. It is
+// nil when the tool did start, and when the conversation cannot go back.
+func (n *onward) undo(res Result, err error, ran time.Duration) *onward {
+	if ran >= startGrace || err == nil && (res.next != nil || slices.Contains(endedOnPurpose, res.Code)) {
+		return nil
+	}
+	l := &n.trail[len(n.trail)-1]
+	cfg, unread := config.LoadIn(l.o.project)
+	if unread != nil {
+		return nil
+	}
+	back := &onward{to: Onward{ID: l.id(), Title: l.o.Tool.Title(), Account: l.profile, named: l.held}, back: l, trail: n.was}
+	if back.proof = l.open(cfg, l.dir, l.profile); back.proof == nil {
+		return nil
+	}
+	if l.cut && n.halt == nil {
+		back.prompt = handoff.ContinuePrompt
+	}
+	o := l.o
+	o.project, o.ExtraEnv, o.entry = "", nil, nil
+	if back.supervised(o, cfg, n.halt) != nil {
+		return nil
+	}
+	n.drop()
+	n.to.Usable, n.to.Why = false, fmt.Sprintf("it ended right at its start (exit code %d)", res.Code)
+	if err != nil {
+		n.to.Why = strings.TrimPrefix(err.Error(), n.to.ID+": ")
+	}
+	if h := n.halt; h != nil {
+		others := slices.DeleteFunc(h.refused, func(t Onward) bool { return t.ID == n.to.ID })
+		h.failed[n.to.ID], h.refused, h.told = n.to, append(others, n.to), false
+	}
+	l.o.tell(Warn, "%s: %s; this conversation goes back to %s", l.id(), n.to.cannot(), back.to)
+	if _, line := l.o.Tool.(tool.StatusLiner); line {
+		l.o.pause(l.o.Tool.Layout().Bin) // run does this for the others
+	}
+	return back
+}
+
+// supervised gets a tool ready that aims moves between accounts too. parked is
+// what the conversation waits for there, nil when it goes on.
+func (n *onward) supervised(o Options, cfg *config.Config, parked *halt) error {
 	a, bin := o.Tool, profiles.Bin(o.Tool)
 	sv, ok := a.(tool.Supervisor)
 	if !ok {
@@ -325,7 +380,7 @@ func (n *onward) supervised(o Options, cfg *config.Config) error {
 		return err
 	}
 	resume := tool.Resume{Prompt: n.prompt, TrustHooks: cfg.Failover.TrustHooks}
-	e := &entry{account: n.to.Account, held: n.to.named, trail: n.trail, proof: n.proof, cfg: cfg, reads: n.reads}
+	e := &entry{account: n.to.Account, held: n.to.named, trail: n.trail, proof: n.proof, cfg: cfg, parked: parked, reads: n.reads}
 	if n.back != nil {
 		o.Args, o.Dir, e.source = n.back.o.Args, n.back.o.Dir, n.back.profile
 		resume.ID, resume.Transcript, resume.Mode = n.back.session, n.back.transcript, n.back.mode
@@ -350,7 +405,7 @@ func (n *onward) supervised(o Options, cfg *config.Config) error {
 	}
 	e.args, o.entry = args, e
 	n.start = func(ctx context.Context) (Result, error) {
-		if r, ok := a.(tool.Reviver); ok && n.back != nil {
+		if r, ok := a.(tool.Reviver); ok && n.back != nil && n.prompt != "" {
 			if err := r.Revive(ctx, home, n.back.session); err != nil {
 				o.say(Warn, "%s: this conversation's goal stays paused (%v); /goal resume picks it up", a.ID(), err)
 			}

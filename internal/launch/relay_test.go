@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/testutil/fake"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tool/codex"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
 
@@ -97,9 +99,8 @@ func briefOf(t *testing.T, n *onward) string {
 	return testutil.Read(t, filepath.Join(n.brief, "brief.md"))
 }
 
-// startOf runs what n got ready with the fake tools and returns what they
-// printed.
-func startOf(t *testing.T, n *onward) string {
+// printed returns what the fake tools print during run.
+func printed(t *testing.T, run func() (Result, error)) (string, Result, error) {
 	t.Helper()
 	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
 	if err != nil {
@@ -109,10 +110,19 @@ func startOf(t *testing.T, n *onward) string {
 	stdout := os.Stdout
 	os.Stdout = out
 	defer func() { os.Stdout = stdout }()
-	if res, err := n.start(t.Context()); err != nil || res.Code != 0 || res.next != nil {
+	res, err := run()
+	return testutil.Read(t, out.Name()), res, err
+}
+
+// startOf runs what n got ready with the fake tools and returns what they
+// printed.
+func startOf(t *testing.T, n *onward) string {
+	t.Helper()
+	out, res, err := printed(t, func() (Result, error) { return n.start(t.Context()) })
+	if err != nil || res.Code != 0 || res.next != nil {
 		t.Fatalf("%+v %v", res, err)
 	}
-	return testutil.Read(t, out.Name())
+	return out
 }
 
 func has(t *testing.T, text string, parts ...string) {
@@ -721,11 +731,6 @@ func TestConversationGoesThereAndBack(t *testing.T) {
 	limitAll(t, cfg, 3*time.Hour)
 	testutil.Write(t, filepath.Join(cfg.Dir("claude", "x"), "LIMITED"), "")
 	config.MarkGuided()
-	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
 	var said, listed []string
 	var started time.Time
 	o.Notify = func(_ Level, msg string) {
@@ -753,10 +758,7 @@ func TestConversationGoesThereAndBack(t *testing.T) {
 			os.Setenv("FAKE_LINGER", "300ms")
 		}
 	}
-	stdout := os.Stdout
-	os.Stdout = out
-	res, err := Run(context.Background(), o)
-	os.Stdout = stdout
+	out, res, err := printed(t, func() (Result, error) { return Run(context.Background(), o) })
 	if err != nil || res.Code != 0 || res.Profile != "a" {
 		t.Fatalf("%+v %v: %q", res, err, said)
 	}
@@ -777,8 +779,133 @@ func TestConversationGoesThereAndBack(t *testing.T) {
 	if s := profiles.OpenSessions(); len(s) != 0 {
 		t.Errorf("still listed: %+v", s)
 	}
-	printed := testutil.Read(t, out.Name())
-	has(t, printed, "codex stopped as a\n", "claude interactive as x args=[\"--\"", "claude opens as x [", "claude stopped as x\n", `"resume" "c-a" "--" "continue. This session just restarted`)
+	has(t, out, "codex stopped as a\n", "claude interactive as x args=[\"--\"", "claude opens as x [", "claude stopped as x\n", `"resume" "c-a" "--" "continue. This session just restarted`)
+}
+
+// idleCodex plays no turn when a conversation is resumed without a prompt.
+type idleCodex struct{ *codex.Adapter }
+
+func (c idleCodex) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error) {
+	return idleResume{c.Adapter}.Watch(w)
+}
+
+// A tool that cannot start gives the conversation back. It waits where it was,
+// and does not try that tool again.
+func TestConversationComesBackWhenAToolCannotStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake grok is a shell script")
+	}
+	o, cfg := relaySetup(t, "grok")
+	moved := waitQuickly(t)
+	limitAll(t, cfg, 3*time.Hour)
+	room := reading()
+	room.AttemptedAt = now
+	grokReports(t, map[string]meter.Reading{"grok": room})
+	starts := filepath.Join(t.TempDir(), "starts")
+	testutil.Write(t, os.Getenv("AIMS_GROK_BIN"), "#!/bin/sh\necho started >> '"+starts+"'\nexit 2\n")
+	config.MarkGuided()
+	o.Tool = idleCodex{o.Tool.(*codex.Adapter)}
+	var said []string
+	o.Notify = func(_ Level, msg string) {
+		said = append(said, msg)
+		moved(msg)
+		if strings.Contains(msg, "every account is limited") {
+			time.AfterFunc(5*recheck, func() {
+				_ = os.Remove(filepath.Join(cfg.Dir("codex", "c"), "LIMITED"))
+				_ = profiles.RecordUsage("codex", "c", []tool.Window{{Label: "5h", Percent: 3}}, "live")
+				_ = profiles.Clear("codex", "c")
+			})
+		}
+	}
+	out, res, err := printed(t, func() (Result, error) { return Run(context.Background(), o) })
+	if err != nil || res.Code != 0 || res.Profile != "c" {
+		t.Fatalf("%+v %v: %q", res, err, said)
+	}
+	const cannot = "Grok can't take it: it ended right at its start (exit code 2)"
+	want := []string{
+		"codex: a (auto → b, c, then Grok)",
+		"codex: a hit its usage limit; this conversation goes on in Grok",
+		"codex: " + cannot + "; this conversation goes back to Codex on a",
+		"codex: a (auto → b, c, then Grok)",
+		"codex: every account is limited; this conversation continues on ",
+		"codex: c works again; continuing this conversation on c",
+	}
+	if len(said) != len(want) || !strings.HasPrefix(said[4], want[4]) || !strings.HasSuffix(said[4], ". "+cannot) {
+		t.Fatalf("said:\n%s", strings.Join(said, "\n"))
+	}
+	if want[4] = said[4]; !slices.Equal(said, want) {
+		t.Errorf("said:\n%s", strings.Join(said, "\n"))
+	}
+	has(t, out, `codex interactive as a args=["resume" "c-a"]`, `codex interactive as c args=["resume" "c-a" "--" "continue.`)
+	if n := strings.Count(testutil.Read(t, starts), "started"); n != 1 {
+		t.Errorf("grok was started %d times", n)
+	}
+	if left, _ := os.ReadDir(handoff.BriefsDir()); len(left) != 0 {
+		t.Errorf("its brief stays: %v", left)
+	}
+}
+
+func TestUndo(t *testing.T) {
+	o, cfg := relaySetup(t)
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	earlier := []leg{part(o, "claude", "x", "s-1", spoke(t, cfg, "claude", "x", "s-1", now.Add(-time.Hour), "Hello", "Hi."), true)}
+	failed := Result{Code: 1}
+	for name, c := range map[string]struct {
+		res Result
+		err error
+		ran time.Duration
+		// cut: the move was in the middle of a turn, waits: for an account.
+		cut, waits, gone bool
+		stays            bool
+		prompt, why      string
+	}{
+		"quit":                  {stays: true},
+		"stopped":               {res: Result{Code: 130}, stays: true},
+		"went on elsewhere":     {res: Result{Code: 1, next: &onward{}}, stays: true},
+		"ended later":           {res: failed, ran: startGrace, stays: true},
+		"its record is gone":    {res: failed, gone: true, stays: true},
+		"from an idle one":      {res: failed, why: "it ended right at its start (exit code 1)"},
+		"killed":                {res: Result{Code: 137}, why: "it ended right at its start (exit code 137)"},
+		"from one cut short":    {res: failed, cut: true, prompt: handoff.ContinuePrompt, why: "it ended right at its start (exit code 1)"},
+		"from one that waits":   {res: failed, cut: true, waits: true, why: "it ended right at its start (exit code 1)"},
+		"with an error to tell": {res: Result{Code: 127}, err: errors.New("claude: no such option"), why: "no such option"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			said = nil
+			l := part(o, "codex", "a", "c-1", spoke(t, cfg, "codex", "a", "c-1", now, "Add a cart total", "Added it."), c.cut)
+			l.held = true
+			n, err := l.handOver(cfg, toX, earlier)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.waits {
+				n.halt = &halt{told: true, refused: []Onward{toX}, failed: map[string]Onward{}}
+			}
+			if c.gone {
+				_ = os.Remove(l.transcript)
+			}
+			back := n.undo(c.res, c.err, c.ran)
+			if c.stays {
+				if back != nil || len(said) != 0 {
+					t.Errorf("goes back: %+v %q", back, said)
+				}
+				return
+			}
+			if back == nil || back.to.String() != "Codex on a" || !back.to.named || back.prompt != c.prompt || len(back.trail) != 1 || back.trail[0].session != "s-1" {
+				t.Fatalf("%+v", back)
+			}
+			if want := []string{"codex: Claude Code can't take it: " + c.why + "; this conversation goes back to Codex on a"}; !slices.Equal(said, want) {
+				t.Errorf("said %q", said)
+			}
+			if h := n.halt; h != nil && (h.told || h.failed["claude"].Why != c.why || len(h.refused) != 1 || h.refused[0].Why != c.why) {
+				t.Errorf("remembers %+v", h)
+			}
+			if fsx.Stat(n.brief) != nil {
+				t.Error("leaves its brief")
+			}
+		})
+	}
 }
 
 // Whatever the setting says, the user reviews what a folder's own hooks do

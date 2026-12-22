@@ -100,7 +100,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 	}
 	o.project = o.Dir
-	// parked is what a conversation waited for when it changed folders.
+	// parked is what a conversation waited for when it was opened again.
 	var parked *halt
 	// avoid: accounts that failed here without a mark other sessions see.
 	avoid := unmarked{}
@@ -124,7 +124,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	var trail []leg
 	var reads []string
 	if e := o.entry; e != nil {
-		args, trail, reads, o.entry = e.args, e.trail, e.reads, nil
+		args, trail, reads, parked, o.entry = e.args, e.trail, e.reads, e.parked, nil
 		if e.held {
 			held = name
 		}
@@ -429,7 +429,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				askedTool = ""
 			}
 			if identified && recalls && !running && heldFor == "" && folder == "" && (askedTool != "" || next == "" && asked == "" && halted.due()) {
-				from := leg{profile: name, session: session, transcript: saved, mode: mode, dir: at, left: time.Now(), cut: halted != nil || prompt != ""}
+				from := leg{profile: name, session: session, transcript: saved, mode: mode, dir: at, held: held == name, left: time.Now(), cut: halted != nil || prompt != ""}
 				from.o, _ = startIn(o, at)
 				known := trail
 				if session != origin {
@@ -457,6 +457,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					}
 				}
 				if going != nil {
+					going.halt = halted
 					// What happened meanwhile comes first.
 					if carry = poll(); len(carry) > 0 {
 						going.drop()

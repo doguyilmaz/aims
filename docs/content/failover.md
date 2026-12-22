@@ -115,6 +115,7 @@ In the app it is **Settings → Accounts → Switching → When every account is
 - **What it takes along.** aims writes a brief from the conversation's record, on this computer and without a model: what was asked and answered, the goal and the plan, the files changed, the last commands, and the instructions the first tool followed. The next tool starts in the same folder and reads that first. Its model and permissions are the ones you set for it, not those of the first tool.
 - **Who reads it.** The next tool sends all of that to its own provider, your `CLAUDE.md` or `AGENTS.md` included. List only tools that may have it.
 - **After that.** The conversation stays there. In Claude Code and Codex, aims keeps moving it between accounts, and the same applies when that tool runs out too. Back in a tool it was in before, it goes on in its conversation there and reads only what happened since. The other tools are its last stop: aims only starts them, and they may ask you once before they read the brief. When the last tool ends, aims prints how to open the parts the others have.
+- **When it cannot start.** A tool that ends with an error right at its start gives the conversation back: it opens again where it was and waits there. aims does not try that tool again until the next limit.
 
 ```text
 › claude: personal hit its usage limit; this conversation goes on in Codex on personal

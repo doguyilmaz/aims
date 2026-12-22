@@ -78,6 +78,18 @@ exec aims status
 stdout 'no account works now; sessions go on in Codex, Grok or wait'
 stdout 'no account works now; sessions go on in Grok or wait'
 
+# A tool that cannot start gives the conversation back.
+cp $WORK/after.sh $WORK/broken
+exec aims clear claude
+cp ../comes-back $WORK/do
+exec aims claude -- 'Add a cart total'
+stderr 'claude: personal hit its usage limit; this conversation goes on in Grok'
+stderr 'claude: Grok can''t take it: it ended right at its start \(exit code 2\); this conversation goes back to Claude Code on personal'
+stdout 'claude interactive as default args=\["--resume" "s-default"\]'
+! stderr 'part of this conversation'
+rm $WORK/broken
+cp ../LIMITED $HOME/.claude/LIMITED
+
 # With nothing left it waits, and says why the others cannot take it.
 exec rm $HOME/.aims/meters.json
 exec aims clear claude
@@ -111,6 +123,8 @@ aims move codex
 :
 :
 :
+-- comes-back --
+rm $HOME/.claude/LIMITED
 -- nothing --
 sleep 3; exit 1
 -- LIMITED --
@@ -123,4 +137,5 @@ Prices are in cents.
 {"grok": {"rows": [{"windows": [{"label": "7d", "percent": 3}]}], "at": "NOW", "attemptedAt": "NOW"}}
 -- grok --
 #!/bin/sh
+test -e $WORK/broken && exit 2
 case $* in *--add-dir*) echo "grok in $PWD:" "$@";; *) exit 1;; esac
