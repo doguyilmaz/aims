@@ -7,13 +7,17 @@ env FAKE_LINGER=5s
 
 # personal hits its limit mid-session: aims stops it and continues the same
 # conversation on work, keeping the options and dropping the first prompt.
+# Claude Code asks once about the folders added, not again on work.
 cp LIMITED $HOME/.claude/LIMITED
 exec aims claude --model opus --add-dir a b -- hello
 stdout 'claude interactive as default args=\["--model" "opus" "--add-dir" "a" "b" "--" "hello"\]'
+stdout 'claude asks as default whether to trust \["a" "b"\]'
 stderr 'claude: personal \(auto → work\)'
 stdout 'claude stopped as default'
 stderr 'claude: personal hit its usage limit; continuing this conversation on work'
-stdout 'claude interactive as work args=\["--model" "opus" "--add-dir" "a" "b" "--resume" "s-default" "--" "continue\. This session[^"]*"\]'
+stdout 'claude interactive as work args=\["--model" "opus" "--resume" "s-default" "--" "continue\. This session[^"]*"\]'
+stdout 'claude opens as work \["[^"]*/a" "[^"]*/b"\]'
+! stdout 'claude asks as work'
 ! stdout 'stopped as work'
 exec aims status claude --json
 stdout '"markedBy": "a session"'

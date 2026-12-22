@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -140,6 +141,36 @@ func TestClaudeProjectWarnings(t *testing.T) {
 	testutil.Write(t, path("b"), "bad JSON")
 	if w := Warnings(cfg, a, "a", "b", dir, nil); len(w) == 0 {
 		t.Fatal("invalid settings accepted")
+	}
+}
+
+func TestClaudeServerApprovalsInSettingsFiles(t *testing.T) {
+	cfg, a := pair(t, "claude")
+	h := profiles.Home(cfg, a, "a")
+	dir := fsx.Real(t.TempDir())
+	testutil.Write(t, filepath.Join(dir, ".git", "HEAD"), "")
+	testutil.Write(t, filepath.Join(dir, ".mcp.json"), `{"mcpServers":{"docs":{}}}`)
+	for _, name := range []string{"a", "b"} {
+		testutil.Write(t, a.(tool.MCPConfigLocator).MCPConfigPath(profiles.Home(cfg, a, name)), fmt.Sprintf(`{"projects":{%q:{"hasTrustDialogAccepted":true}}}`, dir))
+	}
+	asks := func() []string {
+		return append(Folders(a, h, "", dir).Warnings, Warnings(cfg, a, "b", "a", dir, nil)...)
+	}
+	if w := asks(); len(w) != 2 {
+		t.Fatalf("no answer yet: %q", w)
+	}
+	for path, text := range map[string]string{
+		filepath.Join(dir, ".claude", "settings.json"):       `{"enabledMcpjsonServers":["docs"]}`,
+		filepath.Join(dir, ".claude", "settings.local.json"): `{"disabledMcpjsonServers":["docs"]}`,
+		filepath.Join(h.Dir, "settings.json"):                `{"enableAllProjectMcpServers":true}`,
+	} {
+		testutil.Write(t, path, text)
+		if w := asks(); slices.ContainsFunc(w, func(s string) bool { return strings.Contains(s, "may need") }) {
+			t.Errorf("%s answers it: %q", filepath.Base(path), w)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

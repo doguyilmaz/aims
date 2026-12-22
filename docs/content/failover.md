@@ -96,6 +96,8 @@ A restart goes on with the model and effort the conversation had at its last tur
 
 It goes on in the folder the conversation works in, also when the tool changed that itself: with `/cd`, or in a worktree of Codex's (`/worktree`, `--worktree`). The account order stays that of the folder the session was started in. When the folder it works in is gone, it stays on its account and aims says so.
 
+Folders you added with `--add-dir` stay readable. Claude Code asks about one it does not trust at every start, so aims passes it differently after a restart: its files can be read, but its skills, commands and agents are not loaded. To keep those too, start Claude Code in that folder once and trust it.
+
 ### Codex hooks
 
 Codex stops at "Hooks need review" when a hook is new or changed, for example after a plugin update, and waits for a key. A session aims restarts while you are away would wait there until you come back. Choose **Run Codex hooks when aims restarts a session on its own** in `aims setup` (or `aims setup --trust-hooks`) and aims adds `--dangerously-bypass-hook-trust` to the restarts it makes itself; sessions you start still show the review. The first restart in a folder the session was not started in still shows it. It is off by default and not part of `--all`: hooks run outside Codex's sandbox, and with it on a hook that changed overnight runs without you reviewing it. It is `failover.trustHooks` in `config.json`.

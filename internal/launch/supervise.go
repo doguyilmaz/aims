@@ -152,7 +152,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		watched, poll, err := sv.Watch(tool.Watch{
 			Args: args, Self: self, RunDir: dir, HookSettings: hookSettings,
 			Home: profiles.Home(cfg, a, name), Dir: o.Dir, Since: time.Now(), PID: pid,
-			Env: map[string]string{profiles.RunVar: dir, profiles.SessionVar: string(a.ID()) + ":" + name},
+			Env:   map[string]string{profiles.RunVar: dir, profiles.SessionVar: string(a.ID()) + ":" + name},
+			Again: expected != nil,
 		})
 		if err != nil {
 			return Result{Code: 2, Profile: name}, err

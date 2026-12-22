@@ -85,7 +85,7 @@ func folder(a tool.Adapter, h tool.Home, dir string) (items []FolderItem, warnin
 		if !readConfig(path, &cfg) {
 			warnings = append(warnings, "cannot read Claude Code's trust and MCP settings")
 		}
-		project := cfg.project(dir)
+		project := cfg.project(h.Dir, dir)
 		if !slices.ContainsFunc(upTo(dir, ""), func(d string) bool { return cfg.Projects[d].Trusted }) {
 			warnings = append(warnings, "Claude Code asks whether to trust the folder")
 		}
@@ -104,7 +104,7 @@ func folder(a tool.Adapter, h tool.Home, dir string) (items []FolderItem, warnin
 				continue
 			}
 			for _, name := range slices.Sorted(maps.Keys(local.MCP)) {
-				if !skip[name] && !slices.Contains(project.Approved, name) {
+				if !project.ApprovesAll && !skip[name] && !slices.Contains(project.Approved, name) {
 					warnings = append(warnings, serverName(name)+" may need your approval")
 				}
 			}

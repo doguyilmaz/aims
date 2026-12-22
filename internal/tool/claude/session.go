@@ -60,10 +60,15 @@ var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailu
 
 // Watch passes Claude Code the hooks with --settings. The hook-only settings
 // file survives exit so Claude's native resume command can reuse it. Settings
-// merged with user overrides stay in the run directory, which is private and
-// removed on exit. The hooks find the current attempt through AIMS_RUN.
+// with user overrides or folders stay in the run directory, which is private
+// and removed on exit. The hooks find the current attempt through AIMS_RUN.
 func (*Adapter) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error) {
-	args, err := withSettings(w.Args, shellQuote(w.Self)+" hook claude", w.HookSettings, filepath.Join(w.RunDir, "settings.json"))
+	args := w.Args
+	var dirs []string
+	if w.Again {
+		args, dirs = splitAddedDirs(args, w.Home, w.Dir)
+	}
+	args, err := withSettings(args, shellQuote(w.Self)+" hook claude", w.HookSettings, filepath.Join(w.RunDir, "settings.json"), dirs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -115,11 +120,66 @@ func graceEvent(line []byte, path string) (tool.SessionEvent, bool) {
 	return tool.SessionEvent{Session: j.Get("sessionId").String(), Transcript: path, Failure: tool.FailLimit, Text: text}, true
 }
 
-// withSettings points Claude at the hook-only settings or a private merge
-// with explicit user settings.
-func withSettings(args []string, command, hookFile, mergedFile string) ([]string, error) {
+// splitAddedDirs takes the folders given with --add-dir out of args that Claude
+// Code does not trust: it asks about those at every start.
+func splitAddedDirs(args []string, h tool.Home, dir string) (kept, dirs []string) {
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	config, _ := os.ReadFile(claudeJSON(h))
+	adding := false
+	for i, a := range tool.AbsArgs(args, nil, []string{"--add-dir"}, dir) {
+		value, inline := strings.CutPrefix(a, "--add-dir=")
+		switch {
+		case a == "--":
+			return append(kept, args[i:]...), dirs
+		case inline:
+		case strings.HasPrefix(a, "-"):
+			if adding = a == "--add-dir"; !adding {
+				kept = append(kept, a)
+			}
+			continue
+		case !adding:
+			kept = append(kept, a)
+			continue
+		}
+		if trusts(config, value) {
+			kept = append(kept, "--add-dir="+value)
+		} else {
+			dirs = append(dirs, value)
+		}
+	}
+	return kept, dirs
+}
+
+// trusts reports whether the .claude.json in config trusts dir, or a folder
+// above it.
+func trusts(config []byte, dir string) bool {
+	for d := fsx.Real(dir); ; d = filepath.Dir(d) {
+		if gjson.GetBytes(config, path([]string{"projects", d, "hasTrustDialogAccepted"})).Bool() {
+			return true
+		}
+		if d == filepath.Dir(d) {
+			return false
+		}
+	}
+}
+
+// withSettings points Claude at the hook-only settings, or at a private merge
+// with explicit user settings and the folders in dirs, which it opens without
+// asking about them.
+func withSettings(args []string, command, hookFile, mergedFile string, dirs []string) ([]string, error) {
+	own := hookFile
+	if len(dirs) > 0 {
+		own = mergedFile
+	}
 	write := func(file, settings string) (string, error) {
 		merged, err := withHooks(settings, command)
+		for _, d := range dirs {
+			if err == nil {
+				merged, err = sjson.Set(merged, "permissions.additionalDirectories.-1", d)
+			}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -139,7 +199,7 @@ func withSettings(args []string, command, hookFile, mergedFile string) ([]string
 		if filepath.Clean(value) == hookFile {
 			// Claude may have printed this path in an earlier resume command.
 			// Regenerate it with this installation's hooks once.
-			file, value = hookFile, "{}"
+			file, value = own, "{}"
 		}
 		path, err := write(file, value)
 		if err != nil {
@@ -153,7 +213,7 @@ func withSettings(args []string, command, hookFile, mergedFile string) ([]string
 		}
 		return out, nil
 	}
-	path, err := write(hookFile, "{}")
+	path, err := write(own, "{}")
 	if err != nil {
 		return nil, err
 	}

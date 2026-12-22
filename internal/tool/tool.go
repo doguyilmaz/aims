@@ -124,6 +124,9 @@ type Watch struct {
 	// Env is what the commands the session runs (a shell command, the aims
 	// MCP server) must see, so `aims move` finds its session.
 	Env map[string]string
+	// Again: the conversation ran with Args before, so the user has answered
+	// what the tool asks about them when it starts.
+	Again bool
 }
 
 // SessionEvent is what happened in a supervised session: it was opened, or
