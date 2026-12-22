@@ -153,6 +153,30 @@ func contextSizeOnly(usage gjson.Result) bool {
 	return valid && parts == (Counts{})
 }
 
+// reply reads the counters of a Claude reply. One made in several parts has
+// their sum, except for how long the cache keeps what it wrote.
+func (r *record) reply(u gjson.Result) bool {
+	c, ok := numbers(u, "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "reasoning_tokens", "cache_creation.ephemeral_1h_input_tokens")
+	short := u.Get("cache_creation.ephemeral_5m_input_tokens").Int()
+	if short+c.Hour != c.Write {
+		var minutes, hour int64
+		u.Get("iterations").ForEach(func(_, part gjson.Result) bool {
+			if part.Get("type").Str == "message" {
+				minutes += part.Get("cache_creation.ephemeral_5m_input_tokens").Int()
+				hour += part.Get("cache_creation.ephemeral_1h_input_tokens").Int()
+			}
+			return true
+		})
+		if minutes >= 0 && hour >= 0 && minutes+hour == c.Write {
+			short, c.Hour = minutes, hour
+		}
+	}
+	r.Counts = c
+	r.UnknownTTL = c.Write > 0 && short+c.Hour != c.Write
+	r.MissingCache = !u.Get("cache_read_input_tokens").Exists() || !u.Get("cache_creation_input_tokens").Exists()
+	return ok
+}
+
 func (s *stream) emit(r record, id string, ok bool) {
 	if !ok || id == "" || r.Session == "" || r.At <= 0 || !r.Counts.valid() || (r.Total() == 0 && r.KiroCredits <= 0) {
 		s.skip(r.At)
@@ -176,10 +200,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			return
 		}
 		u := v.Get("message.usage")
-		c, ok := numbers(u, "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "reasoning_tokens", "cache_creation.ephemeral_1h_input_tokens")
-		r.Counts = c
-		r.MissingCache = !u.Get("cache_read_input_tokens").Exists() || !u.Get("cache_creation_input_tokens").Exists()
-		r.UnknownTTL = c.Write > 0 && u.Get("cache_creation.ephemeral_5m_input_tokens").Int()+c.Hour != c.Write
+		ok := r.reply(u)
 		r.Session = key(v.Get("sessionId").Str)
 		if from := v.Get("forkedFrom.sessionId").Str; from != "" {
 			r.Session, r.Copied = key(from), true
@@ -195,9 +216,25 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		if id == "" {
 			id = v.Get("requestId").Str
 		}
-		if r.Model != "<synthetic>" {
-			s.emit(r, id, ok)
+		if r.Model == "<synthetic>" {
+			return
 		}
+		s.emit(r, id, ok)
+		if v.Get("message.id").Str == "" {
+			return
+		}
+		// The model consulted in a reply is billed apart from it, at its own
+		// rates, and is not in the counters of the reply.
+		u.Get("iterations").ForEach(func(i, part gjson.Result) bool {
+			if part.Get("type").Str == "advisor_message" {
+				advice := r
+				advice.Request, advice.Model = "", part.Get("model").Str
+				if ok := advice.reply(part); !ok || advice.Total() > 0 {
+					s.emit(advice, fmt.Sprint(id, "/", i.Int()), ok)
+				}
+			}
+			return true
+		})
 	case "codex":
 		p := v.Get("payload")
 		if turn := p.Get("turn_id").Str; turn != "" {

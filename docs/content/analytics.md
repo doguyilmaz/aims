@@ -113,7 +113,7 @@ The account timeline returns up to 200 recent changes within the selected days, 
 
 ### What counts as usage?
 
-Input includes cache reads and writes once. Reasoning is a subset of output. Tokens never determine subscription quota. Other machines, deleted logs and unsupported formats can leave gaps. Missing sources and skipped records affect their own provider. For records without usable dates, Aims uses the source modification time when available.
+Input includes cache reads and writes once. Reasoning is a subset of output. The history that a fork copies counts once, for the conversation it came from. When Claude consults a second model inside a reply, those tokens count for that model at its own price. Tokens never determine subscription quota. Other machines, deleted logs and unsupported formats can leave gaps. Missing sources and skipped records affect their own provider. For records without usable dates, Aims uses the source modification time when available.
 
 | Provider | Local source and limits |
 | --- | --- |
