@@ -212,7 +212,7 @@ func logoutRunner(ctx context.Context) func(bin string, args, env []string) erro
 	}
 }
 
-func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, yes bool) error {
+func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, force, yes bool) error {
 	name, err := meterName(args, "aims rm "+m.ID()+" work")
 	if err != nil {
 		return err
@@ -235,7 +235,7 @@ func meterRemove(ctx context.Context, m meter.Profiled, args []string, purge, ye
 			return err
 		}
 	}
-	res, err := meter.RemoveProfile(m, name, purge, logoutRunner(ctx))
+	res, err := meter.RemoveProfile(m, name, purge, force, logoutRunner(ctx))
 	if res.LogoutErr != nil {
 		ui.Warn("could not log %s/%s out first (%v)", m.ID(), name, res.LogoutErr)
 	}

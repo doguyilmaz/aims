@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/usagehist"
@@ -168,13 +169,13 @@ func TestProfiledRefreshKeysEachProfile(t *testing.T) {
 	if h, _ := usagehist.Snapshot("grok"); len(h["grok/credits"]) != 0 || len(h["grok/personal"]) == 0 {
 		t.Fatalf("history was not renamed: %v", h)
 	}
-	if _, err := RemoveProfile(grok{}, "personal", false, nil); err != nil {
+	if _, err := RemoveProfile(grok{}, "personal", false, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if h, _ := usagehist.Snapshot("grok"); len(h["grok/credits"]) == 0 {
 		t.Fatalf("history did not return to the native row: %v", h)
 	}
-	if _, err := RemoveProfile(grok{}, "work", false, nil); err != nil {
+	if _, err := RemoveProfile(grok{}, "work", false, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := loadReadings()["grok/work"]; ok {
@@ -198,8 +199,26 @@ func TestAddProfileRejectsCollisionsAndASecondAdoption(t *testing.T) {
 			t.Fatalf("added %q (existing %v)", c.name, c.existing)
 		}
 	}
-	if _, err := RemoveProfile(grok{}, "a", true, nil); err == nil {
+	if _, err := RemoveProfile(grok{}, "a", true, false, nil); err == nil {
 		t.Fatal("purged the tool's own login")
+	}
+}
+
+func TestPurgeKeepsWorktreesUnlessForced(t *testing.T) {
+	t.Setenv(config.HomeVar, t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	if _, err := AddProfile(grok{}, "work", false); err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(config.ProfilesRoot(), "grok", "work", "worktrees", "app", "one")
+	testutil.Write(t, filepath.Join(tree, ".git"), "gitdir: /src/app/.git/worktrees/one")
+	if res, err := RemoveProfile(grok{}, "work", true, false, nil); err == nil || res.Purged || fsx.Stat(tree) == nil {
+		t.Fatalf("purged a worktree: %+v %v", res, err)
+	}
+	noLogout := func(string, []string, []string) error { return nil }
+	if res, err := RemoveProfile(grok{}, "work", true, true, noLogout); err != nil || !res.Purged || fsx.Stat(tree) != nil {
+		t.Fatalf("forced: %+v %v", res, err)
 	}
 }
 
@@ -224,7 +243,7 @@ func TestProfileNamedCreditsKeepsNativeUsageHistorySeparate(t *testing.T) {
 	if i < 0 || len(cached[i].Rows) != 1 || cached[i].ProfileRowID(cached[i].Rows[0], 0) != "@credits" {
 		t.Fatalf("unexpected profile rows: %+v", cached)
 	}
-	if _, err := RemoveProfile(grok{}, "credits", false, nil); err != nil {
+	if _, err := RemoveProfile(grok{}, "credits", false, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	h, err = usagehist.Snapshot("grok")

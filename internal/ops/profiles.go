@@ -237,6 +237,11 @@ func removeProfile(ctx context.Context, a tool.Adapter, name string, purge, forc
 		if fi := fsx.Lstat(out.Dir); fi != nil && (!fi.IsDir() || fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0) {
 			return out, fmt.Errorf("%s is not a dedicated profile directory; remove only its label without --purge", fsx.Tildify(out.Dir))
 		}
+		if !force {
+			if err := fsx.NoWorktrees(out.Dir); err != nil {
+				return out, err
+			}
+		}
 		if p.ShareMode() != config.ShareNone && fsx.Lstat(out.Dir) != nil {
 			pending := p.Purge
 			p.Purge = nil // explicit purge reconciliation, never a normal launch/doctor repair
