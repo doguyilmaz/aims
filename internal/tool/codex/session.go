@@ -31,8 +31,10 @@ var subcommands = []string{
 	"features", "help", "agents",
 }
 
+// Supervises leaves out --cloud too: that conversation runs on the account's
+// own Codex Cloud, and codex refuses the settings Watch adds to it.
 func (*Adapter) Supervises(args []string) bool {
-	for _, f := range []string{"-h", "--help", "-V", "--version"} {
+	for _, f := range []string{"-h", "--help", "-V", "--version", "--cloud"} {
 		if tool.HasFlag(args, f) {
 			return false
 		}
@@ -126,8 +128,6 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 	return out, nil
 }
 
-// bypassHookTrust skips codex's review of new or changed hooks.
-const bypassHookTrust = "--dangerously-bypass-hook-trust"
 // isImage reports whether an option attaches images to the prompt: -i FILE,
 // -iFILE, --image FILE or --image=FILE.
 func isImage(option string) bool {
@@ -135,6 +135,8 @@ func isImage(option string) bool {
 	return strings.HasPrefix(option, "-i") || name == "--image"
 }
 
+// bypassHookTrust skips codex's review of new or changed hooks.
+const bypassHookTrust = "--dangerously-bypass-hook-trust"
 
 // setupFlags and setupKeys (of -c) pick the model and effort.
 var (
