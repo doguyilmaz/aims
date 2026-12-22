@@ -5,6 +5,18 @@ struct DockTile: Identifiable {
     struct ID: Hashable {
         let providerID: String
         var account: DockAccountFocus?
+
+        /// What the tile's card shows: every row, or a split tile's own account
+        /// with its model limits ("work/fable"), which have no tile of their own.
+        func shown(in provider: UsageProvider) -> UsageProvider {
+            guard case .account(let name)? = account else { return provider }
+            let own = Set(DockAccountFocus.account(name).rows(in: provider).map(\.id))
+            let tiles = DockAccountFocus.splittable(in: provider)
+            let rows = provider.rows.filter {
+                own.contains($0.id) || $0.id.hasPrefix(name + "/") && !tiles.contains(.account($0.id))
+            }
+            return rows.isEmpty ? provider : provider.with(rows: rows)
+        }
     }
 
     let provider: UsageProvider

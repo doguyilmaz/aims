@@ -87,6 +87,19 @@ import UsageCore
     #expect(model.dockTiles.current(DockTile.ID(providerID: "removed")) == nil)
 }
 
+@MainActor @Test func splitTileCardShowsOnlyItsAccount() throws {
+    let providers = try splitSnapshot().providers
+    let shown = { (provider: UsageProvider) in
+        DockTile.tiles(for: provider, split: true).map { $0.id.shown(in: provider).rows.map(\.id) }
+    }
+    #expect(shown(providers[0]) == [["solo", "solo/model"]])
+    #expect(shown(providers[1]) == [["west", "west/model"], ["well"], ["warm"]])
+    #expect(shown(providers[2]) == [["gemini"], ["3p"]])
+    #expect(shown(providers[3]) == [["first/go", "first/team"], ["second/go"]])
+    let gone = DockTile.ID(providerID: "codex", account: .account("removed"))
+    #expect(gone.shown(in: providers[1]).rows.count == 4)
+}
+
 @MainActor @Test func accountMenusNameWhatTheProviderReports() throws {
     let providers = try splitSnapshot().providers
     #expect(DockAccountFocus.all.menuTitle(in: providers[1]) == "All accounts")
