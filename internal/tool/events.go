@@ -100,6 +100,18 @@ func ReadLinesFrom(path string, c Cursor, limit int) ([][]byte, Cursor) {
 	return out, c
 }
 
+// EachLine calls do with every complete line of path, except those longer
+// than limit bytes.
+func EachLine(path string, limit int, do func(line []byte)) {
+	for at, end := (Cursor{}), false; !end; {
+		lines, next := ReadLinesFrom(path, at, limit)
+		at, end = next, next == at
+		for _, l := range lines {
+			do(l)
+		}
+	}
+}
+
 // TailLines returns the whole lines in the last n bytes of path.
 func TailLines(path string, n int64) [][]byte {
 	f, err := os.Open(path)
