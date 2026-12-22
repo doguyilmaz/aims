@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
@@ -432,6 +433,57 @@ func TestEnvMemory(t *testing.T) {
 	cfg.Tools["claude"].Profiles["a"].Env = map[string]string{"CLAUDE_CODE_REMOTE_MEMORY_DIR": "/mine"}
 	if v := get("a"); v != "/mine" {
 		t.Errorf("the profile's own value: %q", v)
+	}
+}
+
+// Sharing conversations answers Claude Code's question about another
+// account's conversation; a profile that keeps its own is still asked.
+func TestEnvOtherAccount(t *testing.T) {
+	testutil.Sandbox(t)
+	cfg, err := config.Update(func(c *config.Config) error {
+		for _, n := range []string{"shares", "adopted", "settings", "none", "excluded"} {
+			c.Tools["claude"].Profiles[n] = &config.Profile{}
+			c.Tools["claude"].Order = append(c.Tools["claude"].Order, n)
+		}
+		c.Tools["claude"].Profiles["adopted"].Existing = true
+		c.Tools["claude"].Profiles["settings"].Share = config.ShareSettings
+		c.Tools["claude"].Profiles["none"].Share = config.ShareNone
+		c.Tools["claude"].Profiles["excluded"].Exclude = []string{"projects"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+	outer := SessionVar + "=claude:shares"
+	for _, c := range []struct {
+		name string
+		base []string
+		want string
+	}{
+		{"shares", nil, "1"},
+		{"shares", []string{key + "=0"}, "0"},
+		{"shares", []string{key + "="}, "1"},
+		{"adopted", nil, "1"},
+		{"settings", nil, "unset"},
+		{"none", nil, "unset"},
+		{"excluded", nil, "unset"},
+		{"settings", []string{key + "=1"}, "1"},
+		{"settings", []string{key + "=1", outer}, "unset"},
+		{"shares", []string{key + "=1", outer}, "1"},
+	} {
+		env, _ := Env(cfg, tools.Get("claude"), c.name, c.base)
+		got, set := proc.EnvValue(env, key)
+		if !set {
+			got = "unset"
+		}
+		if got != c.want {
+			t.Errorf("%s with %q: %q, want %q", c.name, c.base, got, c.want)
+		}
+	}
+	cfg.Tools["claude"].Profiles["shares"].Env = map[string]string{key: "0"}
+	if env, _ := Env(cfg, tools.Get("claude"), "shares", nil); !slices.Contains(env, key+"=0") {
+		t.Errorf("the profile's own value was replaced: %v", env)
 	}
 }
 

@@ -87,6 +87,8 @@ Adding an adopted login with `--existing` rejects restrictive sharing/exclusion 
 
 Automatic moves require shared history on both profiles. A profile using `settings` or `none`, excluding a history entry, or still holding a private data database or writer lock directory cannot move a conversation to another account or receive one from it. aims checks existing links before choosing another profile and again before stopping the current session for a move. Explicit database or memory home overrides must also resolve to the same storage for both profiles; shared transcripts alone cannot carry private goals or memory into another store. `aims doctor` reports such overrides without changing them.
 
+Claude Code asks before it continues a conversation that belongs to another account ("This session belongs to another account"), because that account then reads the history. Sharing history already answers that, and the question would stop a move while you are away. So aims sets `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` for profiles that share conversations. To be asked again, set it to `0` in your environment or in the profile's `env`. A profile that keeps its conversations to itself is still asked.
+
 ## Runtime cost and disk use
 
 Once links are in place, profiles access the same files. Normal synchronization checks the home directory's entries and link targets; it does not read database contents, walk conversation directories, copy history, or produce recurring backups. The move checks are also metadata-only and do not call a model or a provider API.

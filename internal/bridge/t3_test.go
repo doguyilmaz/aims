@@ -224,6 +224,41 @@ func TestT3DefaultClaudeDistinguishesInheritedAndLegacyEmptyHomes(t *testing.T) 
 	}
 }
 
+// A connection an older aims wrote lacks the answer to Claude's question about
+// another account's conversation: it stays valid, and the check points it out.
+func TestT3AnswersOtherAccountQuestion(t *testing.T) {
+	const key = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+	cfg := setup(t)
+	only := &Selection{"claude", "other"}
+	file := filepath.Join(t.TempDir(), "settings.json")
+	p, err := PlanT3(cfg, file, only)
+	if err != nil || len(p.Add) != 1 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	id := p.Add[0]
+	old := p.Instances[id]
+	if !slices.Contains(old.Environment, Variable{key, "1"}) {
+		t.Fatalf("environment = %v", old.Environment)
+	}
+	old.Environment = slices.DeleteFunc(old.Environment, func(v Variable) bool { return v.Name == key })
+	b, _ := json.Marshal(map[string]any{"providerInstances": map[string]any{id: old}})
+	testutil.Write(t, file, string(b))
+	p, err = PlanT3(cfg, file, only)
+	if err != nil || !slices.Contains(p.Reuse, id) {
+		t.Fatalf("older connection refused: %+v %v", p, err)
+	}
+	p.CheckIntegrations(cfg)
+	if !strings.Contains(strings.Join(p.Warnings, " "), "inherits "+key) {
+		t.Fatalf("warnings = %v", p.Warnings)
+	}
+
+	cfg.Tools["claude"].Profiles["other"].Share = config.ShareNone
+	p, err = PlanT3(cfg, filepath.Join(t.TempDir(), "none.json"), only)
+	if err != nil || slices.Contains(p.Instances[id].Environment, Variable{key, "1"}) {
+		t.Fatalf("private profile: %+v %v", p, err)
+	}
+}
+
 func TestT3RefusesMalformedInputAndIDCollisions(t *testing.T) {
 	cfg := setup(t)
 	for _, doc := range []string{"null", "[]", "{} trailing", `{"providerInstances":null}`, `{"providerInstances":[]}`} {

@@ -305,6 +305,10 @@ type Layout struct {
 	// shares MemoryDir gets the hub, so memory is written by its real path.
 	// The tool asks before every write that goes through a link.
 	MemoryEnv, MemoryDir string
+	// OtherAccountEnv turns off the question the tool asks before it goes on
+	// with a conversation of another account. A profile that shares
+	// TranscriptDir gets it: sharing already answered that question.
+	OtherAccountEnv string
 	// Disposable databases hold nothing the tool cannot do without: an index
 	// it rebuilds from shared files, or logs.
 	Disposable []Entry

@@ -98,7 +98,7 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 			// in profile names without accidentally merging two accounts.
 			id := instance.Driver + "_aims_" + hex.EncodeToString([]byte(name))
 			if raw, reserved := p.existing[id]; reserved {
-				if !sameT3Login(raw, cfg, a, name, true) || !compatibleT3Routing(raw, instance, a.Layout().HomeEnv, true) {
+				if !sameT3Login(raw, cfg, a, name, true) || !compatibleT3Routing(raw, instance, a.Layout(), true) {
 					return nil, fmt.Errorf("T3 instance %q already exists with different settings for its login or routing; review the existing connection before exporting", id)
 				}
 			} else {
@@ -107,7 +107,7 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 					if !sameT3Login(raw, cfg, a, name, false) {
 						continue
 					}
-					if !compatibleT3Routing(raw, instance, a.Layout().HomeEnv, false) {
+					if !compatibleT3Routing(raw, instance, a.Layout(), false) {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("%s/%s: T3 instance %q has a conflicting routing override; kept it separate", a.ID(), name, k))
 						continue
 					}
@@ -317,15 +317,17 @@ func sameT3Login(raw json.RawMessage, cfg *config.Config, a tool.Adapter, name s
 
 // Generated instances must retain all routing variables. Manual instances may
 // inherit them, but any explicit override must agree with the selected profile.
-func compatibleT3Routing(raw json.RawMessage, want T3Instance, homeKey string, requireAll bool) bool {
+func compatibleT3Routing(raw json.RawMessage, want T3Instance, l tool.Layout, requireAll bool) bool {
 	var i storedT3Instance
 	if json.Unmarshal(raw, &i) != nil {
 		return false
 	}
 	for _, w := range want.Environment {
-		if w.Name == homeKey {
+		// sameT3Login checked T3's effective home, and what Claude asks about
+		// another account's conversation is not routing.
+		if w.Name == l.HomeEnv || w.Name == l.OtherAccountEnv {
 			continue
-		} // sameT3Login checked T3's effective home.
+		}
 		v, found := i.variable(w.Name)
 		if !found && !requireAll {
 			continue

@@ -163,6 +163,14 @@ func Env(cfg *config.Config, a tool.Adapter, name string, base []string) (env []
 			delete(m, l.MemoryEnv)
 		}
 	}
+	if k := l.OtherAccountEnv; k != "" {
+		switch private := Private(p, l)(l.TranscriptDir); {
+		case !private && m[k] == "":
+			m[k] = "1"
+		case private && m[SessionVar] != "":
+			delete(m, k) // an outer session's answer, not the user's
+		}
+	}
 	for k, v := range ownEnv {
 		m[k] = v
 	}
