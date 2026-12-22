@@ -69,6 +69,7 @@ struct SettingsTopic: Identifiable, Equatable {
             Self(.profiles, "Account menu · log out or remove", "logout delete folder purge çıkış sil kaldır"),
             Self(.switching, "Account choice and order", "failover rotation strategy soonest reset first priority next session chosen fallback hesap sırası geçiş oturum başlar"),
             Self(.switching, "Switch accounts at a usage limit", "failover global threshold 5h 7d quota automatic eşik kota otomatik geçiş", .thresholds),
+            Self(.switching, "Go on in another tool when every account is limited", "failover handoff onward provider conversation continue wait reset codex claude başka araç sağlayıcı devret devam konuşma", .onwardTools),
         ]
         if terminal {
             topics += [
@@ -163,7 +164,7 @@ struct SettingsTopic: Identifiable, Equatable {
 }
 
 enum SettingsTarget: Hashable {
-    case login, menuBar, macDock, refresh, updates, profileFilter, thresholds
+    case login, menuBar, macDock, refresh, updates, profileFilter, thresholds, onwardTools
     case dockStyle, secondLimit, floating, expanded, opaque, motion
     case dock, display, edge, size, position, hide, pin, percentages, dockTokens, alerts
     case executable, dataFolder, additionalPaths, shell, renewal

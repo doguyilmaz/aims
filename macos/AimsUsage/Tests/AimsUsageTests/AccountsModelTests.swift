@@ -89,3 +89,35 @@ import UsageCore
     #expect(opened == [["logout", "opencode", "work"]])
     #expect(ran.contains(["logout", "grok", "work"]) && !ran.contains(["logout", "opencode", "work"]))
 }
+
+@Test @MainActor func toolsToGoOnInAreChosenInOrderAndTurnedOff() async throws {
+    var calls: [[String]] = []
+    var chosen: [String] = []
+    var turnedOff = 0
+    let model = AccountsModel { arguments in
+        calls.append(arguments)
+        if arguments != AccountCommand.onwardTools {
+            if arguments.last == "--off" { turnedOff += 1 }
+            if turnedOff == 1 { throw UsageError.commandFailed(1, message: "Could not save") }
+            chosen = arguments.filter { ["codex", "grok"].contains($0) }
+            return Data()
+        }
+        let list = chosen.map { "\"\($0)\"" }.joined(separator: ",")
+        return Data(#"{"tools":[\#(list)],"states":[{"id":"codex","title":"Codex","installed":true,"usable":true}]}"#.utf8)
+    }
+    await model.loadOnwardTools()
+    #expect(model.onward?.tools == [])
+    await model.setOnwardTools(["grok", "codex"])
+    #expect(model.onward?.tools == ["grok", "codex"])
+    #expect(calls.contains(["failover", "tools", "grok", "codex", "--cached"]))
+    await model.setOnwardTools([])
+    #expect(model.onward?.tools == ["grok", "codex"] && model.changeErrors[AccountsModel.onwardTools] == "Could not save")
+    await model.setOnwardTools([])
+    #expect(model.onward?.tools == [] && model.changeErrors.isEmpty && model.changing.isEmpty)
+}
+
+@Test @MainActor func toolsToGoOnInAreHiddenWithAnOlderCLI() async {
+    let model = AccountsModel { _ in throw UsageError.commandFailed(1, message: #"unknown tool "tools""#) }
+    await model.loadOnwardTools()
+    #expect(model.onward == nil && model.error == nil)
+}

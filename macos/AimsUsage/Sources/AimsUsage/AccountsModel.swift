@@ -9,9 +9,11 @@ final class AccountsModel {
     private(set) var loaded = false
     /// The thresholds of every account; nil from a CLI without aims failover threshold --json.
     private(set) var globalThresholds: FailoverThresholds?
+    /// Where conversations go on when every account is limited; nil from a CLI that cannot say.
+    private(set) var onward: OnwardTools?
     /// Accounts, providers or global limits with a command running.
     private(set) var changing: Set<String> = []
-    /// What the last failed change of each account (or Self.global) said.
+    /// What the last failed change of each account (or Self.global, Self.onwardTools) said.
     private(set) var changeErrors: [String: String] = [:]
     private var verifiedAccounts: [String: AccountStatus] = [:]
     @ObservationIgnored private var loadSequence = 0
@@ -25,6 +27,7 @@ final class AccountsModel {
     private let run: @MainActor ([String]) async throws -> Data
 
     static let global = "every account"
+    static let onwardTools = "onward tools"
 
     init(
         readOnly: Bool = false, terminalCommand: (([String]) throws -> AccountTerminalCommand)? = nil,
@@ -204,6 +207,26 @@ final class AccountsModel {
         await change(Self.global, AccountCommand.threshold(window, percent))
     }
 
+    func loadOnwardTools() async {
+        guard let data = try? await run(AccountCommand.onwardTools), !Task.isCancelled else { return }
+        onward = try? OnwardTools.decode(data)
+    }
+
+    func setOnwardTools(_ tools: [String]) async {
+        guard !readOnly, !changing.contains(Self.onwardTools) else { return }
+        changing.insert(Self.onwardTools)
+        changeErrors[Self.onwardTools] = nil
+        defer { changing.remove(Self.onwardTools) }
+        do {
+            _ = try await run(AccountCommand.setOnwardTools(tools))
+        } catch is CancellationError {
+            return
+        } catch {
+            changeErrors[Self.onwardTools] = error.localizedDescription
+        }
+        await loadOnwardTools()
+    }
+
     @discardableResult
     private func change(_ key: String, _ arguments: [String], invalidatesLogin: Bool = false) async -> Bool {
         guard !readOnly, !changing.contains(key) else { return false }
@@ -242,8 +265,19 @@ extension AccountsModel {
     static func preview(_ status: URL) -> AccountsModel {
         AccountsModel(readOnly: true) { arguments in
             if arguments == ["failover", "threshold", "--json"] { return Data(#"{"5h":95,"7d":95}"#.utf8) }
+            if arguments == AccountCommand.onwardTools { return Data(onwardSample.utf8) }
             guard arguments.first == "status" else { throw CocoaError(.featureUnsupported) }
             return try Data(contentsOf: status)
         }
     }
+
+    private static let onwardSample = """
+        {"tools":["codex","grok"],"states":[
+          {"id":"claude","title":"Claude Code","account":"personal","installed":true,"usable":true},
+          {"id":"codex","title":"Codex","account":"personal","installed":true,"usable":true},
+          {"id":"kiro","title":"Kiro","installed":true,"usable":false,"why":"its usage is not known"},
+          {"id":"grok","title":"Grok","installed":true,"usable":true},
+          {"id":"agy","title":"Antigravity","installed":true,"usable":true},
+          {"id":"opencode","title":"OpenCode","installed":false,"usable":false,"why":"not installed"}]}
+        """
 }

@@ -93,8 +93,12 @@ struct AccountsSettings: View {
             }
         }
         .task { await accounts.load() }
+        .task(id: switching) {
+            if switching { await accounts.loadOnwardTools() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await accounts.load() }
+            if switching { Task { await accounts.loadOnwardTools() } }
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {

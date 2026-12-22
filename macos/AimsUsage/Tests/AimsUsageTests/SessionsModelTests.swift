@@ -32,6 +32,22 @@ private let statusJSON = #"""
     #expect(calls.count == 3, "the accounts are read once per opening")
 }
 
+@MainActor @Test func aSessionOnTheMoveIsLookedAtAgainSoon() async {
+    var looks = 0
+    let model = SessionsModel(pause: .milliseconds(1)) { arguments in
+        guard arguments.first == "sessions" else { return Data(statusJSON.utf8) }
+        looks += 1
+        let moving = sessionsJSON.replacingOccurrences(of: #""state":"idle""#, with: #""state":"moving""#)
+        return Data((looks < 3 ? moving : sessionsJSON).utf8)
+    }
+    let watch = Task { await model.watch() }
+    for _ in 0..<500 where model.sessions.first?.state != .idle {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    watch.cancel()
+    #expect(looks == 3 && model.sessions.first?.state == .idle)
+}
+
 @MainActor @Test func movesOnlyWatchedSessionsByPid() async {
     var calls: [[String]] = []
     let model = SessionsModel { arguments in
@@ -40,12 +56,48 @@ private let statusJSON = #"""
         return Data((arguments.first == "status" ? statusJSON : sessionsJSON).utf8)
     }
     await model.load()
-    await model.move(model.sessions[1], to: "personal")
+    await model.move(model.sessions[1], to: .account("personal"))
     #expect(!calls.contains { $0.first == "move" })
-    await model.move(model.sessions[0], to: "work")
+    await model.move(model.sessions[0], to: .account("work"))
     #expect(calls.contains(["move", "--session", "4242", "work"]))
     #expect(model.moveErrors[4242] != nil)
     #expect(model.moving.isEmpty)
+}
+
+private let onwardJSON = #"""
+    {"tools":["codex"],"states":[
+      {"id":"claude","title":"Claude Code","account":"personal","installed":true,"usable":true},
+      {"id":"codex","title":"Codex","account":"work","installed":true,"usable":true},
+      {"id":"grok","title":"Grok","installed":true,"usable":false,"why":"7d at 99% for 2h"},
+      {"id":"kiro","title":"Kiro","installed":false,"usable":false,"why":"not installed"}]}
+    """#
+
+@MainActor @Test func aConversationMovesToAnotherToolOnTheAccountShown() async throws {
+    var calls: [[String]] = []
+    let movable = sessionsJSON.replacingOccurrences(of: #""state":"idle""#, with: #""state":"idle","canChangeTool":true"#)
+    var reads = 0
+    let model = SessionsModel(pause: .zero) { arguments in
+        calls.append(arguments)
+        switch arguments.first {
+        case "move": return Data()
+        case "status": return Data(statusJSON.utf8)
+        case "failover": return Data(onwardJSON.utf8)
+        default:
+            reads += 1
+            let state = reads < 4 ? movable : movable.replacingOccurrences(
+                of: #""tool":"claude","profile":"personal""#, with: #""tool":"codex","profile":"personal""#)
+            return Data(state.utf8)
+        }
+    }
+    await model.load()
+    #expect(calls.last == ["failover", "tools", "--cached", "--json"])
+    let session = try #require(model.sessions.first)
+    let tools = model.otherTools(for: session)
+    #expect(tools.map(\.id) == ["codex", "grok"], "installed ones, without its own")
+    #expect(model.otherTools(for: model.sessions[1]).isEmpty, "a pinned session stays")
+    await model.move(session, to: .tool(tools[0]))
+    #expect(calls.contains(["move", "--session", "4242", "codex@work"]))
+    #expect(model.sessions.first?.tool == "codex" && reads == 4, "looks until the tool has changed")
 }
 
 private let folderMoveJSON = #"""
@@ -114,7 +166,7 @@ private let folderMoveJSON = #"""
     #expect(model.readOnly && model.sessions.count == 2)
     let started = try #require(model.sessions[0].started)
     #expect(abs(started.timeIntervalSinceNow + 3_600) < 60)
-    await model.move(model.sessions[0], to: "work")
+    await model.move(model.sessions[0], to: .account("work"))
     #expect(model.moveErrors.isEmpty)
 }
 
@@ -133,11 +185,22 @@ private let folderMoveJSON = #"""
     #expect(moving(.init(to: "a", why: "hold")) == "Restarting")
     #expect(moving(.init(to: "a", why: "asked", dir: "/src/web")) == "Moving to web")
     #expect(moving(.init(to: "b", why: "limit", dir: "/src/web")) == "Moving to b in web")
+    #expect(moving(.init(to: "a", why: "limit", tool: "codex")) == "Moving to Codex on a")
+    #expect(moving(.init(to: "", why: "asked", tool: "agy")) == "Moving to Antigravity")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .waiting, waiting: .init(on: "b", at: nil))) == "Waits for b")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .waiting, waiting: .init(on: "a", at: nil))) == "Waits")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .pinned)) == "Pinned")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .unwatched)) == "Auto off")
-    #expect(SessionsSection.moveExplanation(.init(pid: 1, tool: "codex", profile: "a", mode: .watched), to: "b").contains("not sent yet is lost"))
+}
+
+@MainActor @Test func aMoveIsExplainedBeforeItIsAskedFor() throws {
+    let session = SessionStatus(pid: 1, tool: "claude", profile: "a", mode: .watched)
+    let account = SessionsSection.moveExplanation(session, to: .account("b"))
+    #expect(account.hasPrefix("aims restarts Claude Code on b and resumes") && account.contains("not sent yet is lost"))
+    let states = try OnwardTools.decode(Data(onwardJSON.utf8)).states
+    let tool = SessionsSection.moveExplanation(session, to: .tool(states[1]))
+    #expect(tool.hasPrefix("Claude Code ends after the current turn and Codex starts in the same folder"))
+    #expect(tool.contains("so does its provider") && tool.contains("did not send is lost"))
 }
 
 @MainActor @Test func moveDoesNotTargetAReplacedOrStaleSession() async throws {
@@ -157,9 +220,9 @@ private let folderMoveJSON = #"""
     await model.load()
     let previous = try #require(model.sessions.first)
     await model.load()
-    await model.move(previous, to: "work")
+    await model.move(previous, to: .account("work"))
     let current = try #require(model.sessions.first)
     await model.load()
-    await model.move(current, to: "work")
+    await model.move(current, to: .account("work"))
     #expect(moves == 0)
 }

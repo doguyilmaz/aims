@@ -51,7 +51,7 @@ struct SessionsSection: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             .alert(
-                pendingMove.map { "Move this \(Self.toolTitle($0.session.tool)) session to \($0.to)?" } ?? "",
+                pendingMove.map { "Move this \(Self.toolTitle($0.session.tool)) session to \($0.to.title)?" } ?? "",
                 isPresented: Binding(get: { pendingMove != nil }, set: { if !$0 { pendingMove = nil } }),
                 presenting: pendingMove
             ) { move in
@@ -88,21 +88,28 @@ struct SessionsSection: View {
     static func toolTitle(_ tool: String) -> String {
         switch tool {
         case "claude": "Claude Code"
-        case "codex": "Codex"
-        default: tool
+        default: ProviderInstallation.supported.first { $0.id == tool }?.name ?? tool
         }
     }
 
-    static func moveExplanation(_ session: SessionStatus, to profile: String) -> String {
-        "aims restarts \(toolTitle(session.tool)) on \(profile) and resumes this conversation there, "
-            + "as soon as the session is idle (after the current turn). "
-            + "Text typed into it but not sent yet is lost. The conversation then stays on \(profile) while it works."
+    static func moveExplanation(_ session: SessionStatus, to target: MoveTarget) -> String {
+        let own = toolTitle(session.tool)
+        switch target {
+        case .account(let profile):
+            return "aims restarts \(own) on \(profile) and resumes this conversation there, "
+                + "as soon as the session is idle (after the current turn). "
+                + "Text typed into it but not sent yet is lost. The conversation then stays on \(profile) while it works."
+        case .tool(let tool):
+            return "\(own) ends after the current turn and \(tool.title) starts in the same folder. "
+                + "It reads what was asked, done and said, and so does its provider. "
+                + "Text you typed but did not send is lost."
+        }
     }
 }
 
 private struct PendingMove: Equatable {
     let session: SessionStatus
-    let to: String
+    let to: MoveTarget
 }
 
 private struct PendingFolderMove: Identifiable {
@@ -116,7 +123,7 @@ private struct SessionRow: View {
     let sessions: SessionsModel
     let now: Date
     let reading: TokenReport.Session?
-    let requestMove: (String) -> Void
+    let requestMove: (MoveTarget) -> Void
     let requestFolder: () -> Void
 
     var body: some View {
@@ -183,13 +190,23 @@ private struct SessionRow: View {
                 Divider()
                 Menu("Move to…") {
                     let targets = sessions.targets(for: session)
-                    if targets.isEmpty {
+                    let tools = sessions.otherTools(for: session)
+                    if targets.isEmpty && tools.isEmpty {
                         Text("No other account")
                     }
                     ForEach(targets) { account in
                         Button(account.usable ? account.name : "\(account.name) · \(Self.reason(account))") {
-                            requestMove(account.name)
+                            requestMove(.account(account.name))
                         }.disabled(!account.usable || sessions.readOnly)
+                    }
+                    if !tools.isEmpty {
+                        Section("Other tools") {
+                            ForEach(tools) { tool in
+                                Button(tool.usable ? tool.place : "\(tool.title) · not usable now") {
+                                    requestMove(.tool(tool))
+                                }.disabled(!tool.usable || sessions.readOnly).help(tool.why ?? "")
+                            }
+                        }
                     }
                 }.disabled(sessions.error != nil || session.state == .moving || sessions.moving.contains(session.pid))
                 Button("Move to Folder…", action: requestFolder).disabled(!sessions.canChangeFolder(of: session))
@@ -251,8 +268,11 @@ struct SessionStateChip: View {
             return (label, .orange)
         case .moving:
             let account = session.moving.map(\.to).flatMap { $0 == session.profile || $0.isEmpty ? nil : $0 }
+            let tool = session.moving?.tool.map {
+                OnwardTools.State.place(SessionsSection.toolTitle($0), account: session.moving?.to)
+            }
             let folder = session.moving?.dir.map(FolderMoveSheet.name)
-            let to = [account, folder].compactMap(\.self).joined(separator: " in ")
+            let to = [tool ?? account, folder].compactMap(\.self).joined(separator: " in ")
             return (to.isEmpty ? "Restarting" : "Moving to \(to)", .blue)
         case .other(let raw): return (raw.prefix(1).uppercased() + raw.dropFirst(), .secondary)
         case nil: return ("Auto", .secondary)

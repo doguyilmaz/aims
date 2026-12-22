@@ -17,6 +17,8 @@ import Testing
     #expect(AccountCommand.threshold(.short, 95) == ["failover", "threshold", "--5h", "95"])
     #expect(AccountCommand.resetThresholds("claude", "work")
         == ["failover", "threshold", "claude", "work", "--reset"])
+    #expect(AccountCommand.setOnwardTools(["codex", "grok"]) == ["failover", "tools", "codex", "grok", "--cached"])
+    #expect(AccountCommand.setOnwardTools([]) == ["failover", "tools", "--off"])
 }
 
 @Test @MainActor func accountLoginAndRemovalUseExplicitFlags() {
