@@ -496,14 +496,12 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 	if ps.Usage != nil {
 		for _, w := range ps.Usage.Windows {
 			if accountLimited(cfg, a.ID(), name, w) && (w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
-				r := windowLimitText(w)
 				if w.ResetsAt.IsZero() {
 					open = true
 				} else {
-					r += " for " + Duration(w.ResetsAt.Sub(now))
 					ev.ReadyAt = later(ev.ReadyAt, w.ResetsAt)
 				}
-				ev.Reasons = append(ev.Reasons, r)
+				ev.Reasons = append(ev.Reasons, LimitText(w, now))
 			}
 		}
 	}
@@ -561,11 +559,17 @@ func accountLimited(cfg *config.Config, id tool.ID, name string, w tool.Window) 
 	return !w.ModelScoped() && windowLimited(cfg, id, name, w)
 }
 
-func windowLimitText(w tool.Window) string {
+// LimitText says that a window is at its limit, and for how long when it
+// tells: "7d at 98% for 1h26m".
+func LimitText(w tool.Window, now time.Time) string {
+	text := fmt.Sprintf("%s at %.0f%%", w.Label, w.Percent)
 	if w.PercentUnknown {
-		return w.Label + " limit"
+		text = w.Label + " limit"
 	}
-	return fmt.Sprintf("%s at %.0f%%", w.Label, w.Percent)
+	if !w.ResetsAt.IsZero() {
+		text += " for " + Duration(w.ResetsAt.Sub(now))
+	}
+	return text
 }
 
 func sameAccount(cfg *config.Config, id tool.ID, name string, ps *config.ProfileState, now time.Time) (reason string, until time.Time) {
@@ -575,10 +579,10 @@ func sameAccount(cfg *config.Config, id tool.ID, name string, ps *config.Profile
 	if ps.Usage != nil {
 		for _, w := range ps.Usage.Windows {
 			if accountLimited(cfg, id, name, w) && w.ResetsAt.IsZero() {
-				return windowLimitText(w), time.Time{}
+				return LimitText(w, now), time.Time{}
 			}
 			if accountLimited(cfg, id, name, w) && w.ResetsAt.After(now) && w.ResetsAt.After(until) {
-				reason, until = windowLimitText(w)+" for "+Duration(w.ResetsAt.Sub(now)), w.ResetsAt
+				reason, until = LimitText(w, now), w.ResetsAt
 			}
 		}
 	}
