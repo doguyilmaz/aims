@@ -18,6 +18,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/tool"
+	"github.com/doguyilmaz/aims/internal/tool/codex"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
 
@@ -328,6 +329,9 @@ func (n *onward) supervised(o Options, cfg *config.Config) error {
 	if n.back != nil {
 		o.Args, o.Dir, e.source = n.back.o.Args, n.back.o.Dir, n.back.profile
 		resume.ID, resume.Transcript, resume.Mode = n.back.session, n.back.transcript, n.back.mode
+	} else if codex.OwnSettings(workDir(o)) {
+		// What a folder's hooks do is reviewed before they first run there.
+		resume.TrustHooks = false
 	}
 	args, err := sv.ResumeArgs(bin, o.Args, resume)
 	if err != nil {

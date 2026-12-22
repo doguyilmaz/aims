@@ -126,7 +126,7 @@ The briefs are in `~/.aims/handoffs`, readable by you only. aims deletes them af
 
 ### Codex hooks
 
-Codex stops at "Hooks need review" when a hook is new or changed, for example after a plugin update, and waits for a key. A session aims restarts while you are away would wait there until you come back. Choose **Run Codex hooks when aims restarts a session on its own** in `aims setup` (or `aims setup --trust-hooks`) and aims adds `--dangerously-bypass-hook-trust` to the restarts it makes itself; sessions you start still show the review. The first restart in a folder the session was not started in still shows it. It is off by default and not part of `--all`: hooks run outside Codex's sandbox, and with it on a hook that changed overnight runs without you reviewing it. It is `failover.trustHooks` in `config.json`.
+Codex stops at "Hooks need review" when a hook is new or changed, for example after a plugin update, and waits for a key. A session aims restarts while you are away, or brings to Codex from another tool, would wait there until you come back. Choose **Run Codex hooks when aims restarts a session on its own** in `aims setup` (or `aims setup --trust-hooks`) and aims adds `--dangerously-bypass-hook-trust` to the restarts it makes itself; sessions you start still show the review. The first restart in a folder the session was not started in still shows it, and so does a conversation that comes from another tool to a folder with its own Codex settings (`.codex`, `.agents`, `.mcp.json`). It is off by default and not part of `--all`: hooks run outside Codex's sandbox, and with it on a hook that changed overnight runs without you reviewing it. It is `failover.trustHooks` in `config.json`.
 
 ### Codex folder trust
 

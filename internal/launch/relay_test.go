@@ -63,7 +63,7 @@ func spoke(t *testing.T, cfg *config.Config, id tool.ID, account, session string
 	path = filepath.Join(cfg.Dir(id, account), "projects", "shop", session+".jsonl")
 	if id == "codex" {
 		path = filepath.Join(cfg.Dir(id, account), "sessions", "2026", "06", "01", "rollout-2026-06-01T12-00-00-"+session+".jsonl")
-		fmt.Fprintf(&lines, `{"type":"session_meta","payload":{"id":%q}}`+"\n", session)
+		fmt.Fprintf(&lines, `{"type":"session_meta","payload":{"id":%q,"originator":"codex-tui","thread_source":"user"}}`+"\n", session)
 	}
 	for i, text := range said {
 		at := from.Add(time.Duration(i) * time.Minute)
@@ -779,4 +779,40 @@ func TestConversationGoesThereAndBack(t *testing.T) {
 	}
 	printed := testutil.Read(t, out.Name())
 	has(t, printed, "codex stopped as a\n", "claude interactive as x args=[\"--\"", "claude opens as x [", "claude stopped as x\n", `"resume" "c-a" "--" "continue. This session just restarted`)
+}
+
+// Whatever the setting says, the user reviews what a folder's own hooks do
+// before they first run in Codex.
+func TestMoveKeepsTheReviewOfAFoldersHooks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stands in for codex with a shell script")
+	}
+	o, cfg := relaySetup(t)
+	cfg.Failover.TrustHooks = true
+	const skip = "--dangerously-bypass-hook-trust"
+	bin := filepath.Join(t.TempDir(), "codex")
+	testutil.Write(t, bin, fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *--help*) echo '  --no-daemon'; echo '  %s';; *) exec '%s' \"$@\";; esac\n", skip, os.Getenv("AIMS_CODEX_BIN")))
+	if err := os.Chmod(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AIMS_CODEX_BIN", bin)
+	l := part(o, "claude", "x", "s-1", spoke(t, cfg, "claude", "x", "s-1", now, "Add a cart total", "On it."), false)
+	reviews := func(trail ...leg) bool {
+		t.Helper()
+		n, err := l.handOver(cfg, Onward{ID: "codex", Title: "Codex", Account: "a", Usable: true}, trail)
+		if err != nil || (n.back != nil) != (len(trail) > 0) {
+			t.Fatalf("%+v %v", n, err)
+		}
+		return !strings.Contains(startOf(t, n), skip)
+	}
+	if reviews() {
+		t.Error("reviews the user's own hooks")
+	}
+	testutil.Write(t, filepath.Join(o.Dir, ".codex", "hooks.json"), "{}")
+	if !reviews() {
+		t.Error("runs a folder's hooks without a review")
+	}
+	if reviews(part(o, "codex", "a", "c-1", spoke(t, cfg, "codex", "a", "c-1", now.Add(-time.Hour), "Hello", "Hi."), true)) {
+		t.Error("reviews hooks again where codex ran before")
+	}
 }
