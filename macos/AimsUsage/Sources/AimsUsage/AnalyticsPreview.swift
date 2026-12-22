@@ -90,6 +90,7 @@ extension TokenReport {
                             idx]
                 case "account": name = ["claude/work", "codex/personal", "Unassigned", "Unassigned", "opencode/personal", "Unassigned"][idx]
                 case "session": name = id + "/a51be92f" + String(idx)
+                case "app": name = ["t3-code", "terminal", "Unknown", "Unknown", "Unknown", "Unknown"][idx]
                 case "project":
                     name = preferences.HideProjects ? "Hidden or unknown" : ["aims", "studio", "mobile"][idx % 3]
                 default: name = id

@@ -22,6 +22,16 @@ func key(s string) string {
 }
 
 var modelID = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9.:_/-]{0,99}$")
+var notAppID = regexp.MustCompile("[^a-z0-9]+")
+
+// appIDs are the names Claude Code and Codex give to the ways they are
+// started without another app. Every other app keeps the name it gives itself.
+var appIDs = map[string]string{
+	"cli": "terminal", "codex-cli-rs": "terminal", "codex-tui": "terminal",
+	"sdk-cli": "headless", "codex-exec": "headless",
+	"sdk-ts": "sdk", "sdk-py": "sdk", "codex-sdk-ts": "sdk", "codex-python-sdk": "sdk",
+	"claude-vscode": "vscode", "codex-vscode": "vscode",
+}
 
 func model(s string) string {
 	if !modelID.MatchString(s) {
@@ -39,6 +49,16 @@ func project(s string, hide bool) string {
 		}
 		return r
 	}, filepath.Base(s)) + " · " + hash(s)[:6]
+}
+
+// app is the id of the app that started a conversation, the same for both
+// tools: "T3 Code" and "t3-code" are one app.
+func app(s string) string {
+	id := strings.Trim(notAppID.ReplaceAllString(strings.ToLower(s), "-"), "-")
+	if known := appIDs[id]; known != "" {
+		return known
+	}
+	return strings.Clone(id[:min(len(id), 40)])
 }
 
 // Input is uncached. Reasoning is included in Output. Hour is a subset of Write.
@@ -60,7 +80,7 @@ type record struct {
 	Began       int64   `json:",omitempty"`
 	KiroCredits float64 `json:",omitempty"`
 	Counts
-	Request                                                   string `json:",omitempty"`
+	Request, App                                              string `json:",omitempty"`
 	At                                                        int64
 	ID, Session, Provider, Project, Model, Kind, Turn, Parent string
 	Context, Window                                           int64
@@ -68,6 +88,7 @@ type record struct {
 	Copied                                                    bool `json:",omitempty"` // history a fork took over
 }
 type cursor struct {
+	App                                   string `json:",omitempty"`
 	Session, Project, Model, Turn, Parent string
 	Last                                  Counts
 	LastAt, ForkAt, Epoch                 int64
@@ -193,7 +214,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 	}
 	v := gjson.ParseBytes(data)
 	kind := v.Get("type").Str
-	r := record{Provider: provider, At: timestamp(v.Get("timestamp")), Model: s.Model, Session: s.Session, Project: s.Project, Agent: s.Agent, Turn: s.Turn, Parent: s.Parent}
+	r := record{Provider: provider, At: timestamp(v.Get("timestamp")), Model: s.Model, Session: s.Session, Project: s.Project, Agent: s.Agent, Turn: s.Turn, Parent: s.Parent, App: s.App}
 	switch provider {
 	case "claude":
 		if kind != "assistant" || !v.Get("message.usage").Exists() {
@@ -205,6 +226,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		if from := v.Get("forkedFrom.sessionId").Str; from != "" {
 			r.Session, r.Copied = key(from), true
 		}
+		r.App = app(v.Get("entrypoint").Str)
 		r.Model = v.Get("message.model").Str
 		r.Project = project(v.Get("cwd").Str, hide)
 		r.Agent = v.Get("isSidechain").Bool() || v.Get("agentId").Str != ""
@@ -250,6 +272,7 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 				s.Session = key(p.Get("session_id").Str)
 			}
 			s.Project = project(p.Get("cwd").Str, hide)
+			s.App = app(p.Get("originator").Str)
 			s.Agent = p.Get("source.subagent").Exists()
 			s.Parent = key(p.Get("source.subagent.thread_spawn.parent_thread_id").Str)
 			s.Fork = p.Get("forked_from_id").Str != "" || p.Get("source.subagent.thread_spawn.parent_thread_id").Str != ""

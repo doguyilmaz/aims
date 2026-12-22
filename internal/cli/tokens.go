@@ -103,7 +103,7 @@ func newTokensCmd() *cobra.Command {
 	f.IntVar(&q.Days, "days", 7, "Last N calendar days, including today (1–366)")
 	f.StringVar(&q.EventProvider, "event-provider", "", "Filter account changes independently (--provider by default, all for every provider)")
 	f.IntVar(&q.EventLimit, "event-limit", 200, "Newest account changes in the period (0 for all in range, -1 for the full journal)")
-	f.StringVar(&q.Group, "group", "provider", "provider, model, project, session or account")
+	f.StringVar(&q.Group, "group", "provider", "provider, model, project, session, account or app")
 	f.StringVar(&q.Provider, "provider", "", "Filter token activity by provider")
 	f.BoolVar(&q.Cached, "cached", false, "Use only the existing index")
 	f.BoolVar(&q.Health, "health", false, "Include read-only integration checks")

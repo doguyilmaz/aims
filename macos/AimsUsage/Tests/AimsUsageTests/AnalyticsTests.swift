@@ -33,7 +33,7 @@ import UsageCore
 
 @MainActor @Test func sampleActivityConservesTokensAcrossFilters() {
     for days in [1, 7, 14, 30, 90, 365] {
-        for group in ["provider", "session", "project", "account", "model"] {
+        for group in ["provider", "session", "project", "account", "model", "app"] {
             let r = TokenReport.sample(days: days, group: group, provider: "", preferences: .init(Enabled: true))
             #expect(r.Days.count == days)
             #expect(r.Total.Tokens == r.Groups.map(\.Tokens).reduce(0, +))
@@ -48,10 +48,19 @@ import UsageCore
     #expect(empty.Total.price == "—")
 }
 
+@MainActor @Test func groupsReadAsNames() {
+    for (id, name) in ["t3-code": "T3 Code", "claude-desktop": "Claude Desktop", "vscode": "VS Code", "sdk": "Agent SDK", "terminal": "Terminal", "Unknown": "Unknown"] {
+        #expect(AnalyticsLabel.group(id, by: "app") == name)
+    }
+    #expect(AnalyticsLabel.group("agy", by: "provider") == "Antigravity")
+    #expect(AnalyticsLabel.group("codex/work", by: "account") == "Codex · Work")
+    #expect(AnalyticsLabel.group("claude/claude-opus-5-6", by: "model") == "claude/claude-opus-5-6")
+}
+
 @MainActor @Test func analyticsSearchFindsEachDestination() {
     let catalog = SettingsTopic.catalog(loginItem: false, terminal: true, health: true, updates: false)
     for (term, page) in [
-        ("tokens", SettingsPage.activity), ("forecast", .capacity), ("bütçe", .budgets), ("github issue", .providers),
+        ("tokens", SettingsPage.activity), ("orchestrators", .activity), ("forecast", .capacity), ("bütçe", .budgets), ("github issue", .providers),
     ] {
         #expect(SettingsTopic.matches(term, in: catalog).first?.page == page)
     }

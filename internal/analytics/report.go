@@ -277,6 +277,11 @@ func original(a, b *record) (*record, *record) {
 }
 func group(r record, account, by string) string {
 	switch by {
+	case "app":
+		if r.App == "" {
+			return "Unknown"
+		}
+		return r.App
 	case "account":
 		return account
 	case "session":
@@ -541,7 +546,7 @@ func (q Query) Validate() error {
 	if q.EventLimit < -1 || q.EventLimit > 10000 {
 		return errors.New("event limit must be -1 or 0–10000")
 	}
-	if q.Days < 1 || q.Days > 366 || !slices.Contains([]string{"provider", "model", "project", "session", "account"}, q.Group) {
+	if q.Days < 1 || q.Days > 366 || !slices.Contains([]string{"provider", "model", "project", "session", "account", "app"}, q.Group) {
 		return errors.New("choose 1–366 days and a supported grouping")
 	}
 	providers := []string{"", "claude", "codex", "kiro", "grok", "opencode", "agy"}
