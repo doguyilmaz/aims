@@ -73,8 +73,10 @@ type servers map[string]map[string]any
 type settings struct {
 	servers                     servers
 	allowed, approved, disabled []string
-	trusted, answered           bool
-	permissions                 any
+	// approvesAll: every server of the project's .mcp.json is approved.
+	approvesAll       bool
+	trusted, answered bool
+	permissions       any
 }
 
 func readConfig(path string, dst any) bool {
@@ -109,11 +111,12 @@ func permissionSet(values []string) []string {
 }
 
 type claudeProject struct {
-	MCP      servers  `json:"mcpServers"`
-	Allowed  []string `json:"allowedTools"`
-	Approved []string `json:"enabledMcpjsonServers"`
-	Disabled []string `json:"disabledMcpjsonServers"`
-	Trusted  bool     `json:"hasTrustDialogAccepted"`
+	MCP         servers  `json:"mcpServers"`
+	Allowed     []string `json:"allowedTools"`
+	ApprovesAll bool     `json:"enableAllProjectMcpServers"`
+	Approved    []string `json:"enabledMcpjsonServers"`
+	Disabled    []string `json:"disabledMcpjsonServers"`
+	Trusted     bool     `json:"hasTrustDialogAccepted"`
 }
 
 type claudeConfig struct {
@@ -121,11 +124,26 @@ type claudeConfig struct {
 	Projects map[string]claudeProject `json:"projects"`
 }
 
-func (c claudeConfig) project(dir string) claudeProject {
-	if p, ok := c.Projects[dir]; ok {
-		return p
+// project is what home's sessions know about dir, with the answers about the
+// servers of its .mcp.json, which are in settings files too.
+func (c claudeConfig) project(home, dir string) claudeProject {
+	root := config.ProjectOf(dir)
+	p, ok := c.Projects[dir]
+	if !ok {
+		p = c.Projects[root]
 	}
-	return c.Projects[config.ProjectOf(dir)]
+	paths := []string{filepath.Join(home, "settings.json")}
+	for _, d := range slices.Compact([]string{dir, root}) {
+		paths = append(paths, filepath.Join(d, ".claude", "settings.json"), filepath.Join(d, ".claude", "settings.local.json"))
+	}
+	for _, path := range paths {
+		var s claudeProject
+		if readConfig(path, &s) {
+			p.ApprovesAll = p.ApprovesAll || s.ApprovesAll
+			p.Approved, p.Disabled = slices.Concat(p.Approved, s.Approved), slices.Concat(p.Disabled, s.Disabled)
+		}
+	}
+	return p
 }
 
 func claudeSettings(a tool.Adapter, h tool.Home, dir string) (settings, bool) {
@@ -136,8 +154,8 @@ func claudeSettings(a tool.Adapter, h tool.Home, dir string) (settings, bool) {
 	if !readConfig(a.(tool.MCPConfigLocator).MCPConfigPath(h), &cfg) || !readConfig(filepath.Join(h.Dir, "settings.json"), &prefs) {
 		return settings{}, false
 	}
-	p := cfg.project(dir)
-	s := settings{servers: servers{}, allowed: permissionSet(p.Allowed), approved: permissionSet(p.Approved), disabled: permissionSet(p.Disabled), trusted: p.Trusted, permissions: prefs.Permissions}
+	p := cfg.project(h.Dir, dir)
+	s := settings{servers: servers{}, allowed: permissionSet(p.Allowed), approvesAll: p.ApprovesAll, approved: permissionSet(p.Approved), disabled: permissionSet(p.Disabled), trusted: p.Trusted, permissions: prefs.Permissions}
 	maps.Copy(s.servers, cfg.MCP)
 	maps.Copy(s.servers, p.MCP)
 	return s, true
@@ -210,7 +228,7 @@ func Warnings(cfg *config.Config, a tool.Adapter, from, to, dir string, args []s
 		if !slices.Equal(left.allowed, right.allowed) {
 			notes = append(notes, "allowed tools differ")
 		}
-		if !slices.Equal(left.approved, right.approved) || !slices.Equal(left.disabled, right.disabled) {
+		if left.approvesAll != right.approvesAll || !slices.Equal(left.approved, right.approved) || !slices.Equal(left.disabled, right.disabled) {
 			notes = append(notes, ".mcp.json approvals differ")
 		}
 		project := config.ProjectOf(dir)
@@ -224,7 +242,7 @@ func Warnings(cfg *config.Config, a tool.Adapter, from, to, dir string, args []s
 			notes = append(notes, "cannot inspect project .mcp.json")
 		} else {
 			for _, name := range slices.Sorted(maps.Keys(local.MCP)) {
-				if !slices.Contains(right.approved, name) && !slices.Contains(right.disabled, name) {
+				if !right.approvesAll && !slices.Contains(right.approved, name) && !slices.Contains(right.disabled, name) {
 					notes = append(notes, serverName(name)+" may need project approval")
 				}
 				if !slices.Contains(right.disabled, name) {
