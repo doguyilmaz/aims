@@ -64,6 +64,15 @@ func Quote(sh Shell, v string) string {
 
 var psQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
 
+// In is cmd as typed to run it in dir. Windows PowerShell has no &&.
+func In(sh Shell, dir, cmd string) string {
+	sep := " && "
+	if sh == PowerShell {
+		sep = "; "
+	}
+	return "cd " + Quote(sh, dir) + sep + cmd
+}
+
 func set(sh Shell, k, v string) string {
 	switch sh {
 	case PowerShell:

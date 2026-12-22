@@ -68,6 +68,20 @@ func Capture(cfg *config.Config, a tool.Adapter, from, to, id, path string) *Con
 	return c
 }
 
+// At pins the same file at path, where Relocate put it.
+func (c *Conversation) At(cfg *config.Config, a tool.Adapter, name, path string) *Conversation {
+	root := fsx.Real(filepath.Join(cfg.Dir(a.ID(), name), a.Layout().TranscriptDir))
+	rel, err := filepath.Rel(root, fsx.Real(path))
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
+	moved := &Conversation{ID: c.ID, file: c.file, relative: rel}
+	if !moved.Available(cfg, a, name) {
+		return nil
+	}
+	return moved
+}
+
 func (c *Conversation) Available(cfg *config.Config, a tool.Adapter, name string) bool {
 	root := filepath.Join(cfg.Dir(a.ID(), name), a.Layout().TranscriptDir)
 	path := filepath.Join(root, c.relative)

@@ -172,8 +172,9 @@ func Notify(msg string) {
 
 // resetModes turns off what a full-screen tool may leave on:
 // the alternate screen, hidden cursor, bracketed paste, focus and mouse
-// reporting, the kitty keyboard protocol, colours.
-const resetModes = "\x1b[?1049l\x1b[?25h\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[<u\x1b[0m\r\n"
+// reporting, the kitty keyboard protocol, colours. Leaving the alternate
+// screen can put the cursor back above the tool's last lines, so those go too.
+const resetModes = "\x1b[?1049l\x1b[?25h\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[<u\x1b[0m\r\n\x1b[J"
 
 // Stop asks the tool to quit, kills it after grace, and puts the terminal
 // back the way it was before the tool started: a tool stopped from outside

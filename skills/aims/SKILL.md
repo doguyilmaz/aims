@@ -63,6 +63,7 @@ Otherwise use the CLI:
 | Switch the account for new sessions in this project | `aims use work` (every tool) or `aims use claude work`; `--global` for every folder |
 | The current account hit its limit | `aims failover claude` (marks it; new sessions use the next one) |
 | Move this session's conversation now | `aims move work` (only in a session aims moves) |
+| Go on with a conversation in another project folder | `aims move <pid or conversation id> ../web --check` shows what it loads there; without `--check` it moves. Inside the session the user runs `!aims move ../web`. Unsent text is lost. |
 | Running sessions and what they do | `aims sessions` (`--json`; never shows prompts); move one from outside with `aims move --session <pid> work` |
 | Undo a wrong mark | `aims clear claude [profile]` |
 | Move earlier or later at a limit | `aims failover threshold --5h 90 --7d 98` (every account) or `aims failover threshold claude work --5h 80` |

@@ -8,6 +8,9 @@ struct SessionsSection: View {
     let report: TokenReport?
     @State private var page = 0
     @State private var pendingMove: PendingMove?
+    @State private var choosesFolder = false
+    @State private var folderSession: SessionStatus?
+    @State private var folderMove: PendingFolderMove?
 
     var body: some View {
         if !sessions.sessions.isEmpty {
@@ -35,7 +38,11 @@ struct SessionsSection: View {
                         SessionRow(
                             session: session, sessions: sessions, now: context.date,
                             reading: report?.reading(for: session, preview: sessions.readOnly),
-                            requestMove: { pendingMove = PendingMove(session: session, to: $0) })
+                            requestMove: { pendingMove = PendingMove(session: session, to: $0) },
+                            requestFolder: {
+                                folderSession = session
+                                choosesFolder = true
+                            })
                     }
                     if visible.last > 0 && visible.range.count < visible.heightInRows {
                         Color.clear.frame(height: CGFloat(visible.heightInRows - visible.range.count) * 42 - 8)
@@ -52,6 +59,21 @@ struct SessionsSection: View {
                 Button("Cancel", role: .cancel) {}
             } message: { move in
                 Text(Self.moveExplanation(move.session, to: move.to))
+            }
+            .fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder]) { result in
+                guard let session = folderSession, case .success(let folder) = result else { return }
+                Task {
+                    guard let change = await sessions.preview(session, in: folder.path) else { return }
+                    folderMove = PendingFolderMove(session: session, change: change)
+                }
+            }
+            .fileDialogMessage("Choose the folder this conversation goes on in.")
+            .fileDialogConfirmationLabel("Choose")
+            .fileDialogDefaultDirectory(folderSession?.dir.map { URL(filePath: $0).deletingLastPathComponent() })
+            .sheet(item: $folderMove) { pending in
+                FolderMoveSheet(session: pending.session, change: pending.change) { notes in
+                    Task { await sessions.move(pending.session, by: pending.change, copying: notes) }
+                }
             }
         }
     }
@@ -83,12 +105,19 @@ private struct PendingMove: Equatable {
     let to: String
 }
 
+private struct PendingFolderMove: Identifiable {
+    let session: SessionStatus
+    let change: FolderMove
+    var id: String { "\(session.pid) \(change.to)" }
+}
+
 private struct SessionRow: View {
     let session: SessionStatus
     let sessions: SessionsModel
     let now: Date
     let reading: TokenReport.Session?
     let requestMove: (String) -> Void
+    let requestFolder: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 7) {
@@ -163,6 +192,8 @@ private struct SessionRow: View {
                         }.disabled(!account.usable || sessions.readOnly)
                     }
                 }.disabled(sessions.error != nil || session.state == .moving || sessions.moving.contains(session.pid))
+                Button("Move to Folder…", action: requestFolder).disabled(!sessions.canChangeFolder(of: session))
+                    .help(session.canChangeFolder ? "" : "An older aims started this session. Restart it to change its folder.")
             }
         } label: {
             UsageControlSymbol(icon: .more).frame(width: 20, height: 20).foregroundStyle(.secondary)
@@ -202,7 +233,7 @@ struct SessionStateChip: View {
     }
 
     static func label(_ session: SessionStatus, now: Date, asking: Bool = false) -> (String, Color) {
-        if asking { return ("Asking…", .blue) }
+        if asking && session.state != .moving { return ("Asking…", .blue) }
         switch session.mode {
         case .pinned: return ("Pinned", .blue)
         case .unwatched, .other: return ("Auto off", .secondary)
@@ -219,8 +250,10 @@ struct SessionStateChip: View {
             }
             return (label, .orange)
         case .moving:
-            if let to = session.moving?.to, to != session.profile { return ("Moving to \(to)", .blue) }
-            return ("Restarting", .blue)
+            let account = session.moving.map(\.to).flatMap { $0 == session.profile || $0.isEmpty ? nil : $0 }
+            let folder = session.moving?.dir.map(FolderMoveSheet.name)
+            let to = [account, folder].compactMap(\.self).joined(separator: " in ")
+            return (to.isEmpty ? "Restarting" : "Moving to \(to)", .blue)
         case .other(let raw): return (raw.prefix(1).uppercased() + raw.dropFirst(), .secondary)
         case nil: return ("Auto", .secondary)
         }

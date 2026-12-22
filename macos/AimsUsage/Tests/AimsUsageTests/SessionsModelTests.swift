@@ -48,6 +48,61 @@ private let statusJSON = #"""
     #expect(model.moving.isEmpty)
 }
 
+private let folderMoveJSON = #"""
+    {"from":"/src/api","to":"/src/web","drops":[],"loads":[],"warnings":[],"memory":["deploy-order","style"]}
+    """#
+
+@MainActor @Test func aFolderMoveIsPreviewedThenAskedFor() async throws {
+    var moves: [[String]] = []
+    let movable = sessionsJSON.replacingOccurrences(of: #""state":"idle""#, with: #""state":"idle","canChangeFolder":true"#)
+    var reads = 0
+    let model = SessionsModel(pause: .zero) { arguments in
+        switch arguments.first {
+        case "move":
+            moves.append(arguments)
+            return Data(folderMoveJSON.utf8)
+        case "status": return Data(statusJSON.utf8)
+        default:
+            reads += 1
+            let state = reads < 4 ? movable : reads < 6
+                ? movable.replacingOccurrences(of: #""state":"idle""#, with: #""state":"moving","moving":{"to":"personal","why":"asked","dir":"/src/web"}"#)
+                : movable.replacingOccurrences(of: #""state":"idle""#, with: #""state":"idle","dir":"/src/web""#)
+            return Data(state.utf8)
+        }
+    }
+    await model.load()
+    let session = try #require(model.sessions.first)
+    #expect(model.canChangeFolder(of: session) && !model.canChangeFolder(of: model.sessions[1]))
+    let change = try #require(await model.preview(session, in: "/src/web"))
+    #expect(moves == [["move", "4242", "/src/web", "--check", "--json"]])
+    #expect(change.memory == ["deploy-order", "style"])
+    await model.move(session, by: change, copying: ["style"])
+    #expect(moves.last == ["move", "4242", "/src/web", "--json", "--notes", #""style""#])
+    #expect(model.sessions.first?.dir == "/src/web" && reads == 6, "looks until the session has moved")
+    #expect(model.moving.isEmpty && model.moveErrors.isEmpty)
+}
+
+@MainActor @Test func aRefusedFolderMoveSaysWhyAndAnOlderSessionIsNotAsked() async throws {
+    var moves = 0
+    var json = sessionsJSON
+    let model = SessionsModel { arguments in
+        switch arguments.first {
+        case "move":
+            moves += 1
+            throw CocoaError(.fileReadUnknown)
+        case "status": return Data(statusJSON.utf8)
+        default: return Data(json.utf8)
+        }
+    }
+    await model.load()
+    #expect(await model.preview(model.sessions[0], in: "/src/web") == nil)
+    #expect(moves == 0)
+    json = sessionsJSON.replacingOccurrences(of: #""state":"idle""#, with: #""state":"idle","canChangeFolder":true"#)
+    await model.load()
+    #expect(await model.preview(model.sessions[0], in: "/src/web") == nil)
+    #expect(moves == 1 && model.moveErrors[4242] != nil && model.moving.isEmpty)
+}
+
 @MainActor @Test func thePreviewChangesNothingAndReadsAsFresh() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -71,6 +126,13 @@ private let statusJSON = #"""
     #expect(
         chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .moving, moving: .init(to: "b", why: "limit")))
             == "Moving to b")
+    func moving(_ to: SessionStatus.Moving?) -> String {
+        chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .moving, moving: to))
+    }
+    #expect(moving(nil) == "Restarting")
+    #expect(moving(.init(to: "a", why: "hold")) == "Restarting")
+    #expect(moving(.init(to: "a", why: "asked", dir: "/src/web")) == "Moving to web")
+    #expect(moving(.init(to: "b", why: "limit", dir: "/src/web")) == "Moving to b in web")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .waiting, waiting: .init(on: "b", at: nil))) == "Waits for b")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .watched, state: .waiting, waiting: .init(on: "a", at: nil))) == "Waits")
     #expect(chip(.init(pid: 1, tool: "claude", profile: "a", mode: .pinned)) == "Pinned")

@@ -57,6 +57,17 @@ aims codex@work resume --last   # Codex
 
 `aims failover claude --resume` combines the switch and the continue.
 
+## Continuing in another folder
+
+A conversation that turns out to belong in another project goes on there, with that project's instructions, settings, MCP servers and memory:
+
+```bash
+aims move ../web          # inside the session (!aims move ../web in Claude Code)
+aims move 4242 ../web     # from anywhere else, by its pid in aims sessions
+```
+
+aims shows what changes first. See [Move to another folder](../commands#move-to-another-folder).
+
 ## Pinning one terminal
 
 Sometimes one terminal should stay on one account while others follow the active one:

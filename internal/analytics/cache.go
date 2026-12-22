@@ -323,6 +323,44 @@ func activity(ctx context.Context, cfg *config.Config, q Query, now time.Time, o
 	return nil
 }
 
+// A log moved to another folder is the same file with the same content.
+// Its entry goes along, so it isn't also kept as one whose source is gone.
+func followMoves(sources []source, idx index, present map[string]bool) bool {
+	gone := map[string][]string{}
+	for id, s := range idx {
+		if !present[id] && s.Offset > 0 && s.Guard != "" {
+			k := s.sourceProvider() + s.Identity
+			gone[k] = append(gone[k], id)
+		}
+	}
+	moved := false
+	for _, src := range sources {
+		if idx[src.id] != nil {
+			continue
+		}
+		for _, id := range gone[src.provider+identity(src.info)] {
+			s := idx[id]
+			if s == nil || s.Offset > src.info.Size() || !guarded(src.name, s) {
+				continue
+			}
+			idx[src.id] = s
+			delete(idx, id)
+			moved = true
+			break
+		}
+	}
+	return moved
+}
+
+func guarded(name string, s *stream) bool {
+	f, err := os.Open(name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return guard(f, s.Offset) == s.Guard
+}
+
 // Persist progress after complete sources or guarded JSONL record boundaries.
 // A cancelled import leaves a marker so cached reads cannot imply completeness.
 func importSources(ctx context.Context, sources []source, idx index, hide bool, st *Stats, migrate bool, now time.Time, interval time.Duration) (result error) {
@@ -332,7 +370,7 @@ func importSources(ctx context.Context, sources []source, idx index, hide bool, 
 		present[src.id] = true
 	}
 	cutoff := now.AddDate(0, 0, -367).UnixMilli()
-	dirty := migrate
+	dirty := followMoves(sources, idx, present) || migrate
 	for id, s := range idx {
 		if present[id] {
 			continue

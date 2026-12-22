@@ -392,8 +392,15 @@ func sessionState(s *Styles, o profiles.OpenSession) string {
 		}
 		return s.Warn.Render("waiting for a reset")
 	case profiles.Moving:
-		if o.Moving != nil && o.Moving.To != "" && o.Moving.To != o.Profile {
-			return s.Accent.Render("moving to " + o.Moving.To)
+		var to []string
+		if m := o.Moving; m != nil && m.To != "" && m.To != o.Profile {
+			to = append(to, m.To)
+		}
+		if m := o.Moving; m != nil && m.Dir != "" {
+			to = append(to, fsx.Brief(m.Dir))
+		}
+		if len(to) > 0 {
+			return s.Accent.Render("moving to " + strings.Join(to, " in "))
 		}
 		return s.Accent.Render("restarting")
 	}

@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/links"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/profiles"
@@ -42,6 +43,10 @@ type Options struct {
 	ExtraEnv []string
 	// Notify receives progress messages ("skipping work: limited for 2h").
 	Notify func(level Level, msg string)
+
+	// project is the folder whose account order a supervised session keeps
+	// when its tool changes folders by itself.
+	project string
 }
 
 // Level grades a Notify message.
@@ -187,7 +192,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 				return supervise(ctx, o, sv, bin, name)
 			}
 			if session {
-				profiles.Track(profiles.OpenSession{Tool: a.ID(), Profile: name, Mode: mode, Dir: workDir(o), Started: time.Now()})
+				profiles.Track(profiles.OpenSession{Tool: a.ID(), Profile: name, Mode: mode, Dir: sessionDir(o), Started: time.Now()})
 			}
 			env, err := sessionEnv(o, cfg, name)
 			if err != nil {
@@ -311,6 +316,9 @@ func sessionEnv(o Options, cfg *config.Config, name string) ([]string, error) {
 	}
 	env, dropped := profiles.Env(cfg, a, name, os.Environ())
 	env = append(strip(env, o.StripEnv), o.ExtraEnv...)
+	if o.Dir != "" {
+		env = append(env, "PWD="+o.Dir)
+	}
 	if len(dropped) > 0 {
 		o.say(Info, "ignoring %s from your shell so the %q login is used", strings.Join(dropped, ", "), name)
 	}
@@ -428,6 +436,25 @@ func workDir(o Options) string {
 	}
 	dir, _ := os.Getwd()
 	return dir
+}
+
+// sessionDir is where the tool works at first, which its args can name.
+func sessionDir(o Options) string {
+	if r, ok := o.Tool.(tool.Relocator); ok {
+		return r.WorkDir(workDir(o), o.Args)
+	}
+	return workDir(o)
+}
+
+// startIn is o with the tool started in dir; other tells whether that is
+// another folder than o's.
+func startIn(o Options, dir string) (there Options, other bool) {
+	r, ok := o.Tool.(tool.Relocator)
+	if !ok || fsx.Real(dir) == fsx.Real(sessionDir(o)) {
+		return o, false
+	}
+	o.Args, o.Dir = r.FolderArgs(o.Args, workDir(o), dir), dir
+	return o, true
 }
 
 // failureText names a failure in a sentence: "hit its usage limit".

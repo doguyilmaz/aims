@@ -153,6 +153,9 @@ type SessionEvent struct {
 	Lost bool `json:"lost,omitempty"`
 	// Mode is the conversation's permission mode, when the tool says.
 	Mode string `json:"mode,omitempty"`
+	// Dir is the folder the conversation works in, once this run has shown
+	// it: the tool's own commands can change it.
+	Dir string `json:"dir,omitempty"`
 }
 
 // Hooker reads what a tool passes to the hook `aims hook <tool>`.
@@ -191,6 +194,30 @@ type FolderTruster interface {
 	// TrustArgs are put before the restart's args, with the home it restarts
 	// in and the working directory.
 	TrustArgs(h Home, dir string, args []string) ([]string, error)
+}
+
+// Relocator is a tool whose conversations can go on in another folder.
+type Relocator interface {
+	// Conversation is the file conversation id is saved in under home, ""
+	// when there is none or more than one.
+	Conversation(home, id string) string
+	// Folder is where the conversation in transcript last ran, "" when it
+	// does not say.
+	Folder(transcript string) string
+	// OpenIn names a running process that has conversation id open, "" when
+	// home knows of none.
+	OpenIn(home, id string) string
+	// Relocate makes transcript a conversation of dir and returns its path.
+	Relocate(transcript, dir string) (string, error)
+	// ResumeID is the args that open conversation id.
+	ResumeID(id string) []string
+	// WorkDir is the folder a run of args started in dir works in.
+	WorkDir(dir string, args []string) string
+	// FolderArgs rewrites the args of a run started in from for one in to.
+	FolderArgs(args []string, from, to string) []string
+	// Notes is the folder of the memory notes sessions in dir share, "" when
+	// the tool keeps none by project.
+	Notes(home, dir string) string
 }
 
 // FreeProber is a tool whose Probe spends nothing, so aims asks it whenever

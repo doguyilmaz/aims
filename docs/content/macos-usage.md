@@ -122,7 +122,7 @@ The overview lists sessions launched with `aims claude` or `aims codex`. Click t
 
 - **Status** shows the account, folder, start time, last activity and whether the session is running, idle, waiting for a reset, moving, pinned or using **Auto off**.
 - **Tokens** cover verified activity since this launch, including account switches. Resuming in a new process starts a new count. Child agents count separately. A star marks partial attribution. Hover for the exact count and last record. Aims hides the count without verified data.
-- **Session menu** offers **Reveal Folder** and, once Aims knows the conversation, **Copy Resume Command**. For supervised sessions, **Move to…** asks for confirmation and restarts the tool on another account when idle. **Send or save any draft first. Moving loses unsent text.**
+- **Session menu** offers **Reveal Folder** and, once Aims knows the conversation, **Copy Resume Command**. For supervised sessions, **Move to…** asks for confirmation and restarts the tool on another account when idle. **Move to Folder…** continues the conversation in another project: choose the folder, check which instructions, settings, MCP servers and memory notes change, and pick the notes to copy. **Send or save any draft first. Moving loses unsent text.**
 
 The app reads `aims sessions --json` locally on open and every 15 seconds while visible. A failed refresh keeps the previous list and disables moves until the next successful read. The app cannot terminate sessions.
 

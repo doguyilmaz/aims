@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/profiles"
+	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
@@ -86,8 +88,21 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	started := time.Now()
 	args := o.Args
 	// asked is the profile `aims move` asked for; held is the one it moved
-	// to, which the conversation stays on while it works.
-	var asked, held string
+	// to, which the conversation stays on while it works. folder is the one
+	// it asked to go on in.
+	var asked, held, folder string
+	relocator, _ := a.(tool.Relocator)
+	// at is the folder the conversation works in. The tool's own commands can
+	// change it; a folder that stays keeps the user's spelling.
+	at := sessionDir(o)
+	worksIn := func(dir string) {
+		if dir != "" && fsx.Real(dir) != fsx.Real(at) {
+			at = dir
+		}
+	}
+	o.project = o.Dir
+	// parked is the reset a conversation waited for when it changed folders.
+	var parked *profiles.Pick
 	// avoid: accounts that failed here without a mark other sessions see.
 	avoid := unmarked{}
 	// probed is when a session waiting for a reset last asked the provider.
@@ -109,12 +124,12 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			session = ""
 		}
 		tracker.Publish(profiles.OpenSession{
-			Tool: a.ID(), Profile: name, Mode: profiles.Watched, Dir: workDir(o), Started: started, RunDir: dir,
-			State: state, Waiting: waiting, Moving: moving, Conversation: session,
+			Tool: a.ID(), Profile: name, Mode: profiles.Watched, Dir: at, Started: started, RunDir: dir,
+			State: state, Waiting: waiting, Moving: moving, Conversation: session, CanChangeFolder: relocator != nil,
 		})
 	}
 	for launch := 1; ; launch++ {
-		cfg, err := config.LoadIn(o.Dir)
+		cfg, err := config.LoadIn(o.project)
 		if err != nil {
 			return Result{Code: 1, Profile: name}, err
 		}
@@ -167,6 +182,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 
 		var session, transcript, mode string
+		// saved is the transcript once it exists.
+		var saved string
 		ambiguous, unconfirmed := false, false
 		var warnedFor string
 		// The first confirmed ID can arrive after an entire turn. Its earliest
@@ -188,7 +205,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], revision, started, from)
 			transition = "resume"
 		}
-		var wake *profiles.Pick
+		wake := parked
+		parked = nil
 		var carry []tool.SessionEvent
 		running := false // a turn is under way: no move that is not forced
 		lastEvent := time.Now()
@@ -201,6 +219,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		ticker := time.NewTicker(pollEvery)
 		var next, prompt, why, revive string
 		var moveWhy profiles.MoveWhy
+		var there Options
+		var entering bool
+		var resuming tool.Resume
 		var resume []string
 		confirm := func(ev tool.SessionEvent) error {
 			if expected == nil {
@@ -212,6 +233,20 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			_ = os.Remove(filepath.Join(dir, tool.ExpectedFile))
 			expected = nil
 			return nil
+		}
+		// locate finds the transcript again when the tool filed it elsewhere,
+		// with the folder it changed to.
+		locate := func() {
+			switch {
+			case fsx.Stat(transcript) != nil:
+				saved = transcript
+			case relocator != nil && saved != "" && saved == transcript:
+				saved = ""
+				if path := relocator.Conversation(cfg.Dir(a.ID(), name), session); path != "" {
+					transcript, saved = path, path
+					worksIn(relocator.Folder(path))
+				}
+			}
 		}
 		finish := func() (Result, error) {
 			code := child.Code()
@@ -229,12 +264,14 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					if ev.Transcript != "" {
 						transcript = ev.Transcript
 					}
+					worksIn(ev.Dir)
 				}
+				locate()
 				if expected != nil {
 					return Result{Code: 1, Profile: name}, fmt.Errorf("%s: exited before confirming conversation %s on %s (original profile: %s)", a.ID(), expected.ID, name, source)
 				}
 				if fi := fsx.Stat(transcript); code == 0 && a.ID() == "claude" && tool.ValidSessionID(session) && fi != nil && fi.Mode().IsRegular() && fi.Size() > 0 {
-					printClaudeResume(o, cfg, name, session, hookSettings)
+					printClaudeResume(o, cfg, name, at, session, hookSettings)
 				}
 			}
 			return Result{Code: code, Profile: name}, nil
@@ -251,14 +288,19 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				o.tell(Warn, "%s: resume on %s is still unconfirmed; check for a login or approval prompt", a.ID(), name)
 				unconfirmed = true
 			}
-			if to := takeMove(dir); to != "" {
+			evs := append(carry, poll()...)
+			// Read after the events: a turn that ended on a limit takes along
+			// what was asked for during it.
+			if to := takeRequest(dir, FolderFile); to != "" {
+				folder = to
+			}
+			if to := takeRequest(dir, MoveFile); to != "" {
 				if validMove(a.ID(), name, to) {
 					asked = to
 				} else {
 					o.tell(Warn, "%s: move cancelled; check the target profile and shared history (aims doctor --handoff)", a.ID())
 				}
 			}
-			evs := append(carry, poll()...)
 			carry, next, prompt, why = nil, "", "", ""
 			var heldFor, heldPrompt string
 			for _, ev := range evs {
@@ -291,6 +333,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				if ev.Mode != "" {
 					mode = ev.Mode
 				}
+				worksIn(ev.Dir)
 				switch {
 				case ev.Lost:
 					o.tell(Warn, "%s: another conversation in this folder could be this session's; it does not move at a limit", a.ID())
@@ -320,6 +363,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					probeEvery, early = waitProbe, false
 				}
 			}
+			locate()
 			// While the session sits idle, accounts can come back (a reset,
 			// aims clear): look again now and then.
 			if !running && session != "" && wake == nil && next == "" && time.Since(checked) >= recheck {
@@ -390,6 +434,22 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				next, why = chosen, chosenWhy
 				moveWhy = profiles.MoveHold
 			}
+			// A folder asked for goes along with any restart, or makes one.
+			switch {
+			case folder == "":
+			case relocator == nil || !isDir(folder):
+				o.tell(Warn, "%s: move cancelled; there is no folder %s", a.ID(), fsx.Tildify(folder))
+				folder = ""
+			case fsx.Real(folder) == fsx.Real(at):
+				folder = ""
+			}
+			switch goes := "moving this conversation to " + fsx.Tildify(folder) + ", as asked"; {
+			case folder == "":
+			case next != "":
+				why += "; " + goes
+			case !running && session != "":
+				next, why, moveWhy = name, goes, profiles.MoveAsked
+			}
 			// With hooks, a move aims chose waits for the user's next
 			// prompt, which the hook holds and the move takes along.
 			if gated && chosen != "" && !running && next == "" && fsx.Stat(filepath.Join(dir, tool.HoldFile)) == nil && handoff.Capture(cfg, a, name, chosen, session, transcript) == nil {
@@ -400,10 +460,17 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				chosen = ""
 			}
 			hold(dir, gated && chosen != "" && !running && next == "", chosen)
-			if next == "" || session == "" || (next == name && prompt == "") {
+			if next == "" || session == "" || (next == name && prompt == "" && folder == "") {
 				continue
 			}
 			cancelMove := func(reason string) {
+				if folder != "" {
+					folder = ""
+					o.tell(Warn, "%s: %s; staying in %s", a.ID(), reason, fsx.Tildify(at))
+					if next == name && prompt == "" {
+						return
+					}
+				}
 				if heldFor != "" {
 					reason += ". Your message was not sent; please resend it"
 				}
@@ -417,14 +484,21 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				cancelMove("cannot identify the conversation")
 				continue
 			}
+			there, entering = startIn(o, cmp.Or(folder, at))
+			if !isDir(sessionDir(there)) {
+				cancelMove("the folder it works in is gone")
+				continue
+			}
 			var err error
-			resume, err = sv.ResumeArgs(bin, o.Args, tool.Resume{ID: session, Prompt: prompt, Transcript: transcript, Mode: mode, TrustHooks: cfg.Failover.TrustHooks})
+			// What a folder's hooks do is reviewed before they first run there.
+			resuming = tool.Resume{ID: session, Prompt: prompt, Transcript: transcript, Mode: mode, TrustHooks: cfg.Failover.TrustHooks && !entering}
+			resume, err = sv.ResumeArgs(bin, there.Args, resuming)
 			if err != nil {
 				cancelMove("cannot build a resume command")
 				continue
 			}
 			// Recheck after reading the CLI's options, while the owner is still alive.
-			current, err := config.LoadIn(o.Dir)
+			current, err := config.LoadIn(o.project)
 			if err != nil || !handoff.SameProfiles(cfg, current, a.ID(), name, next) {
 				cancelMove("profile changed during the session")
 				continue
@@ -439,14 +513,14 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				continue
 			}
 			if next != name {
-				if warnings := handoff.Warnings(current, a, name, next, workDir(o), resume); len(warnings) > 0 {
+				if warnings := handoff.Warnings(current, a, name, next, workDir(there), resume); len(warnings) > 0 {
 					o.tell(Warn, "%s/%s: %s", a.ID(), next, strings.Join(warnings, "; "))
 				}
 			}
 			// An idle move must not interrupt a prompt sent during preflight.
 			if heldFor == "" && prompt == "" {
 				if carry = poll(); len(carry) > 0 {
-					if moveWhy == profiles.MoveAsked {
+					if moveWhy == profiles.MoveAsked && next != name {
 						asked = next
 					}
 					continue
@@ -462,12 +536,15 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			if prompt == continuePrompt {
 				revive = session
 			}
+			if next == name && prompt == "" {
+				parked = wake
+			}
 			expected, source, prepared = proof, name, current
 			early = sooner
 			break watch
 		}
 		ticker.Stop()
-		publish(name, dir, session, profiles.Moving, nil, &profiles.MovingTo{To: next, Why: moveWhy})
+		publish(name, dir, session, profiles.Moving, nil, &profiles.MovingTo{To: next, Why: moveWhy, Dir: folder})
 		child.Stop(stopGrace)
 		ownership.Close()
 		transition = string(moveWhy)
@@ -476,7 +553,27 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			return Result{Code: 1, Profile: name}, fmt.Errorf("%s: conversation %s changed while stopping %s; cancelled restart", a.ID(), session, name)
 		}
 		o.tell(Info, "%s: %s", a.ID(), why)
-		if t, ok := sv.(tool.FolderTruster); ok {
+		if folder != "" {
+			path, err := relocator.Relocate(resuming.Transcript, folder)
+			if err != nil {
+				o.tell(Warn, "%s: could not move this conversation to %s: %v; it goes on in %s", a.ID(), fsx.Tildify(folder), err, fsx.Tildify(at))
+				there, entering = startIn(o, at)
+				resuming.TrustHooks = cfg.Failover.TrustHooks && !entering
+				if resume, err = sv.ResumeArgs(bin, there.Args, resuming); err != nil {
+					return Result{Code: 1, Profile: name}, err
+				}
+			} else {
+				if moved := expected.At(cfg, a, next, path); moved != nil {
+					expected = moved
+				}
+				at, there.project = folder, folder
+			}
+			folder = ""
+		}
+		o = there
+		// Whether to trust a folder the tool did not start in before is the
+		// user's to answer.
+		if t, ok := sv.(tool.FolderTruster); ok && !entering {
 			trust, err := t.TrustArgs(profiles.Home(cfg, a, next), workDir(o), resume)
 			if err != nil {
 				o.tell(Warn, "%s: %v; the restart may stop to ask whether to trust this folder", a.ID(), err)
@@ -494,12 +591,15 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 
 // Claude's exit command can include the generated --settings path. Build
 // aims' hint from the caller's original options, before Watch adds that path.
-func printClaudeResume(o Options, cfg *config.Config, profile, session, hookSettings string) {
+func printClaudeResume(o Options, cfg *config.Config, profile, dir, session, hookSettings string) {
 	command := "aims claude"
 	if len(profiles.Apart(cfg, o.Tool.ID(), profile)) > 0 {
 		command += "@" + profile
 	}
 	command += " --resume " + session
+	if wd, err := os.Getwd(); err == nil && fsx.Real(dir) != fsx.Real(wd) {
+		command = shell.In(shell.Detect(), dir, command)
+	}
 	for i, arg := range o.Args {
 		if arg == "--" {
 			break
@@ -544,7 +644,7 @@ func (u unmarked) names() []string {
 // this session off the profile instead.
 func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked) (next, prompt, why string, wake *profiles.Pick) {
 	a := o.Tool
-	cfg, err := config.LoadIn(o.Dir)
+	cfg, err := config.LoadIn(o.project)
 	if err != nil {
 		return "", "", "", nil
 	}
@@ -612,7 +712,7 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 // or, with live, the provider saying so now.
 func onWait(ctx context.Context, o Options, name string, live bool, avoid []string) profiles.Pick {
 	a := o.Tool
-	cfg, err := config.LoadIn(o.Dir)
+	cfg, err := config.LoadIn(o.project)
 	if err != nil {
 		return profiles.Pick{}
 	}
@@ -651,7 +751,7 @@ func waitAt(pick profiles.Pick) string {
 // conversation is not moved off a usable account because another one now
 // resets sooner, so it does not bounce as reset times change.
 func onStop(ctx context.Context, o Options, name, held string, avoid []string) (next, why string) {
-	cfg, err := config.LoadIn(o.Dir)
+	cfg, err := config.LoadIn(o.project)
 	if err != nil {
 		return "", ""
 	}
@@ -677,18 +777,27 @@ func onStop(ctx context.Context, o Options, name, held string, avoid []string) (
 	return pick.Name, pick.Name + " works again; this conversation goes back to it"
 }
 
-// MoveFile is the request `aims move` leaves in a run's directory.
-const MoveFile = "move"
+// MoveFile and FolderFile are the requests `aims move` leaves in a run's
+// directory: the profile, or the folder, the conversation is to go on in.
+const (
+	MoveFile   = "move"
+	FolderFile = "folder"
+)
 
-// takeMove returns and removes the profile `aims move` asked for.
-func takeMove(dir string) string {
-	path := filepath.Join(dir, MoveFile)
+func isDir(path string) bool {
+	fi := fsx.Stat(path)
+	return fi != nil && fi.IsDir()
+}
+
+// takeRequest returns and removes what `aims move` asked for in file.
+func takeRequest(dir, file string) string {
+	path := filepath.Join(dir, file)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
 	_ = os.Remove(path)
-	return strings.TrimSpace(string(b))
+	return strings.TrimSuffix(string(b), "\n")
 }
 
 // selfPath is how the session's hooks start aims: through PATH's link when

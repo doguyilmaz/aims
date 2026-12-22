@@ -383,6 +383,26 @@ func TestCapacityKeepsHeldMeterProfilesOutOfRanking(t *testing.T) {
 	}
 }
 
+func TestCodexTurnsCountInTheirFolder(t *testing.T) {
+	for _, hide := range []bool{false, true} {
+		s := &stream{}
+		add := func(kind, payload string) {
+			s.parse([]byte(fmt.Sprintf(`{"type":%q,"timestamp":"2026-11-01T02:03:05Z","payload":%s}`, kind, payload)), "codex", hide)
+		}
+		usage := func(id string) {
+			add("token_usage_record", fmt.Sprintf(`{"response_id":%q,"usage":{"input_tokens":80,"output_tokens":10,"total_tokens":90}}`, id))
+		}
+		add("session_meta", `{"id":"session","cwd":"/src/api"}`)
+		add("turn_context", `{"turn_id":"a"}`)
+		usage("one")
+		add("turn_context", `{"turn_id":"b","cwd":"/src/web"}`)
+		usage("two")
+		if len(s.Rows) != 2 || s.Rows[0].Project != project("/src/api", hide) || s.Rows[1].Project != project("/src/web", hide) || s.Rows[0].Session != s.Rows[1].Session {
+			t.Fatal(hide, s.Rows)
+		}
+	}
+}
+
 func TestCodexCompactionContextSizeIsNotAnotherRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string

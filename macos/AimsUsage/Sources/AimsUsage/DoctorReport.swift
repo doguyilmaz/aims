@@ -137,7 +137,7 @@ struct DoctorReport: Decodable {
 
             var actionTitle: String { "Update" }
             var command: String {
-                ([executable] + arguments).map(AccountTerminalCommand.quote).joined(separator: " ")
+                ([executable] + arguments).map(Shell.quote).joined(separator: " ")
             }
 
             private static func precedence(_ version: String) -> (String, [Substring]) {

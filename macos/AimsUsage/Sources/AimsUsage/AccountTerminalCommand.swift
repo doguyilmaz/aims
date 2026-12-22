@@ -11,9 +11,9 @@ struct AccountTerminalCommand {
         let environment = try UsageEnvironment.make(
             base: ProcessInfo.processInfo.environment, homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
             aimsHome: configHome, additionalPaths: additionalPaths)
-        let home = environment["AIMS_HOME"].map { "AIMS_HOME=" + Self.quote($0) } ?? "-u AIMS_HOME"
-        let path = Self.quote(environment["PATH"] ?? "")
-        let command = ([executable.path] + arguments).map(Self.quote).joined(separator: " ")
+        let home = environment["AIMS_HOME"].map { "AIMS_HOME=" + Shell.quote($0) } ?? "-u AIMS_HOME"
+        let path = Shell.quote(environment["PATH"] ?? "")
+        let command = ([executable.path] + arguments).map(Shell.quote).joined(separator: " ")
         return "/usr/bin/env \(home) PATH=\(path) AIMS_NO_UPDATE_CHECK=1 \(command)"
     }
 
@@ -57,9 +57,5 @@ struct AccountTerminalCommand {
         while FileManager.default.fileExists(atPath: script.path) {
             try await Task.sleep(for: .seconds(1))
         }
-    }
-
-    static func quote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
