@@ -383,12 +383,13 @@ func EnvOverride(p *config.Profile, key string) (string, bool) {
 	return proc.EnvValue(envList(p.Env), key)
 }
 
-// ownDatabase reports whether dir holds a database file of its own, not a
-// link, that is not disposable.
+// ownDatabase reports whether dir holds a database of its own, not a link,
+// that is to be adopted into the hub and not disposable. One this layout
+// does not know could never be adopted, so it does not count.
 func ownDatabase(dir string, l tool.Layout) bool {
 	entries, _ := os.ReadDir(dir)
 	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-		return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".sqlite") && !l.IsDisposable(e.Name())
+		return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".sqlite") && l.IsShared(e.Name()) && !l.IsDisposable(e.Name())
 	})
 }
 

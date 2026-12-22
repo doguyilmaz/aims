@@ -60,6 +60,23 @@ func TestApartHonorsHistoryExclusions(t *testing.T) {
 	}
 }
 
+// An app that runs Codex in a profile's folder without CODEX_SQLITE_HOME
+// leaves databases there. A cache, or one aims does not know, keeps no
+// conversation in.
+func TestApartIgnoresDatabasesWithoutData(t *testing.T) {
+	cfg, _ := setup(t)
+	for _, name := range []string{"turn_metadata_1.sqlite", "new_in_codex_1.sqlite"} {
+		testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), name), "x")
+		if got := Apart(cfg, "codex", "a"); len(got) != 0 {
+			t.Fatalf("%s keeps conversations in: %v", name, got)
+		}
+	}
+	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "memories_v2_1.sqlite"), "x")
+	if got := Apart(cfg, "codex", "b"); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("memories of its own allowed: %v", got)
+	}
+}
+
 func TestApartRequiresMatchingPersistentStorageRouting(t *testing.T) {
 	cfg, _ := setup(t)
 	shared := filepath.Join(t.TempDir(), "shared-databases")
