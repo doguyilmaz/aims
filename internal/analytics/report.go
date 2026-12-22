@@ -59,18 +59,35 @@ type prices struct{ input, output, read, write, hour float64 }
 
 // Standard USD per million for reference estimates only.
 var tariff = map[string]prices{
-	"codex/gpt-6-astra":       {10, 50, 1, 0, 0},
-	"codex/gpt-6.2-astra":     {8, 40, .4, 0, 0},
-	"codex/gpt-6.3-astra":     {8, 40, .4, 0, 0},
-	"codex/gpt-6.1-sol":       {2, 10, .1, 0, 0},
-	"codex/gpt-6.2-sol":       {2, 10, .1, 0, 0},
-	"claude/claude-fable-5-2": {8, 40, .2, 10, 16},
-	"claude/claude-haiku-5-5": {.1, .5, .01, .125, .2},
-	"claude/claude-opus-4-8":  {5, 25, .5, 6.25, 10},
-	"codex/gpt-5.4":           {2.5, 15, .25, 0, 0}, "codex/gpt-5.5": {5, 30, .5, 0, 0},
-	"claude/claude-sonnet-4-6": {3, 15, .3, 3.75, 6}, "claude/claude-haiku-4-5": {1, 5, .1, 1.25, 2},
-	"claude/claude-opus-4-6": {5, 25, .5, 6.25, 10}, "claude/claude-opus-4-7": {5, 25, .5, 6.25, 10},
-	"claude/claude-opus-5-5": {4, 20, .2, 5, 8}, "claude/claude-sonnet-5-5": {2, 10, .1, 2.5, 4},
+	"codex/gpt-6.3-astra": {8, 40, .4, 0, 0},
+	"codex/gpt-6.2-astra": {8, 40, .4, 0, 0},
+	"codex/gpt-6-astra":   {10, 50, 1, 0, 0},
+	"codex/gpt-6.2-sol":   {2, 10, .1, 0, 0},
+	"codex/gpt-6.1-sol":   {2, 10, .1, 0, 0},
+	"codex/gpt-6-sol":     {2, 10, .2, 0, 0},
+	"codex/gpt-6.1-terra": {1, 5, .05, 0, 0},
+	"codex/gpt-6-luna":    {.1, .5, .01, 0, 0},
+	"codex/gpt-5.6-sol":   {5, 30, .5, 0, 0},
+	"codex/gpt-5.6-terra": {2, 12, .2, 0, 0},
+	"codex/gpt-5.6-luna":  {.2, 1.2, .02, 0, 0},
+	"codex/gpt-5.5":       {5, 30, .5, 0, 0},
+	"codex/gpt-5.4":       {2.5, 15, .25, 0, 0},
+
+	"claude/claude-fable-5-2":  {8, 40, .2, 10, 16},
+	"claude/claude-fable-5-1":  {10, 50, .25, 12.5, 20},
+	"claude/claude-fable-5":    {10, 50, 1, 12.5, 20},
+	"claude/claude-opus-5-6":   {4, 20, .2, 5, 8},
+	"claude/claude-opus-5-5":   {4, 20, .2, 5, 8},
+	"claude/claude-opus-5":     {5, 25, .5, 6.25, 10},
+	"claude/claude-opus-4-8":   {5, 25, .5, 6.25, 10},
+	"claude/claude-opus-4-7":   {5, 25, .5, 6.25, 10},
+	"claude/claude-opus-4-6":   {5, 25, .5, 6.25, 10},
+	"claude/claude-sonnet-5-6": {2, 10, .1, 2.5, 4},
+	"claude/claude-sonnet-5-5": {2, 10, .1, 2.5, 4},
+	"claude/claude-sonnet-5":   {2, 10, .2, 2.5, 4},
+	"claude/claude-sonnet-4-6": {3, 15, .3, 3.75, 6},
+	"claude/claude-haiku-5-5":  {.1, .5, .01, .125, .2},
+	"claude/claude-haiku-4-5":  {1, 5, .1, 1.25, 2},
 }
 
 // Thresholds apply per request to the entire input, including cache hits.
@@ -87,9 +104,6 @@ func referenceRates(r record) (prices, bool) {
 	}
 	input := r.Input + r.Read + r.Write
 	if r.Provider == "codex" && input > 272000 {
-		if !strings.HasPrefix(r.Model, "gpt-6") {
-			return prices{}, false
-		}
 		p.input *= 2
 		p.read *= 2
 		p.output *= 1.5

@@ -80,6 +80,7 @@ func TestReferenceTiers(t *testing.T) {
 	}{
 		{"codex", "gpt-6.3-astra", 272000, prices{8, 40, .4, 0, 0}, prices{16, 60, .8, 0, 0}},
 		{"codex", "gpt-6.2-sol", 272000, prices{2, 10, .1, 0, 0}, prices{4, 15, .2, 0, 0}},
+		{"codex", "gpt-5.4", 272000, prices{2.5, 15, .25, 0, 0}, prices{5, 22.5, .5, 0, 0}},
 		{"claude", "claude-haiku-5-5", 100000, prices{.1, .5, .01, .125, .2}, prices{.5, 2.5, .05, .625, 1}},
 	} {
 		r := record{Provider: tc.provider, Model: tc.model, Counts: Counts{Input: 100, Read: tc.boundary - 100, Output: 100}}
