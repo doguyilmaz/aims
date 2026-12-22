@@ -159,6 +159,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		}
 		env = append(env, profiles.RunVar+"="+dir)
 		successState := config.LoadStateFor(cfg).Get(a.ID(), name)
+		revision := successState.AccountRevision
 		childStarted := time.Now()
 		child, err = proc.StartAttached(bin, watched, env, o.Dir)
 		if err != nil {
@@ -184,7 +185,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			if session != "" {
 				from = time.Now()
 			}
-			ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], successState.AccountRevision, started, from)
+			ownership.Observe(a.ID(), name, ev.Session, transition, cfg.Tools[a.ID()].Profiles[name], revision, started, from)
 			transition = "resume"
 		}
 		var wake *profiles.Pick

@@ -237,6 +237,44 @@ func TestWaitGoesOnSooner(t *testing.T) {
 	}
 }
 
+// scripted reports its own events, one a poll, in place of the tool's.
+type scripted struct {
+	tool.Supervisor
+	events []tool.SessionEvent
+}
+
+func (s *scripted) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error) {
+	args, _, err := s.Supervisor.Watch(w)
+	return args, func() []tool.SessionEvent {
+		if len(s.events) == 0 {
+			return nil
+		}
+		ev := s.events[0]
+		s.events = s.events[1:]
+		return []tool.SessionEvent{ev}
+	}, err
+}
+
+// A session goes on when another conversation is opened in it (/clear, /new)
+// after a turn that went well.
+func TestAnotherConversationAfterATurn(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "500ms")
+	o.Dir = t.TempDir()
+	sv := &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: "first", Started: true},
+		{Session: "first", Succeeded: true},
+		{Session: "second", Opened: true},
+		{Session: "second", Started: true},
+	}}
+	res, err := supervise(t.Context(), o, sv, profiles.Bin(o.Tool), "a")
+	if err != nil || res.Code != 0 || res.Profile != "a" || len(sv.events) != 0 {
+		t.Fatalf("ended with %+v (%v), %d events left", res, err, len(sv.events))
+	}
+}
+
 // Between live checks, a waiting session goes on once aims learns that an
 // account works again.
 func TestWaitAfterClear(t *testing.T) {
