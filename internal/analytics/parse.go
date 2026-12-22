@@ -218,6 +218,10 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 		case "compacted":
 			s.Rebase = true
 		case "turn_context":
+			// A conversation can go on in another folder.
+			if cwd := p.Get("cwd").Str; cwd != "" {
+				s.Project = project(cwd, hide)
+			}
 			s.Model = model(p.Get("model").Str)
 			s.Turn = key(p.Get("turn_id").Str)
 			if s.Turn != "" && s.Turn == s.StartedTurn && r.At > s.ForkAt {

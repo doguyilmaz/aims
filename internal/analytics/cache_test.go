@@ -206,6 +206,44 @@ func TestRetainedSourceSummary(t *testing.T) {
 	check(92, 0, false)
 }
 
+func TestMovedSourceKeepsItsEntry(t *testing.T) {
+	h := sandbox(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
+	projects := filepath.Join(h, ".claude", "projects")
+	here, there := filepath.Join(projects, "one", "a.jsonl"), filepath.Join(projects, "two", "a.jsonl")
+	first, second := message("one")+"\n", message("two")+"\n"
+	put(t, here, first)
+	if err := os.MkdirAll(filepath.Dir(there), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Configure(false, func(v *Settings) error { v.Enabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	check := func(tokens int64, retained int, bytes int) {
+		t.Helper()
+		r, err := Read(t.Context(), Query{Days: 7, Group: "session"})
+		if err != nil || r.Total.Tokens != tokens || r.Stats.Unavailable != 0 || r.Stats.Retained != retained || r.Stats.Bytes != int64(bytes) || len(r.Groups) != 1 {
+			t.Fatal(r, err)
+		}
+	}
+	check(46, 0, len(first))
+	if err := os.Rename(here, there); err != nil {
+		t.Fatal(err)
+	}
+	check(46, 0, 0)
+	if err := os.Rename(there, here); err != nil {
+		t.Fatal(err)
+	}
+	put(t, here, first+second)
+	check(92, 0, len(second))
+	if err := os.Remove(here); err != nil {
+		t.Fatal(err)
+	}
+	third := message("three") + "\n"
+	put(t, there, third)
+	check(138, 1, len(third))
+}
+
 func TestRetainedInterruptedImport(t *testing.T) {
 	h := sandbox(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
