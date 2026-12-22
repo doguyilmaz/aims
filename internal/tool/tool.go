@@ -295,6 +295,10 @@ type Layout struct {
 	Shared []Entry
 	// SharedDirs are created in the hub up front so a profile never forks them.
 	SharedDirs []string
+	// SharedFiles start out empty in the hub, for the same reason. Without
+	// them the first account on a new machine writes its own copy, and its
+	// conversations cannot move to another account until its next start.
+	SharedFiles []string
 	// LockDirs coordinate writers to shared history. Existing private lock
 	// directories must never be merged or replaced while a tool may use them.
 	LockDirs []string
@@ -305,6 +309,10 @@ type Layout struct {
 	// shares MemoryDir gets the hub, so memory is written by its real path.
 	// The tool asks before every write that goes through a link.
 	MemoryEnv, MemoryDir string
+	// OtherAccountEnv turns off the question the tool asks before it goes on
+	// with a conversation of another account. A profile that shares
+	// TranscriptDir gets it: sharing already answered that question.
+	OtherAccountEnv string
 	// Disposable databases hold nothing the tool cannot do without: an index
 	// it rebuilds from shared files, or logs.
 	Disposable []Entry

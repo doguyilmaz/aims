@@ -48,7 +48,8 @@ func Check(o Options) []Report {
 		}
 		hfi := fsx.Stat(target)
 		r := Report{Name: name, Action: OK}
-		provision := slices.Contains(o.Layout.SharedDirs, name) || name == o.Layout.SettingsFile && o.Layout.InitialSettings != ""
+		_, seeded := o.seed(name)
+		provision := seeded || slices.Contains(o.Layout.SharedDirs, name)
 		switch {
 		case o.wrongType(name, fi) && fi.Mode()&os.ModeSymlink == 0 && !isJunction(path):
 			r.Action, r.Detail = Conflict, "local entry has the wrong file type; left untouched"
@@ -56,8 +57,8 @@ func Check(o Options) []Report {
 			r.Action, r.Detail = Conflict, "shared target has the wrong file type; left untouched"
 		case hfi != nil && !hfi.IsDir() && !hfi.Mode().IsRegular():
 			r.Action, r.Detail = Conflict, "shared target is a special file; left untouched"
-		case hfi == nil && name == o.Layout.SettingsFile && fsx.Lstat(target) != nil:
-			r.Action, r.Detail = Conflict, "shared settings target is unavailable; existing link kept"
+		case hfi == nil && seeded && fsx.Lstat(target) != nil:
+			r.Action, r.Detail = Conflict, "shared target is unavailable; existing link kept"
 		case fi == nil:
 			if hfi == nil && !provision {
 				r.Action, r.Detail = Skipped, "not created yet"

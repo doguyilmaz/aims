@@ -174,7 +174,7 @@ func routing(cfg *config.Config, a tool.Adapter, name string) map[string]string 
 	m := envMap(env)
 	out := map[string]string{}
 	l := a.Layout()
-	for _, k := range []string{l.HomeEnv, l.StateEnv, l.MemoryEnv} {
+	for _, k := range []string{l.HomeEnv, l.StateEnv, l.MemoryEnv, l.OtherAccountEnv} {
 		if k != "" {
 			out[k] = m[k] // Empty means unset, including inherited overrides.
 		}

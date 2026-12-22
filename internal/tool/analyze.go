@@ -24,7 +24,9 @@ const (
 // prompts or model text, so plain status codes are safe to match.
 var (
 	loginRe = regexp.MustCompile(`(?i)please run /login|oauth token (?:has expired|revoked)|invalid api key|not logged in|could not be refreshed|refresh token (?:was|has been) (?:already used|revoked)|sign in again|signing in again|log out and sign in|authentication required|run codex login|unauthori[sz]ed|\b401\b|token_expired`)
-	limitRe = regexp.MustCompile(`(?i)you(?:'|’)ve hit your (?:usage |session |weekly |5-hour |opus )?limit|hit your usage limit|usage limit reached|usage limit for|(?:5-hour|weekly|session|opus) limit|limit reached|quota exceeded|spend cap|credit balance is too low`)
+	limitRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?:\w+(?:'|’)s )?(?:monthly )?(?:usage |session |weekly |5-hour |spend |(?-i:[A-Z][a-z]+) (?:[\d.]+ )?)?limit|hit your usage limit|usage limit reached|usage limit for|(?:5-hour|weekly|session|opus) limit|limit reached|quota exceeded|spend cap|out of (?:usage credits|extra usage)|credit balance is too low`)
+	// modelRe: a limit of one model, not of the account.
+	modelRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?-i:[A-Z][a-z]+) (?:[\d.]+ )?limit|\b(?:opus|sonnet|haiku|fable) (?:[\d.]+ )?(?:weekly )?limit`)
 	busyRe  = regexp.MustCompile(`(?i)rate[ _-]?limit(?:ed|[ _-]exceeded|_error)?|too many requests|\b429\b`)
 )
 
@@ -48,23 +50,29 @@ var (
 	fiveHourRe = regexp.MustCompile(`(?i)5-hour|five[- ]hour|\b5h\b|\bsession limit\b`)
 )
 
+// limitLine is the first line of text that reports a limit, the run's own
+// result: an "approaching weekly limit" warning further down stderr does not
+// make a five-hour limit weekly.
+func limitLine(text string) string {
+	for line := range strings.SplitSeq(text, "\n") {
+		if limitRe.MatchString(line) {
+			return line
+		}
+	}
+	return ""
+}
+
 // LimitWindow reads which usage window a limit message is about: "7d" for
 // the weekly limit, "5h" for the five-hour one (Claude Code calls it the
-// session limit), "" when it does not say. Only the first line that reports
-// a limit counts, the run's own result: an "approaching weekly limit"
-// warning further down stderr does not make a five-hour limit weekly.
+// session limit), "" when it does not say or names one model's own limit.
 func LimitWindow(text string) string {
-	for _, line := range strings.Split(text, "\n") {
-		if !limitRe.MatchString(line) {
-			continue
-		}
-		switch {
-		case weeklyRe.MatchString(line):
-			return "7d"
-		case fiveHourRe.MatchString(line):
-			return "5h"
-		}
+	switch line := limitLine(text); {
+	case modelRe.MatchString(line):
 		return ""
+	case weeklyRe.MatchString(line):
+		return "7d"
+	case fiveHourRe.MatchString(line):
+		return "5h"
 	}
 	return ""
 }
@@ -72,7 +80,7 @@ func LimitWindow(text string) string {
 var (
 	epochRe   = regexp.MustCompile(`\|(\d{10})\b`)
 	clockRe   = regexp.MustCompile(`(?i)(?:resets?|try again)(?: at)? (\d{1,2})(?::(\d{2}))?\s*([ap]m)\b`)
-	dateRe    = regexp.MustCompile(`(?i)(?:resets?|try again)(?: at)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:st|nd|rd|th)?,?(?: (\d{4}),?)? (\d{1,2})(?::(\d{2}))?\s*([ap]m)\b`)
+	dateRe    = regexp.MustCompile(`(?i)(?:resets?|try again)(?: at)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:st|nd|rd|th)?,?(?: (\d{4}),?)?(?: at)? (\d{1,2})(?::(\d{2}))?\s*([ap]m)\b`)
 	durRe     = regexp.MustCompile(`(?i)try again in ((?:\d+\s*(?:days?|d|hours?|h|minutes?|mins?|m)\b[\s,]*(?:and\s+)?)+)`)
 	durPartRe = regexp.MustCompile(`(?i)(\d+)\s*(days?|d|hours?|h|minutes?|mins?|m)\b`)
 )
@@ -80,10 +88,14 @@ var (
 const months = "janfebmaraprmayjunjulaugsepoctnovdec"
 
 // ResetTime reads when a limit lifts from a provider message: Claude Code's
-// "usage limit reached|<epoch>", "resets 5pm" and "resets Oct 9, 11am",
+// "usage limit reached|<epoch>", "resets 5pm" and "resets Oct 9 at 11am",
 // Codex's "try again at 3:14 PM", "try again at Nov 2nd, 2026 3:14 PM" and
-// "try again in 2 days 3 hours". Zero when it says nothing.
+// "try again in 2 days 3 hours". Zero when it says nothing, and for one
+// model's limit: the account's other models work, so it must not rest for days.
 func ResetTime(text string, now time.Time) time.Time {
+	if modelRe.MatchString(limitLine(text)) {
+		return time.Time{}
+	}
 	if m := epochRe.FindStringSubmatch(text); m != nil {
 		if sec, err := strconv.ParseInt(m[1], 10, 64); err == nil {
 			if t := time.Unix(sec, 0); t.After(now) {

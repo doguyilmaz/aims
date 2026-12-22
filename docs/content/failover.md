@@ -42,7 +42,7 @@ The policy is fixed. The accounts are tried in [order](#order), the active one f
 
 aims tells the 5-hour limit from the weekly one by the provider's message ("session limit" and "5-hour limit" are the 5-hour one) or, when the message does not say, by which window the last usage report shows used up.
 
-A limit mark lasts until the reset time the provider gave ("resets 5pm", "try again in 2 hours") or the last usage report shows, and for 5 hours when neither says. `aims failover --minutes 90` sets it yourself.
+A limit mark lasts until the reset time the provider gave ("resets 5pm", "try again in 2 hours") or the last usage report shows, and for 5 hours when neither says. A used-up spend limit or credit balance counts as a limit too. When the message names one model ("You've hit your Opus limit"), the mark does not last until that model's reset, because the account's other models still work. `aims failover --minutes 90` sets it yourself.
 
 After a banked reset, a newer successful quota reading below the threshold for the same window overrides an older automatic plan-limit mark when choosing an account. The stored mark is kept; manual failover marks, short request-rate limits, unknown windows/percentages and login errors remain authoritative. A quota refresh can succeed while an old login-error mark still blocks CLI routing: it does not verify native model access. If that account already works in its provider CLI, `aims clear claude work` removes only its saved marks, keeping login files, quota readings and conversations.
 
