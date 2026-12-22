@@ -134,3 +134,15 @@ func TestPowerShellTypographicQuotes(t *testing.T) {
 		t.Fatalf("quote = %s", got)
 	}
 }
+
+func TestInRunsACommandInAFolder(t *testing.T) {
+	for sh, want := range map[Shell]string{
+		Zsh:        `cd '/src/it'\''s here' && aims claude`,
+		Fish:       `cd '/src/it\'s here' && aims claude`,
+		PowerShell: `cd '/src/it''s here'; aims claude`,
+	} {
+		if got := In(sh, "/src/it's here", "aims claude"); got != want {
+			t.Errorf("%s: got %s, want %s", sh, got, want)
+		}
+	}
+}

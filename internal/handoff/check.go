@@ -73,7 +73,7 @@ type servers map[string]map[string]any
 type settings struct {
 	servers                     servers
 	allowed, approved, disabled []string
-	trusted                     bool
+	trusted, answered           bool
 	permissions                 any
 }
 
@@ -108,28 +108,35 @@ func permissionSet(values []string) []string {
 	return slices.Compact(values)
 }
 
+type claudeProject struct {
+	MCP      servers  `json:"mcpServers"`
+	Allowed  []string `json:"allowedTools"`
+	Approved []string `json:"enabledMcpjsonServers"`
+	Disabled []string `json:"disabledMcpjsonServers"`
+	Trusted  bool     `json:"hasTrustDialogAccepted"`
+}
+
+type claudeConfig struct {
+	MCP      servers                  `json:"mcpServers"`
+	Projects map[string]claudeProject `json:"projects"`
+}
+
+func (c claudeConfig) project(dir string) claudeProject {
+	if p, ok := c.Projects[dir]; ok {
+		return p
+	}
+	return c.Projects[config.ProjectOf(dir)]
+}
+
 func claudeSettings(a tool.Adapter, h tool.Home, dir string) (settings, bool) {
-	type project struct {
-		MCP      servers  `json:"mcpServers"`
-		Allowed  []string `json:"allowedTools"`
-		Approved []string `json:"enabledMcpjsonServers"`
-		Disabled []string `json:"disabledMcpjsonServers"`
-		Trusted  bool     `json:"hasTrustDialogAccepted"`
-	}
-	var cfg struct {
-		MCP      servers            `json:"mcpServers"`
-		Projects map[string]project `json:"projects"`
-	}
+	var cfg claudeConfig
 	var prefs struct {
 		Permissions any `json:"permissions"`
 	}
 	if !readConfig(a.(tool.MCPConfigLocator).MCPConfigPath(h), &cfg) || !readConfig(filepath.Join(h.Dir, "settings.json"), &prefs) {
 		return settings{}, false
 	}
-	p, ok := cfg.Projects[dir]
-	if !ok {
-		p = cfg.Projects[config.ProjectOf(dir)]
-	}
+	p := cfg.project(dir)
 	s := settings{servers: servers{}, allowed: permissionSet(p.Allowed), approved: permissionSet(p.Approved), disabled: permissionSet(p.Disabled), trusted: p.Trusted, permissions: prefs.Permissions}
 	maps.Copy(s.servers, cfg.MCP)
 	maps.Copy(s.servers, p.MCP)
@@ -151,7 +158,7 @@ func codexSettings(h tool.Home, dir string) (settings, bool) {
 	s := settings{servers: servers{}, permissions: []any{cfg.Approval, cfg.Sandbox}}
 	for d := dir; ; d = filepath.Dir(d) {
 		if p, ok := cfg.Projects[d]; ok {
-			s.trusted = p.Trust == "trusted"
+			s.trusted, s.answered = p.Trust == "trusted", true
 			break
 		}
 		if fsx.Lstat(filepath.Join(d, ".git")) != nil || d == filepath.Dir(d) {

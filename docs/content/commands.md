@@ -44,7 +44,7 @@ With no accounts, `aims` and plain `aims status` offer guided setup in an intera
 
 - **Each account:** the plan, its state (`ready`, `limited 2h10m`, `login expired`, `not logged in`, `on hold`) and the usage window that decides that state. `●` marks the account sessions start on. A tag says when an account is `standing in for` the active one, `pinned in this terminal`, `isolated` or keeps its `own history`.
 - **Under each tool,** when an account is out: what a session does now (`new sessions start on work`, `a session at its limit has nowhere to move`, `no account works now; sessions wait 1h23m`, `every account is on hold`).
-- **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
+- **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`, `moving to ~/src/web`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
 - **Next:** what is left to set up, each with the command that does it. Empty once aims is fully set up. It can say:
   - an account is not logged in, is logged in to the same account as another, or has out-of-date details: `aims login <tool> <profile>`
   - a tool has one account, so there is nothing to move to: `aims login <tool> <name>`
@@ -66,11 +66,11 @@ With no accounts, `aims` and plain `aims status` offer guided setup in an intera
 
 ### `aims sessions`
 
-The sessions started with `aims claude` or `aims codex` that still run, one line each: pid, tool, account, what it does, folder, age and last activity. A session aims moves between accounts is `running` (a turn is under way), `idle`, `waiting for <account> at <time>` (every account is limited) or `moving to <account>`; others are `pinned` or `auto off`. It reads only aims' own records in `~/.aims/sessions`: no provider is asked, and nothing you typed is shown. Records of sessions whose aims died, or whose pid now belongs to another process, are dropped.
+The sessions started with `aims claude` or `aims codex` that still run, one line each: pid, tool, account, what it does, folder, age and last activity. A session aims moves between accounts is `running` (a turn is under way), `idle`, `waiting for <account> at <time>` (every account is limited) or `moving to <account or folder>`; others are `pinned` or `auto off`. It reads only aims' own records in `~/.aims/sessions`: no provider is asked, and nothing you typed is shown. Records of sessions whose aims died, or whose pid now belongs to another process, are dropped.
 
 | Flag | |
 | --- | --- |
-| `--json` | `{"schemaVersion":1,"generatedAt":…,"sessions":[…]}`; each session has `pid`, `tool`, `profile`, `mode` (`watched`, `pinned`, `unwatched`), `dir`, `started`, `lastActivity`, and for watched sessions `state`, `stateSince`, `waiting` (`on`, `at`), `moving` (`to`, `why`: `asked`, `hold`, `limit`) and `conversation` (the tool's id of the conversation) |
+| `--json` | `{"schemaVersion":1,"generatedAt":…,"sessions":[…]}`; each session has `pid`, `tool`, `profile`, `mode` (`watched`, `pinned`, `unwatched`), `dir`, `started`, `lastActivity`, and for watched sessions `state`, `stateSince`, `waiting` (`on`, `at`), `moving` (`to`, `why`: `asked`, `hold`, `limit`, and `dir` when it goes to another folder), `canChangeFolder` (it can go on in [another folder](#move-to-another-folder); an aims from before that says nothing) and `conversation` (the tool's id of the conversation) |
 
 ### `aims history [search]`
 
@@ -183,11 +183,42 @@ Sets the usage at which an account counts as near its limit, per window: `--5h` 
 
 Sets how a tool picks among its usable accounts, for new sessions and for a session that hits a limit: `order` (the default) takes the active account, then the order; `reset-first` takes the one whose weekly window resets soonest, then the five-hour one, then the order, and leaves a running conversation where it is until that account is about to run out. Without a value it prints each tool's strategy, or the named tool's. `--json` prints them as `{"claude": "order", "codex": "reset-first"}`. See [Strategy](../failover#strategy).
 
-### `aims move [profile]`
+### `aims move [profile | [session] folder]`
+
+Moves a conversation to another account, or to [another folder](#move-to-another-folder).
 
 Run inside a session started with `aims claude` or `aims codex` (no `@profile`), for example as `!aims move work` in Claude Code. aims restarts the session on that account and resumes the conversation: right away when the session is idle, once the current turn ends otherwise. The conversation then stays there while that account works, instead of going back to the first one. Without a profile, the next usable account takes it. The model can do the same with the `aims_move` MCP tool.
 
 From anywhere else, `aims move --session <pid> [profile]` moves the session `aims sessions` lists with that pid. It works for sessions aims moves only (not `pinned` or `auto off` ones), runs the same checks (the account exists, shares the conversation's history and can be used now), and restarts the tool once it is idle: text typed into it but not sent yet is lost.
+
+#### Move to another folder
+
+A conversation that began in the wrong project, or that belongs in another one now, goes on there:
+
+```bash
+aims move ../web                                       # the session this runs in
+aims move 4242 ../web                                  # an open one, by its pid in aims sessions
+aims move 7c9e6679-7425-40de-944b-e07fc1f90ae7 ../web  # a closed one, by its id
+```
+
+Write the folder with a slash or a dot (`./web`), so it is not read as a profile. Before anything changes, aims lists what the conversation no longer loads and what it loads there: instructions (`CLAUDE.md`, `AGENTS.md`), project settings, MCP servers and Claude Code's memory notes. It also says what to expect, such as a folder the tool will ask you to trust.
+
+- **Open session.** It has to be one aims moves. It restarts in the new folder on the same account: right away when idle, once the current turn ends otherwise. When a limit ends that turn, it goes to the next account and the new folder in one restart. Text typed into it but not sent yet is lost.
+- **Closed conversation.** aims opens it in the new folder. Outside a terminal, and with `--json`, it prints the command that does.
+- **Next to `/cd`.** Claude Code and Codex can change the folder of an idle session themselves, with `/cd`. aims shows first what that changes, copies memory notes, and also moves closed conversations and sessions you are not in.
+- **One conversation.** It keeps its id, so its history and [token usage](../analytics) stay one entry. Grouped by project, tokens count for the folder they were used in.
+- **What the model sees.** Everything said so far stays in the conversation, including what it read from the old project. The new folder's instructions apply from the next message on.
+- **Memory notes.** Claude Code keeps its memory notes per project. aims names the ones the new project does not have and copies those you pick. The old project keeps them, and a note that already exists is never overwritten.
+
+Background shells and other things that live only in the session end with the restart. A Claude Code session in a worktree (`-w`) or tmux (`--tmux`) is not one aims moves.
+
+| Flag | |
+| --- | --- |
+| `--session` | The pid of the session to move; for a folder, it can also come before the folder |
+| `--check` | With a folder: show what the move changes and stop there |
+| `--notes` | With a folder: memory notes to copy (names separated by commas, or `all`) |
+| `-y`, `--yes` | With a folder: do not ask |
+| `--json` | With a folder: print JSON, and do not open a closed conversation. `schemaVersion` is 1; `drops` and `loads` list what changes (`kind`, `path`, `name`), `warnings` what to expect, `memory` the notes the new project does not have, `resume` the command that opens the conversation there, and `moved` whether it was moved or its session was asked to. |
 
 ### `aims clear [tool] [profile]`
 

@@ -286,17 +286,22 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 	}
 	dir, _ := home("CLAUDE_CONFIG_DIR", ".claude")
 	transcript := filepath.Join(dir, "projects", "test", session+".jsonl")
+	if saved, _ := filepath.Glob(filepath.Join(dir, "projects", "*", session+".jsonl")); len(saved) > 0 {
+		transcript = saved[0]
+	}
 	payload["transcript_path"] = transcript
 	if !has("NO_TRANSCRIPT") {
 		if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
 			panic(err)
 		}
-		if !exists(transcript) {
-			line, _ := json.Marshal(map[string]string{"type": "user", "sessionId": session})
-			if err := os.WriteFile(transcript, append(line, '\n'), 0600); err != nil {
-				panic(err)
-			}
+		cwd, _ := os.Getwd()
+		line, _ := json.Marshal(map[string]string{"type": "user", "sessionId": session, "cwd": cwd})
+		f, err := os.OpenFile(transcript, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+		if err != nil {
+			panic(err)
 		}
+		fmt.Fprintf(f, "%s\n", line)
+		f.Close()
 	}
 	in, _ := json.Marshal(payload)
 	var cfg struct {
@@ -348,14 +353,8 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 			fmt.Printf("claude held the prompt as %s\n", label)
 		}
 	}
-	linger, _ := time.ParseDuration(os.Getenv("FAKE_LINGER"))
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM)
-	select {
-	case <-sig:
-		fmt.Printf("claude stopped as %s\n", label)
+	if linger("claude stopped as " + label) {
 		os.Exit(143)
-	case <-time.After(linger):
 	}
 	if file := os.Getenv("FAKE_CLAUDE_NATIVE_RESUME"); file != "" {
 		quotedSettings := "'" + strings.ReplaceAll(settings, "'", "'\\''") + "'"
@@ -547,14 +546,27 @@ func codexTurn(dir, label string, args []string, has func(string) bool) {
 		_, _ = f.Write(append(line, '\n'))
 		defer f.Close()
 	}
-	linger, _ := time.ParseDuration(os.Getenv("FAKE_LINGER"))
+	if linger("codex stopped as " + label) {
+		os.Exit(143)
+	}
+}
+
+// linger keeps a session open after its turn: it runs $FAKE_AFTER_TURN, then
+// waits $FAKE_LINGER, or ends at once when that command fails. Stopped
+// meanwhile, it prints message and reports true.
+func linger(message string) bool {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM)
+	wait, _ := time.ParseDuration(os.Getenv("FAKE_LINGER"))
+	if c := os.Getenv("FAKE_AFTER_TURN"); c != "" && exec.Command("sh", "-c", c).Run() != nil {
+		wait = 0
+	}
 	select {
 	case <-sig:
-		fmt.Printf("codex stopped as %s\n", label)
-		os.Exit(143)
-	case <-time.After(linger):
+		fmt.Println(message)
+		return true
+	case <-time.After(wait):
+		return false
 	}
 }
 

@@ -2,9 +2,11 @@ package ui
 
 import (
 	"io"
+	"path/filepath"
 	"testing"
 
 	"github.com/doguyilmaz/aims/internal/ops"
+	"github.com/doguyilmaz/aims/internal/profiles"
 )
 
 func TestShortPlan(t *testing.T) {
@@ -48,6 +50,26 @@ func TestStateOnHold(t *testing.T) {
 	} {
 		if got := State(s, p); got != "on hold" {
 			t.Errorf("State(%+v) = %q", p, got)
+		}
+	}
+}
+
+func TestSessionSaysWhereItMoves(t *testing.T) {
+	s := NewStyles(io.Discard)
+	web := filepath.FromSlash("/src/web")
+	for _, c := range []struct {
+		to   *profiles.MovingTo
+		want string
+	}{
+		{nil, "restarting"},
+		{&profiles.MovingTo{To: "personal"}, "restarting"},
+		{&profiles.MovingTo{To: "work"}, "moving to work"},
+		{&profiles.MovingTo{To: "personal", Dir: web}, "moving to " + web},
+		{&profiles.MovingTo{To: "work", Dir: web}, "moving to work in " + web},
+	} {
+		o := profiles.OpenSession{Profile: "personal", State: profiles.Moving, Moving: c.to}
+		if got := sessionState(s, o); got != c.want {
+			t.Errorf("%+v: got %q, want %q", c.to, got, c.want)
 		}
 	}
 }

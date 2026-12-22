@@ -68,10 +68,12 @@ type WaitingFor struct {
 	At time.Time `json:"at"`
 }
 
-// MovingTo is where a moving session goes, and why.
+// MovingTo is where a moving session goes, and why. Dir is the folder, when
+// that changes too.
 type MovingTo struct {
 	To  string  `json:"to"`
 	Why MoveWhy `json:"why"`
+	Dir string  `json:"dir,omitempty"`
 }
 
 // OpenSession is an interactive session aims started and has not seen end.
@@ -93,6 +95,9 @@ type OpenSession struct {
 	Moving     *MovingTo    `json:"moving,omitempty"`
 	// Conversation is the tool's id of the conversation, once known.
 	Conversation string `json:"conversation,omitempty"`
+	// CanChangeFolder: its aims can go on with the conversation in another
+	// folder.
+	CanChangeFolder bool `json:"canChangeFolder,omitempty"`
 	// RunDir is the directory of the tool's current start, where aims move
 	// leaves its request (watched sessions only).
 	RunDir string `json:"-"`
@@ -200,7 +205,7 @@ func openSessions(clean bool) []OpenSession {
 		}
 		if s.Mode != Watched {
 			// Only a watched session's state is known.
-			s.State, s.StateSince, s.Waiting, s.Moving, s.Conversation, s.RunDir = "", time.Time{}, nil, nil, "", ""
+			s.State, s.StateSince, s.Waiting, s.Moving, s.Conversation, s.CanChangeFolder, s.RunDir = "", time.Time{}, nil, nil, "", false, ""
 		}
 		s.LastActivity = lastActivity(s)
 		out = append(out, s)
@@ -255,10 +260,24 @@ func lastActivity(s OpenSession) time.Time {
 
 // FindSession is the open session aims with pid runs.
 func FindSession(pid int) (OpenSession, bool) {
-	for _, s := range OpenSessions() {
-		if s.PID == pid {
-			return s, true
-		}
+	return findOpen(func(s OpenSession) bool { return s.PID == pid })
+}
+
+// FindRun is the open session whose tool was started with dir as its run
+// directory.
+func FindRun(dir string) (OpenSession, bool) {
+	return findOpen(func(s OpenSession) bool { return s.RunDir != "" && fsx.Real(s.RunDir) == fsx.Real(dir) })
+}
+
+// FindConversation is the open session that has conversation id open.
+func FindConversation(id string) (OpenSession, bool) {
+	return findOpen(func(s OpenSession) bool { return s.Conversation != "" && s.Conversation == id })
+}
+
+func findOpen(match func(OpenSession) bool) (OpenSession, bool) {
+	open := OpenSessions()
+	if i := slices.IndexFunc(open, match); i >= 0 {
+		return open[i], true
 	}
 	return OpenSession{}, false
 }

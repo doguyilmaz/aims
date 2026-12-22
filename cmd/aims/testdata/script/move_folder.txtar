@@ -1,0 +1,149 @@
+[windows] skip 'stops the tool with SIGTERM and runs hooks with sh'
+# Setup: personal (existing login) and work, both logged in, and two projects.
+exec claude auth login --email me@gmail.com
+exec codex login
+exec aims init --yes --tools claude,codex --integrations none
+exec aims login claude work
+exec aims login codex work
+env FAKE_LINGER=10s
+env FAKE_AFTER_TURN='sh $WORK/after.sh'
+cd api
+
+# Run inside the session, it says what changes and the conversation goes on in
+# the other folder, on the same account.
+env TURN='aims move ../web'
+exec aims claude
+stdout 'claude interactive as default args=\[\]'
+stdout 'claude stopped as default'
+stderr 'claude: moving this conversation to .*web, as asked'
+stdout 'claude interactive as default args=\["--resume" "s-default"\]'
+grep 'Claude Code: .*api → .*web' $WORK/moved
+grep 'No longer loads\n  instructions  .*api.CLAUDE.md\n  settings      .*api.*settings.json\n' $WORK/moved
+grep 'Loads\n  instructions  .*web.CLAUDE.md\n  MCP server    docs  .*web.\.mcp\.json\n' $WORK/moved
+grep 'This conversation moves to .*web' $WORK/moved
+grep '/api\n.*/web\n$' $WORK/where
+exec sh -c 'ls $HOME/.claude/projects/*-web/s-default.jsonl'
+
+# From outside, --session or the pid names it. An account and a folder asked
+# for together go in one restart, or two.
+rm $WORK/moved $WORK/where
+cd ../web
+env TURN='p=$(basename $HOME/.aims/sessions/*.json .json); unset AIMS_RUN AIMS_SESSION_PROFILE; aims move --session $p work; aims move $p ../api --json'
+exec aims claude --resume s-default
+stdout 'claude interactive as work args=\["--resume" "s-default"\]'
+grep '"moved": true' $WORK/moved
+grep '"canChangeFolder": true' $WORK/sessions
+grep '/api\n$' $WORK/where
+exec sh -c 'ls $HOME/.claude/projects/*-api/s-default.jsonl'
+
+# One that cannot be filed in the other project goes on where it was.
+rm $WORK/moved $WORK/where
+cd ../api
+exec sh -c 'chmod 500 $HOME/.claude/projects/*-web'
+env TURN='aims move ../web'
+exec aims claude --resume s-default
+stderr 'claude: could not move this conversation to .*web: .*; it goes on in .*api'
+grep '/api\n.*/api\n$' $WORK/where
+exec sh -c 'chmod 700 $HOME/.claude/projects/*-web'
+cd ../web
+env FAKE_AFTER_TURN=
+
+# A closed conversation moves right away. Without a terminal, aims says how
+# to open it. --check changes nothing.
+exec aims move s-default ../api
+stderr 'already in .*api'
+exec aims move s-default . --check
+stdout 'Claude Code: .*api → .*web'
+exec aims move s-default . --check --json
+stdout '"kind": "instructions"'
+stdout '"moved": false'
+# Names in the other project's files are printed without what a terminal acts on.
+stdout '"name": "x\\u001b\[2J"'
+exec aims move s-default . --check
+stdout 'MCP server    x  .*web.\.mcp\.json'
+exec sh -c 'ls $HOME/.claude/projects/*-api/s-default.jsonl'
+exec sh -c 'd=$(dirname $HOME/.claude/projects/*-api/s-default.jsonl)/memory; mkdir $d; cp $WORK/notes/* $d'
+exec aims move s-default . --check
+stdout 'Memory notes the new project does not have \(--notes copies them\)\n  deploy, style'
+! exec aims move s-default . --notes deploy,nope
+stderr '"nope" is not a memory note to copy \(there are: deploy, style\)'
+exec aims move s-default . --notes deploy
+stderr 'Copied to the new project.s memory: deploy'
+stderr 'This conversation is now in .*web'
+stderr 'Open it there: cd ''.*web'' && aims claude --resume s-default'
+exec sh -c 'cat $HOME/.claude/projects/*-web/memory/MEMORY.md'
+cmp stdout $WORK/index
+exec sh -c 'ls $HOME/.claude/projects/*-web'
+stdout '^s-default.jsonl$'
+
+# Claude Code's own /cd files the conversation in the other project. A restart
+# before the next turn goes on there.
+rm $WORK/moved $WORK/where
+env FAKE_AFTER_TURN='sh $WORK/after.sh'
+env TURN='sh $WORK/cd.sh; aims move work'
+exec aims claude --resume s-default
+stderr 'claude: moving this conversation to work, as asked'
+stdout 'claude interactive as work args=\["--resume" "s-default"\]'
+grep '/web\n.*/api\n$' $WORK/where
+
+# Codex takes the folder from the run that opens the conversation.
+rm $WORK/moved $WORK/where
+cd ../api
+env FAKE_AFTER_TURN='sh $WORK/after.sh'
+env TURN='aims move ../web'
+exec aims codex -s workspace-write
+stderr 'codex: moving this conversation to .*web, as asked'
+stdout 'codex interactive as default args=\["-C" "[^"]*web" "-s" "workspace-write" "resume" "c-default"\]'
+grep 'instructions  .*web.AGENTS.md' $WORK/moved
+grep '/api\n.*/web\n$' $WORK/where
+env FAKE_AFTER_TURN=
+exec aims move c-default ../web
+stderr 'Open it there: cd ''.*web'' && aims codex -C . resume c-default'
+exec sh -c 'ls $HOME/.codex/sessions/*/*/*/*'
+stdout -count=1 'c-default'
+
+# What cannot move says why.
+! exec aims move ../web
+stderr 'say which conversation goes there: `aims move <session> <folder>`'
+! exec aims move 1 ../web
+stderr 'no open aims session has pid 1'
+! exec aims move s-none ../web
+stderr 'no saved conversation has the id s-none'
+! exec aims move 'no such' ../web
+stderr 'neither a pid from `aims sessions` nor the id of a conversation'
+! exec aims move s-default ../nope
+stderr 'there is no folder .*nope'
+! exec aims move s-default ../api ../web
+! exec aims move work --check
+stderr 'are for a move to a folder'
+! exec aims move --session 1 s-default ../web
+stderr 'name the session once'
+cd ..
+! exec aims move web
+stderr 'For the folder, write ./web'
+
+-- after.sh --
+pwd >> $WORK/where
+test -e $WORK/moved && exit 1
+until aims sessions --json > $WORK/sessions; grep -q '"conversation"' $WORK/sessions; do sleep 0.1; done
+eval "$TURN" > $WORK/moved 2>&1
+-- cd.sh --
+f=$(ls $HOME/.claude/projects/*-web/s-default.jsonl)
+d=$(dirname $f | sed 's/-web$/-api/')
+mv $f $d
+echo '{"type":"relocated","relocatedCwd":"'$WORK/api'"}' >> $d/s-default.jsonl
+-- api/CLAUDE.md --
+-- api/AGENTS.md --
+-- api/.claude/settings.json --
+{}
+-- web/CLAUDE.md --
+-- web/AGENTS.md --
+-- web/.mcp.json --
+{"mcpServers": {"docs": {"command": "docs"}, "x\u001b[2J": {"command": "x"}}}
+-- notes/MEMORY.md --
+- [Deploys](deploy.md): the order
+- [Style](style.md): tabs
+-- notes/deploy.md --
+-- notes/style.md --
+-- index --
+- [Deploys](deploy.md): the order

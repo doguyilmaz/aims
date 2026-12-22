@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -30,14 +29,9 @@ var folderSettings = []string{".codex", ".agents", ".mcp.json"}
 // does the question for a folder with settings that trusting would load.
 func (*Adapter) TrustArgs(h tool.Home, dir string, args []string) ([]string, error) {
 	dir = fsx.Real(SessionDir(dir, args))
-	out, code, err := proc.Output("git", []string{"-C", dir, "rev-parse", "--git-common-dir"}, nil, 5*time.Second)
-	lines := proc.Lines(out)
-	if err != nil || code != 0 || len(lines) != 1 {
+	common := proc.GitCommonDir(dir)
+	if common == "" {
 		return nil, nil
-	}
-	common := lines[0]
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(dir, common)
 	}
 	scopes := trustScopes(dir, fsx.Real(common))
 	if HasFolderSettings(scopes) {

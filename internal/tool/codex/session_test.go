@@ -39,6 +39,7 @@ func TestResumeArgs(t *testing.T) {
 		{[]string{"--full-auto", "--model=o5", "--config", "approvals_reviewer=\"auto_review\"", "-p", "work"}, []string{"--full-auto", "--config", "approvals_reviewer=\"auto_review\"", "-p", "work", "resume", "S", "--", "continue"}},
 		{[]string{"-C", "dir", "resume", "old-id", "go on"}, []string{"-C", "dir", "resume", "S", "--", "continue"}},
 		{[]string{"fork", "--all", "--", "-x"}, []string{"resume", "S", "--", "continue"}},
+		{[]string{"--worktree", "--search", "fix it"}, []string{"--search", "resume", "S", "--", "continue"}},
 		// Images went with the prompt.
 		{[]string{"-i", "a.png", "b.png", "--search", "--image=c.png", "-id.png", "fix it"}, []string{"--search", "resume", "S", "--", "continue"}},
 	}
@@ -50,7 +51,7 @@ func TestResumeArgs(t *testing.T) {
 	if got, _ := a.ResumeArgs("", []string{"hi"}, tool.Resume{ID: "S"}); !slices.Equal(got, []string{"resume", "S"}) {
 		t.Errorf("no prompt: %q", got)
 	}
-	if got, _ := a.ResumeArgs("", []string{"-m", "o5", "resume", "--last"}, tool.Resume{}); !slices.Equal(got, []string{"-m", "o5"}) {
+	if got, _ := a.ResumeArgs("", []string{"-m", "o5", "--worktree", "resume", "--last"}, tool.Resume{}); !slices.Equal(got, []string{"-m", "o5", "--worktree"}) {
 		t.Errorf("a new conversation: %q", got)
 	}
 }
@@ -304,6 +305,77 @@ func TestTrackOpenRollout(t *testing.T) {
 	if evs := poll(); len(evs) != 1 || evs[0].Session != "c" {
 		t.Fatalf("new conversation: %+v", evs)
 	}
+}
+
+// Events say where the conversation works: where one of this run began, then
+// where its turns run. The turns a fork copies from its parent do not count.
+func TestFollowFolder(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	every, w := openEvery, writing
+	t.Cleanup(func() { openEvery, writing = every, w })
+	openEvery = 0
+	var held []string
+	writing = func(pids ...int) (map[int][]string, bool) { return map[int][]string{pids[0]: held}, true }
+
+	mtime := now
+	add := func(id string, lines ...string) {
+		p := filepath.Join(home, "sessions", now.Format("2006/01/02"), "rollout-x-"+id+".jsonl")
+		b, _ := os.ReadFile(p)
+		testutil.Write(t, p, string(b)+strings.Join(lines, "\n")+"\n")
+		mtime = mtime.Add(time.Second)
+		_ = os.Chtimes(p, mtime, mtime)
+		held = []string{p}
+	}
+	meta := func(id, cwd string, at time.Time) string {
+		return `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"` + cwd + `","originator":"codex-tui","thread_source":"user","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `"}}`
+	}
+	turnIn := func(cwd string, at time.Time) string {
+		sec := strconv.FormatInt(at.Unix(), 10)
+		return `{"type":"event_msg","payload":{"type":"task_started","started_at":` + sec + `}}` + "\n" +
+			`{"type":"turn_context","payload":{"cwd":"` + cwd + `"}}` + "\n" +
+			`{"type":"event_msg","payload":{"type":"task_complete","completed_at":` + sec + `}}`
+	}
+	var poll func() []tool.SessionEvent
+	expect := func(what string, want ...string) {
+		t.Helper()
+		got := []string{}
+		for _, ev := range poll() {
+			got = append(got, ev.Session+" "+ev.Dir)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: %q, not %q", what, got, want)
+		}
+	}
+	watch := func(args ...string) {
+		_, poll, _ = New().Watch(tool.Watch{Args: args, Home: tool.Home{Dir: home}, Dir: "/work", Since: now, PID: func() int { return 7 }})
+	}
+
+	watch()
+	add("a", meta("a", "/work", now), turnIn("/work", now))
+	expect("a new conversation", "a /work", "a /work", "a /work")
+	add("b", meta("b", "/web", now), turnIn("/work", now.Add(-time.Hour)))
+	expect("/cd forks it", "b /web")
+	add("b", turnIn("/web/sub", now.Add(time.Second)))
+	expect("its first turn", "b /web", "b /web/sub")
+	add("a", "{}")
+	expect("back to the first", "a /work")
+	old := now.Add(-time.Hour)
+	add("c", meta("c", "/old", old), turnIn("/old", old))
+	expect("an older conversation, opened anywhere", "c ")
+	add("c", turnIn("/work", now.Add(time.Minute)))
+	expect("its next turn", "c ", "c /work")
+
+	watch("resume", "b")
+	add("b", "{}")
+	expect("resumed by its id", "b ")
+
+	// The folder --worktree makes is not known: another codex in the folder
+	// the run starts in is not taken for it.
+	writing = func(...int) (map[int][]string, bool) { return nil, false }
+	watch("--worktree")
+	add("d", meta("d", "/work", now), turnIn("/work", now))
+	expect("in a new worktree")
 }
 
 // Where codex's open files can be read, two conversations in the folder are

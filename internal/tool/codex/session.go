@@ -83,12 +83,13 @@ var resumeFlags = []string{"--last", "--all", "--include-non-interactive"}
 // valueFlags when that cannot be read. A resumed conversation also drops the
 // options that pick its model and effort (setupFlags): codex restores the
 // ones it had at its last turn, which the options would override. Sandbox
-// and approvals stay as the session started.
+// and approvals stay as the session started. --worktree makes a new one, for
+// new conversations only.
 func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, error) {
 	arity := optionArity(bin)
 	var out []string
 	keep := func(seg []string) {
-		if !isImage(seg[0]) && (r.ID == "" || !setsUp(seg)) {
+		if !isImage(seg[0]) && (r.ID == "" || !setsUp(seg) && seg[0] != "--worktree") {
 			out = append(out, seg...)
 		}
 	}
@@ -227,8 +228,11 @@ func (a *Adapter) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, err
 	if real, err := filepath.EvalSymlinks(sessions); err == nil {
 		sessions = real // WalkDir does not follow a linked root
 	}
-	f := &follower{sessions: sessions, since: w.Since.Add(-2 * time.Second), cwd: fsx.Real(workDir(w)), metas: map[string]rollout{}, pid: w.PID,
+	f := &follower{sessions: sessions, since: w.Since.Add(-2 * time.Second), metas: map[string]rollout{}, pid: w.PID,
 		homes: []string{fsx.Real(w.Home.Dir), filepath.Dir(sessions)}}
+	if !tool.HasFlag(w.Args, "--worktree") {
+		f.cwd = fsx.Real(workDir(w))
+	}
 	if cmd, i := command(w.Args); cmd == "resume" || cmd == "fork" {
 		f.anyDay = true
 		if next, _ := command(w.Args[i+1:]); cmd == "resume" && next != "" {
@@ -256,17 +260,22 @@ func workDir(w tool.Watch) string {
 type follower struct {
 	sessions string
 	since    time.Time
-	cwd      string
+	// cwd is the folder the run starts in, "" when codex makes a new one.
+	cwd string
 	// anyDay: the run opens an existing conversation (resume or fork
 	// without an id), which can be in any day's folder and older than the
 	// run.
 	anyDay bool
 	// byID: the run resumes a conversation named by its id; its file is
 	// known from the start.
-	byID   bool
-	path   string
-	id     string
-	at     tool.Cursor
+	byID bool
+	path string
+	id   string
+	at   tool.Cursor
+	// dir is the folder the conversation works in, "" until the run shows
+	// it; ours: the turn read last began in this run.
+	dir    string
+	ours   bool
 	metas  map[string]rollout
 	walked time.Time
 	// pid is codex's process; holder, once known, the one that writes into
@@ -295,6 +304,7 @@ type follower struct {
 type place struct {
 	at     tool.Cursor
 	strict bool
+	dir    string
 }
 
 // retryAfter is how long the follower waits to ask again after the system
@@ -372,13 +382,20 @@ func (f *follower) poll() []tool.SessionEvent {
 	var lines [][]byte
 	lines, f.at = tool.ReadLinesFrom(f.path, f.at, lineLimit)
 	for _, l := range lines {
+		if dir := turnDir(l); dir != "" && f.ours {
+			f.dir = dir
+		}
 		ev, at, ok := turn(l)
 		if !ok || (at.IsZero() && f.strict) {
 			continue
 		}
 		// A forked conversation starts with its parent's turns.
-		if at.IsZero() || !at.Before(f.since.Truncate(time.Second)) {
-			ev.Session, ev.Transcript = f.id, f.path
+		ours := at.IsZero() || !at.Before(f.since.Truncate(time.Second))
+		if ev.Started {
+			f.ours = ours
+		}
+		if ours {
+			ev.Session, ev.Transcript, ev.Dir = f.id, f.path, f.dir
 			out = append(out, ev)
 		}
 	}
@@ -465,18 +482,28 @@ func (f *follower) track() []tool.SessionEvent {
 		if f.read == nil {
 			f.read = map[string]place{}
 		}
-		f.read[f.path] = place{f.at, f.strict}
+		f.read[f.path] = place{f.at, f.strict, f.dir}
 	}
-	f.path, f.id = pick, f.meta(pick).id
+	meta := f.meta(pick)
+	f.path, f.id, f.ours = pick, meta.id, false
 	if at, ok := f.read[pick]; ok {
-		f.at, f.strict = at.at, at.strict
+		f.at, f.strict, f.dir = at.at, at.strict, at.dir
 	} else {
-		f.at, f.strict = tool.Cursor{Offset: tail(pick)}, true
+		f.at, f.strict, f.dir = tool.Cursor{Offset: tail(pick)}, true, f.began(meta)
 	}
 	if last.After(f.since) {
 		f.since = last
 	}
-	return []tool.SessionEvent{{Session: f.id, Transcript: f.path, Opened: true}}
+	return []tool.SessionEvent{{Session: f.id, Transcript: f.path, Opened: true, Dir: f.dir}}
+}
+
+// began is the folder a conversation of this run began in. An older one can
+// have been opened in another.
+func (f *follower) began(r rollout) string {
+	if r.started.Before(f.since) {
+		return ""
+	}
+	return r.cwd
 }
 
 func (f *follower) inHome(path string) bool {
@@ -525,6 +552,9 @@ func tail(path string) int64 {
 // since. When two conversations qualify, the other may be another codex's:
 // the run is not followed rather than followed into the wrong one.
 func (f *follower) discover() {
+	if f.cwd == "" {
+		return
+	}
 	var found []string
 	consider := func(path string) {
 		if fi, err := os.Stat(path); err == nil && !fi.ModTime().Before(f.since) && !slices.Contains(found, path) {
@@ -566,7 +596,7 @@ func (f *follower) discover() {
 	if pick == "" {
 		return
 	}
-	f.path, f.id, f.at = pick, meta.id, tool.Cursor{}
+	f.path, f.id, f.at, f.dir = pick, meta.id, tool.Cursor{}, f.began(meta)
 	if meta.started.Before(f.since) {
 		if fi, err := os.Stat(pick); err == nil {
 			f.at = tool.Cursor{Offset: fi.Size()}
@@ -594,6 +624,15 @@ func readMeta(path string) rollout {
 	legacy := !thread.Exists() && p.Get("source").String() == "cli" && !p.Get("parent_thread_id").Exists()
 	user := p.Get("originator").String() == "codex-tui" && (thread.String() == "user" || legacy)
 	return rollout{id: p.Get("id").String(), cwd: p.Get("cwd").String(), started: started, user: user}
+}
+
+// turnDir is the folder a turn_context line says its turn works in.
+func turnDir(line []byte) string {
+	j := gjson.ParseBytes(line)
+	if j.Get("type").String() != "turn_context" {
+		return ""
+	}
+	return j.Get("payload.cwd").String()
 }
 
 // turn reads a task_started, turn_aborted or task_complete line, and when it

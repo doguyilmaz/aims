@@ -202,6 +202,7 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 		return tool.SessionEvent{}, false
 	}
 	ev := tool.SessionEvent{Session: id, Transcript: j.Get("transcript_path").String(), Mode: j.Get("permission_mode").String()}
+	ev.Dir = projectDir(j.Get("cwd").String(), ev.Transcript)
 	switch name {
 	case "SessionStart":
 		ev.Opened = true
