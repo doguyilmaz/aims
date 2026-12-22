@@ -17,6 +17,8 @@ struct ProviderPeekView: View {
     private var isMini: Bool { size == .mini }
     private var showsHistory: Bool { !isMini }
     private var provider: UsageProvider? { model.displayProviders.first { $0.id == providerID } }
+    private var showsOneAccount: Bool { model.dockTile?.account != nil }
+    private var shown: UsageProvider? { provider.map { model.dockTile?.shown(in: $0) ?? $0 } }
 
     private func showActivity(days: Int?) {
         Task { await model.analytics.focus(providerID, in: model, period: days) }
@@ -36,10 +38,12 @@ struct ProviderPeekView: View {
                     Text(ProviderStyle.title(provider)).font(.system(size: isMini ? 13 : 15, weight: .semibold))
                         .lineLimit(1).layoutPriority(1)
                     Spacer()
-                    let unit = ProviderStyle.rowNoun(provider)
-                    let count = provider.id == "opencode" ? Set(provider.rows.map(\.profile)).count : provider.rows.count
-                    Text("\(count) \(unit)\(count == 1 ? "" : "s")")
-                        .font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).fixedSize()
+                    if !showsOneAccount {
+                        let unit = ProviderStyle.rowNoun(provider)
+                        let count = provider.id == "opencode" ? Set(provider.rows.map(\.profile)).count : provider.rows.count
+                        Text("\(count) \(unit)\(count == 1 ? "" : "s")")
+                            .font(.system(size: isMini ? 10 : 11)).foregroundStyle(.secondary).fixedSize()
+                    }
                 }
                 UsageIconButton(title: "Refresh quotas", icon: .refresh, busy: model.isRefreshing) {
                     Task { await model.refresh(provider: providerID) }
@@ -51,7 +55,7 @@ struct ProviderPeekView: View {
             }.padding(.horizontal, size.peekInset).frame(height: size.peekHeaderHeight)
                 .overlay(alignment: .bottom) { Divider() }
             ScrollView {
-                if let provider {
+                if let provider, let shown {
                     VStack(alignment: .leading, spacing: isMini ? 8 : 12) {
                         let account = model.dockAccount(for: provider)
                         if account.canChoose(in: provider) {
@@ -59,19 +63,18 @@ struct ProviderPeekView: View {
                         }
                         let rowIDs = Set(account.rows(in: provider).map(\.id))
                         CompactProviderCard(
-                            provider: provider, valueMode: model.edgeDockValueMode, showHeading: false,
+                            provider: shown, valueMode: model.edgeDockValueMode, showHeading: false,
                             refreshFailed: model.error != nil,
                             deadlines: (model.snapshot?.resetDeadlines ?? []).filter { deadline in
                                 deadline.providerID == provider.id && rowIDs.contains(deadline.rowID)
                             },
-                            resetThresholds: model.edgeDockResetThresholds,
-                            highlightedRows: Set(model.dockTile?.account?.rows(in: provider).map(\.id) ?? []))
+                            resetThresholds: model.edgeDockResetThresholds)
                             .environment(\.usageHistory, showsHistory ? model.history : .empty)
                             .environment(\.inspectableTrends, showsHistory)
                         if let tokens = DockTokenSummary(
                             report: model.analytics.report, provider: providerID, visible: model.showDockTokens)
                         {
-                            let label = account == .all || account == .split || tokens.period == nil
+                            let label = account == .all || account == .split && !showsOneAccount || tokens.period == nil
                                 ? tokens.title : tokens.title + " · " + DockAccountFocus.all.menuTitle(in: provider)
                             Button(action: { showActivity(days: tokens.period) }) {
                                 HStack(spacing: 7) {
@@ -137,9 +140,9 @@ struct ProviderPeekView: View {
                     Spacer(minLength: 4)
                     if model.isRefreshing {
                         Text("Refreshing…")
-                    } else if let provider, provider.oldestReading != nil {
+                    } else if let shown, shown.oldestReading != nil {
                         Image(systemName: "clock").accessibilityHidden(true)
-                        TimelineView(.periodic(from: .now, by: 60)) { ReadingAge(provider: provider, now: $0.date) }
+                        TimelineView(.periodic(from: .now, by: 60)) { ReadingAge(provider: shown, now: $0.date) }
                     } else {
                         Text("Update time unavailable")
                     }

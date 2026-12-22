@@ -678,16 +678,19 @@ func TestMoveToAToolKeepsTheNamedAccount(t *testing.T) {
 	idle := settle
 	settle = 50 * time.Millisecond
 	t.Cleanup(func() { settle = idle })
-	t.Setenv("FAKE_LINGER", "700ms")
 	config.MarkGuided()
 	for to, want := range map[string][]string{
 		"codex":   {"codex: b (auto, back to a)", "codex: a works again; this conversation goes back to it"},
 		"codex@b": {"codex: b (auto → a, c)"},
 	} {
 		limit(t, "a", time.Hour)
+		// Open until the move back is seen, however slow the machine is.
+		os.Setenv("FAKE_LINGER", "30s")
 		var said []string
 		o.Notify = func(_ Level, msg string) {
-			said = append(said, msg)
+			if said = append(said, msg); len(said) == len(want) {
+				os.Setenv("FAKE_LINGER", "700ms")
+			}
 			_ = profiles.Clear("codex", "a")
 		}
 		l := part(o, "claude", "x", "s-1", spoke(t, cfg, "claude", "x", "s-1", now, "Add a cart total", "On it."), false)

@@ -76,7 +76,7 @@ Open **Settings → Edge Dock → Appearance**. Select a layout below to see its
 
 Right-click a provider or open **Settings → Providers** to pick an account and a usage window. When the account picker is available, Option-click the indicator to cycle from **All** through each account and back to **All**.
 
-Choose **Split** to give each account, profile or Antigravity pool its own indicator. The group keeps the order the provider reports. Option-click a tile to focus that account and leave Split. If only one account remains, Aims shows **All** until another returns.
+Choose **Split** to give each account, profile or Antigravity pool its own indicator. The group keeps the order the provider reports. Hover an indicator to see only its account. Option-click it to focus that account and leave Split. If only one account remains, Aims shows **All** until another returns.
 
 With **All** and **Auto limit**, the indicator shows the available account or pool with the most quota left for the selected period. If none qualify, it shows the tightest reported limit across accounts. If you pick a window, **All** shows the tightest limit for that window across accounts. If a saved window disappears, Aims shows a warning until it returns or you choose another.
 
