@@ -53,6 +53,9 @@ struct UsageReadingDetails: View {
                     if let detail = row.detail ?? row.amount?.usedLabel(locale: locale) {
                         Text(detail).textSelection(.enabled)
                     }
+                    if let models = row.sharedModels {
+                        Text(models).textSelection(.enabled)
+                    }
                     Text(
                         row.observedAt.map { "Reported \($0.formatted(date: .abbreviated, time: .shortened))" }
                             ?? "Observation time not reported"

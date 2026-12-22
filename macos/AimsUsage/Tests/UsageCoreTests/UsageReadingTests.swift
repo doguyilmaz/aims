@@ -113,3 +113,29 @@ private func reading(_ provider: UsageProvider, refreshFailed: Bool = false) thr
     #expect(try reading(provider).state == .current)
     #expect(provider.rows.first?.issue == nil)
 }
+
+@Test func aProviderIsOverdueOnlyAfterItsOwnInterval() throws {
+    func overdue(interval: String, minutes: [Double]) throws -> Bool {
+        let rows = minutes.enumerated().map {
+            #"{"id":"\#($0.offset)","name":"row","observedAt":"\#(now.addingTimeInterval(-$0.element * 60).ISO8601Format())"}"#
+        }.joined(separator: ",")
+        let json = #"{"id":"agy","name":"Antigravity","installed":true\#(interval),"rows":[\#(rows)]}"#
+        return try aimsDecoder().decode(UsageProvider.self, from: Data(json.utf8)).isRefreshOverdue(at: now)
+    }
+    let quarterHour = #","refreshInterval":900"#
+    #expect(try !overdue(interval: quarterHour, minutes: [1, 16]))
+    #expect(try overdue(interval: quarterHour, minutes: [1, 18]))
+    #expect(try overdue(interval: #","refreshInterval":120"#, minutes: [5]))
+    #expect(try !overdue(interval: quarterHour, minutes: []))
+    #expect(try !overdue(interval: "", minutes: [600]))
+}
+
+@Test func aRowNamesTheModelsThatShareItsLimits() throws {
+    func shared(_ models: String) throws -> String? {
+        let json = #"{"id":"gemini","name":"Gemini Models"\#(models)}"#
+        return try aimsDecoder().decode(UsageRow.self, from: Data(json.utf8)).sharedModels
+    }
+    #expect(try shared(#","models":["Gemini Neon","Gemini Hydrogen"]"#) == "Shared by Gemini Neon, Gemini Hydrogen")
+    #expect(try shared(#","models":[]"#) == nil)
+    #expect(try shared("") == nil)
+}

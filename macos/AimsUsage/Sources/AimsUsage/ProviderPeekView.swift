@@ -137,11 +137,9 @@ struct ProviderPeekView: View {
                     Spacer(minLength: 4)
                     if model.isRefreshing {
                         Text("Refreshing…")
-                    } else if let oldest = provider?.rows.compactMap(\.observedAt).min() {
+                    } else if let provider, provider.oldestReading != nil {
                         Image(systemName: "clock").accessibilityHidden(true)
-                        Text("Data age")
-                        Text(oldest, style: .relative)
-                            .help("Oldest reported update: \(oldest.formatted(date: .abbreviated, time: .shortened))")
+                        TimelineView(.periodic(from: .now, by: 60)) { ReadingAge(provider: provider, now: $0.date) }
                     } else {
                         Text("Update time unavailable")
                     }

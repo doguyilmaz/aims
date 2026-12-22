@@ -58,6 +58,7 @@ struct CompactProviderCard: View {
                     HStack(spacing: 8) {
                         ProviderMark(id: provider.id, size: 20)
                         Text(ProviderStyle.title(provider)).font(.system(size: 14, weight: .semibold))
+                        ReadingAge(provider: provider, now: context.date).font(.system(size: 11))
                         Spacer()
                         if let headerBalance {
                             balance(headerBalance).font(.system(size: 12))
@@ -90,7 +91,8 @@ struct CompactProviderCard: View {
                                         .system(size: isMini ? 12 : 13, weight: .medium)
                                     )
                                     .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.9)
-                                    .truncationMode(.middle).help(row.name)
+                                    .truncationMode(.middle)
+                                    .help([row.name, row.sharedModels].compactMap { $0 }.joined(separator: " · "))
                                     UsageReadingDetails(
                                         provider: provider, row: row, now: context.date, remaining: remaining,
                                         limits: entry.limits)

@@ -18,9 +18,15 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     /// The named account of a meter reading, when the CLI reports one.
     public let profile: String?
     public let orderBlocked: Bool?
+    /// The models that share these windows, when the CLI names them.
+    public let models: [String]?
 
     public var isRateLimited: Bool {
         errorKind == "rateLimited" || error?.hasPrefix("Claude usage is temporarily rate limited;") == true
+    }
+
+    public var sharedModels: String? {
+        models.flatMap { $0.isEmpty ? nil : "Shared by " + $0.joined(separator: ", ") }
     }
 
     public var actionableError: String? { isRateLimited ? nil : error }

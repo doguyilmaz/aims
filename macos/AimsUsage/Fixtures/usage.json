@@ -11,10 +11,10 @@
     {"id":"kiro","name":"Kiro","installed":true,"refreshInterval":120,"rows":[{"id":"credits","name":"credits","plan":"Pro Max","observedAt":"2026-11-11T23:59:00Z","detail":"2,150 of 5,000 credits","amount":{"used":2150,"limit":5000,"unit":"credits"},"windows":[{"label":"month","pct":43,"resetsAt":"2026-12-01T00:00:00Z"}]}]},
     {"id":"grok","name":"Grok","installed":true,"refreshInterval":120,"rows":[{"id":"credits","name":"credits","plan":"SuperGrok","observedAt":"2026-11-11T23:59:00Z","windows":[{"label":"7d","pct":26,"resetsAt":"2026-11-16T20:00:00Z"}]}]},
     {"id":"agy","name":"Antigravity","installed":true,"refreshInterval":900,"rows":[
-      {"id":"gemini","name":"Gemini Models","observedAt":"2026-11-11T23:59:00Z","windows":[{"label":"5h","pct":35,"resetsAt":"2026-11-12T04:00:00Z"},{"label":"7d","pct":54,"resetsAt":"2026-11-18T00:00:00Z"}]},
-      {"id":"3p","name":"Claude and GPT models","observedAt":"2026-11-11T23:59:00Z","windows":[{"label":"5h","pct":17,"resetsAt":"2026-11-12T04:00:00Z"},{"label":"7d","pct":64,"resetsAt":"2026-11-18T00:00:00Z"}]},
-      {"id":"argon","name":"Gemini 4 Argon","observedAt":"2026-11-11T23:59:00Z","windows":[{"label":"7d","pct":22,"resetsAt":"2026-11-18T00:00:00Z"}]},
-      {"id":"carbon","name":"Gemini 4 Carbon","observedAt":"2026-11-11T23:59:00Z","windows":[{"label":"7d","pct":41,"resetsAt":"2026-11-18T00:00:00Z"}]}]},
+      {"id":"gemini","name":"Gemini Models","models":["Gemini Neon","Gemini Helium","Gemini Hydrogen"],"observedAt":"2026-11-11T23:56:00Z","windows":[{"label":"5h","pct":35,"resetsAt":"2026-11-12T04:00:00Z"},{"label":"7d","pct":54,"resetsAt":"2026-11-18T00:00:00Z"}]},
+      {"id":"3p","name":"Claude and GPT models","models":["Claude Opus 5.5","Claude Sonnet 5.5"],"observedAt":"2026-11-11T23:56:00Z","windows":[{"label":"5h","pct":17,"resetsAt":"2026-11-12T04:00:00Z"},{"label":"7d","pct":64,"resetsAt":"2026-11-18T00:00:00Z"}]},
+      {"id":"argon","name":"Gemini 4 Argon","observedAt":"2026-11-11T23:56:00Z","windows":[{"label":"7d","pct":22,"resetsAt":"2026-11-18T00:00:00Z"}]},
+      {"id":"carbon","name":"Gemini 4 Carbon","observedAt":"2026-11-11T23:56:00Z","windows":[{"label":"7d","pct":41,"resetsAt":"2026-11-18T00:00:00Z"}]}]},
     {"id":"opencode","name":"OpenCode","installed":true,"refreshInterval":120,"rows":[{"id":"personal/personal-budget","profile":"personal","name":"personal · Personal workspace","limitKind":"console","observedAt":"2026-11-11T23:59:00Z","detail":"$33.50 of $50","amount":{"used":33.50,"limit":50,"unit":"USD"},"windows":[{"label":"budget","pct":67,"resetsAt":"2026-12-01T00:00:00Z"}]}]}
   ],
   "customResets": [{"id":"preview-reminder","provider":"codex","row":"personal","label":"Check the next promotional reset","at":"2026-11-13T09:00:00Z"}],
