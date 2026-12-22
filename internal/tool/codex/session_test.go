@@ -39,6 +39,8 @@ func TestResumeArgs(t *testing.T) {
 		{[]string{"--full-auto", "--model=o5", "--config", "approvals_reviewer=\"auto_review\"", "-p", "work"}, []string{"--full-auto", "--config", "approvals_reviewer=\"auto_review\"", "-p", "work", "resume", "S", "--", "continue"}},
 		{[]string{"-C", "dir", "resume", "old-id", "go on"}, []string{"-C", "dir", "resume", "S", "--", "continue"}},
 		{[]string{"fork", "--all", "--", "-x"}, []string{"resume", "S", "--", "continue"}},
+		// Images went with the prompt.
+		{[]string{"-i", "a.png", "b.png", "--search", "--image=c.png", "-id.png", "fix it"}, []string{"--search", "resume", "S", "--", "continue"}},
 	}
 	for _, c := range cases {
 		if got, _ := a.ResumeArgs("", c.in, tool.Resume{ID: "S", Prompt: "continue"}); !slices.Equal(got, c.want) {
