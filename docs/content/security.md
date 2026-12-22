@@ -42,9 +42,9 @@ Aims has no central collection service. The tools send prompts and conversations
 
 The MCP server lets the model see your account names, the e-mail addresses of your logins and their usage, choose the account for new sessions, request a conversation move in a supervised session, and run a prompt with another account. It exposes no login or raw-credential-reading tool. By default, `aims_run` requests Claude Code's plan mode or Codex's read-only sandbox; aims does not add operating-system isolation. The installed CLI's permission, trust and hook settings enforce those controls, and your MCP client controls call approval. With `write: true`, the run uses the CLI's normal settings. See [AI integration](../ai-integration#mcp-server).
 
-Codex reviews new or changed hooks before they run. aims skips that review only on the restarts it makes itself, and only when you turn on `failover.trustHooks` (`aims setup --trust-hooks`); see [Failover](../failover#codex-hooks).
+Codex reviews new or changed hooks before they run. aims skips that review only on the restarts it makes itself, and only when you turn on `failover.trustHooks` (`aims setup --trust-hooks`). A folder's own hooks are still reviewed the first time a session comes there; see [Failover](../failover#codex-hooks).
 
-On those restarts aims also answers Codex's "Trust this folder?" for that start only, unless the folder has Codex settings of its own; see [Failover](../failover#codex-folder-trust).
+On those restarts, and when a conversation comes from another tool, aims also answers Codex's "Trust this folder?" for that start only, unless the folder has Codex settings of its own; see [Failover](../failover#codex-folder-trust).
 
 If one account must never see another's conversations, give it `share: settings` or `none`. See [What accounts share](../sharing).
 
