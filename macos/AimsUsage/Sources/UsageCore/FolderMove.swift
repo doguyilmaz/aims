@@ -38,9 +38,6 @@ public struct FolderMove: Decodable, Sendable, Equatable {
 
     /// The arguments that copy these notes along. aims reads each value as a line of CSV.
     public static func arguments(copying notes: [String]) -> [String] {
-        notes.flatMap { note in
-            let quoted = note.contains { ",\"".contains($0) || $0.isNewline }
-            return ["--notes", quoted ? "\"\(note.replacingOccurrences(of: "\"", with: "\"\""))\"" : note]
-        }
+        notes.flatMap { ["--notes", "\"\($0.replacingOccurrences(of: "\"", with: "\"\"", options: .literal))\""] }
     }
 }

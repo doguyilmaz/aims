@@ -163,8 +163,8 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         case "codex": command = "aims codex resume \(conversation)"
         default: return nil
         }
-        guard let dir, dir.hasPrefix("/"), !dir.contains(where: \.isNewline) else { return command }
-        return "cd '\(dir.replacingOccurrences(of: "'", with: #"'\''"#))' && \(command)"
+        guard let dir, dir.hasPrefix("/"), !Shell.hasControls(dir) else { return command }
+        return "cd \(Shell.quote(dir)) && \(command)"
     }
 
     static func safeID(_ id: String) -> Bool {

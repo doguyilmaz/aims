@@ -77,7 +77,7 @@ private let folderMoveJSON = #"""
     #expect(moves == [["move", "4242", "/src/web", "--check", "--json"]])
     #expect(change.memory == ["deploy-order", "style"])
     await model.move(session, by: change, copying: ["style"])
-    #expect(moves.last == ["move", "4242", "/src/web", "--json", "--notes", "style"])
+    #expect(moves.last == ["move", "4242", "/src/web", "--json", "--notes", #""style""#])
     #expect(model.sessions.first?.dir == "/src/web" && reads == 6, "looks until the session has moved")
     #expect(model.moving.isEmpty && model.moveErrors.isEmpty)
 }

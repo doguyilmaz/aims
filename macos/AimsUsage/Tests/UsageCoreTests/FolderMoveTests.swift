@@ -23,5 +23,5 @@ import Testing
 @Test func quotesNotesForTheCLI() {
     #expect(FolderMove.arguments(copying: []) == [])
     #expect(FolderMove.arguments(copying: ["deploy-order", "a, b", #"say "hi""#])
-        == ["--notes", "deploy-order", "--notes", #""a, b""#, "--notes", #""say ""hi""""#])
+        == ["--notes", #""deploy-order""#, "--notes", #""a, b""#, "--notes", #""say ""hi""""#])
 }

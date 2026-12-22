@@ -50,7 +50,7 @@ import Testing
     }
     #expect(session("abc-123_x.y").resumeCommand == "aims claude --resume abc-123_x.y")
     #expect(session("a", in: "/src/it's $(x)").resumeCommand == #"cd '/src/it'\''s $(x)' && aims claude --resume a"#)
-    for unsafe in ["~/src/web", "relative", "/src/a\nrm"] {
+    for unsafe in ["~/src/web", "relative", "/src/a\nrm", "/src/a\u{1B}[201~"] {
         #expect(session("a", in: unsafe).resumeCommand == "aims claude --resume a")
     }
     for bad in ["", "-rf", "a b", "a;rm", "$(x)", "é"] {
