@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
@@ -17,6 +16,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tool/codex"
 	"github.com/doguyilmaz/aims/internal/tools"
+	"github.com/doguyilmaz/aims/internal/ui"
 )
 
 func newHistoryCmd() *cobra.Command {
@@ -70,13 +70,7 @@ func listCodexHistory(cmd *cobra.Command, args []string) error {
 		if !tool.ValidSessionID(row.ID) {
 			continue
 		}
-		title := strings.Map(func(r rune) rune {
-			if unicode.IsPrint(r) {
-				return r
-			}
-			return ' '
-		}, ansi.Strip(row.Name))
-		fmt.Fprintf(out, "%s  %s\n/resume %s\n", time.Unix(row.UpdatedAt, 0).Local().Format("2006-01-02 15:04"), ansi.Truncate(title, 80, "…"), row.ID)
+		fmt.Fprintf(out, "%s  %s\n/resume %s\n", time.Unix(row.UpdatedAt, 0).Local().Format("2006-01-02 15:04"), ansi.Truncate(ui.Plain(row.Name), 80, "…"), row.ID)
 	}
 	return nil
 }
