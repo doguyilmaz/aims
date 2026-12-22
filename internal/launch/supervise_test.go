@@ -10,13 +10,21 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
 
-func TestMain(m *testing.M) { testutil.Main(m) }
+// TestMain is also the aims the fake claude's hooks run.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		Hook(os.Args[2])
+		return
+	}
+	testutil.Main(m)
+}
 
 var now = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
@@ -101,7 +109,7 @@ var limited = tool.SessionEvent{Session: "s", Failure: tool.FailLimit, Text: "Yo
 func TestOnFailure(t *testing.T) {
 	o := setup(t)
 	next, prompt, why, wake := currentFailure(t.Context(), o, "a", limited)
-	if next != "b" || prompt != continuePrompt || why != "a hit its usage limit; continuing this conversation on b" || wake != nil {
+	if next != "b" || prompt != handoff.ContinuePrompt || why != "a hit its usage limit; continuing this conversation on b" || wake != nil {
 		t.Fatalf("to the next: %q %q %q %+v", next, prompt, why, wake)
 	}
 	if ps := config.LoadState().Get("codex", "a"); ps.MarkedBy != "a session" || !ps.Until.After(now) {
@@ -348,7 +356,11 @@ func currentFailure(ctx context.Context, o Options, name string, ev tool.Session
 	if err != nil {
 		panic(err)
 	}
-	return onFailure(ctx, o, cfg, name, ev, unmarked{})
+	next, prompt, why, halted := onFailure(ctx, o, cfg, name, ev, unmarked{})
+	if halted == nil {
+		return next, prompt, why, nil
+	}
+	return next, prompt, why, halted.wake
 }
 
 func TestOldSupervisedChildCannotMarkRecreatedProfile(t *testing.T) {

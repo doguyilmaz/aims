@@ -106,7 +106,7 @@ func TestStatusShowsHold(t *testing.T) {
 	if m["held"] != false {
 		t.Fatalf("json: %s", raw)
 	}
-	if o := ts.Outlook(true); o != "new sessions start on work" {
+	if o := ts.Outlook(true, ""); o != "new sessions start on work" {
 		t.Fatalf("outlook: %q", o)
 	}
 	if _, err := Hold(tools.Get("codex"), "work", true); err != nil {
@@ -114,7 +114,7 @@ func TestStatusShowsHold(t *testing.T) {
 	}
 	cfg, _ = config.Load()
 	ts = toolStatus(t.Context(), cfg, config.LoadStateFor(cfg), tools.Get("codex"))
-	if o := ts.Outlook(true); !strings.HasPrefix(o, "every account is on hold") {
+	if o := ts.Outlook(true, ""); !strings.HasPrefix(o, "every account is on hold") {
 		t.Fatalf("outlook: %q", o)
 	}
 }

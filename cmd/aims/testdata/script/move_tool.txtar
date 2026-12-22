@@ -1,0 +1,141 @@
+[windows] skip 'stops the tool with SIGTERM and runs hooks with sh'
+# Setup: Claude Code with one account, Codex with two, and Grok, whose usage
+# aims cannot read. Claude Code trusts the folder. No usage read reaches a
+# provider.
+exec sh -c 'sed "s|SHOP|$(cd shop && pwd -P)|" trust.json > $HOME/.claude.json'
+exec claude auth login --email me@gmail.com
+exec codex login
+exec aims add claude personal --existing
+exec aims add codex personal --existing
+exec aims add codex work --login
+exec chmod +x grok
+env AIMS_GROK_BIN=$WORK/grok
+env HTTPS_PROXY=http://127.0.0.1:1
+env FAKE_LINGER=20s
+env FAKE_AFTER_TURN='sh $WORK/after.sh'
+cd shop
+
+# aims move with a tool, in the session: the conversation goes on there, and
+# comes back to where it was. Each part reads what it does not know yet.
+cp ../there-and-back $WORK/do
+exec aims claude --model opus -- 'Add a cart total'
+stderr 'claude: moving this conversation to Codex on personal, as asked'
+stdout 'claude stopped as default'
+stdout 'codex interactive as default args=\["--" "aims brought this conversation here from Claude Code\. Its brief is in [^"]*brief\.md .*wait for the user\.'
+! stdout 'codex interactive.*Add a cart total'
+stderr 'codex: moving this conversation to Claude Code on personal, as asked'
+stdout 'claude interactive as default args=\["--model" "opus" "--resume" "s-default" "--" "aims brought this conversation here from Codex\.'
+stdout 'claude opens as default \["[^"]*handoffs[^"]*"\]'
+stderr 'Resume with Aims: aims claude --resume s-default'
+stderr 'Codex''s part of this conversation: aims codex resume c-default'
+grep 'this conversation is in Claude Code already' $WORK/said
+grep 'Codex cannot take this conversation now: no codex profile "nope"' $WORK/said
+grep 'Grok cannot take this conversation now: Usage refresh failed' $WORK/said
+grep 'no other account can take this conversation\. To go on in Codex: aims move codex' $WORK/said
+grep 'This conversation goes on in Codex on personal \(now if the session is idle' $WORK/said
+exec sh -c 'cat $(ls -d $HOME/.aims/handoffs/* | head -1)/brief.md'
+stdout 'Add a cart total'
+stdout 'answer from default'
+stdout 'CLAUDE\.md'
+exec sh -c 'cat $(ls -d $HOME/.aims/handoffs/* | tail -1)/brief.md'
+! stdout 'Add a cart total'
+
+# From outside, by pid, and to an account of the tool.
+cp ../from-outside $WORK/do
+exec aims claude --resume s-default
+stderr 'claude: moving this conversation to Codex on work, as asked'
+stdout 'codex interactive as work args='
+grep '"canChangeTool": true' $WORK/sessions
+
+# Without failover tools a conversation waits at a limit, and says when it goes
+# on. aims move takes it on from there.
+cp ../LIMITED $HOME/.claude/LIMITED
+cp ../ask $WORK/do
+exec aims claude -- 'Add a cart total'
+stderr 'claude: every account is limited; this conversation continues on personal at '
+! stderr 'can''t take it'
+stderr 'claude: moving this conversation to Codex on personal, as asked'
+stdout 'codex interactive as default args=.*Then go on where it stopped'
+
+# With them it goes on in the first one that can take it. Once both accounts of
+# Codex hit their limit as well, Grok takes it: Claude Code still cannot.
+exec aims clear claude
+exec aims failover tools codex grok
+exec aims status codex --live
+exec sh -c 'sed "s|NOW|$(date -u +%Y-%m-%dT%H:%M:%SZ)|g" ../grok.json > $HOME/.aims/meters.json'
+cp ../LIMITED $HOME/.codex/LIMITED
+cp ../LIMITED $HOME/.aims/profiles/codex/work/LIMITED
+cp ../wait $WORK/do
+exec aims claude -- 'Add a cart total'
+stderr 'claude: personal \(auto → Codex, Grok\)'
+stderr 'claude: personal hit its usage limit; this conversation goes on in Codex on personal'
+stderr 'codex: personal hit its usage limit; continuing this conversation on work'
+stderr 'codex: work hit its usage limit; this conversation goes on in Grok'
+stdout 'grok in .*shop: (--add-dir [^ ]*handoffs[^ ]* )+-- aims brought this conversation here from Codex\.'
+stderr 'Claude Code''s part of this conversation: aims claude --resume s-default'
+stderr 'Codex''s part of this conversation: aims codex resume c-default'
+exec aims status
+stdout 'no account works now; sessions go on in Codex, Grok or wait'
+stdout 'no account works now; sessions go on in Grok or wait'
+
+# A tool that cannot start gives the conversation back.
+cp $WORK/after.sh $WORK/broken
+exec aims clear claude
+cp ../comes-back $WORK/do
+exec aims claude -- 'Add a cart total'
+stderr 'claude: personal hit its usage limit; this conversation goes on in Grok'
+stderr 'claude: Grok can''t take it: it ended right at its start \(exit code 2\); this conversation goes back to Claude Code on personal'
+stdout 'claude interactive as default args=\["--resume" "s-default"\]'
+! stderr 'part of this conversation'
+rm $WORK/broken
+cp ../LIMITED $HOME/.claude/LIMITED
+
+# With nothing left it waits, and says why the others cannot take it.
+exec rm $HOME/.aims/meters.json
+exec aims clear claude
+cp ../nothing $WORK/do
+exec aims claude -- 'Add a cart total'
+stderr 'claude: every account is limited; this conversation continues on personal at .*\. Codex can''t take it: personal is at its limit \(.*\), work is at its limit \(.*\)\. Grok can''t take it: Usage refresh failed'
+! stdout 'codex interactive'
+
+# aims clean takes the briefs along.
+exec aims clean --yes
+stderr 'forgot ~/.aims/handoffs'
+! exists $HOME/.aims/handoffs
+
+-- after.sh --
+# After each turn: the next line of do, or the session ends.
+test -s $WORK/do || exit 1
+until aims sessions --json > $WORK/sessions; grep -q '"conversation"' $WORK/sessions; do sleep 0.1; done
+next=$(head -1 $WORK/do)
+sed 1d $WORK/do > $WORK/left
+mv $WORK/left $WORK/do
+eval "$next" >> $WORK/said 2>&1
+true
+-- there-and-back --
+aims move claude; aims move codex@nope; aims move grok; aims move; aims move codex
+aims move claude@personal
+-- from-outside --
+pid=$(basename $HOME/.aims/sessions/*.json .json); unset AIMS_RUN AIMS_SESSION_PROFILE; aims move --session $pid codex@work
+-- ask --
+aims move codex
+-- wait --
+:
+:
+:
+-- comes-back --
+rm $HOME/.claude/LIMITED
+-- nothing --
+sleep 3; exit 1
+-- LIMITED --
+You've hit your usage limit. Try again in 3 hours.
+-- trust.json --
+{"projects": {"SHOP": {"hasTrustDialogAccepted": true}}}
+-- shop/CLAUDE.md --
+Prices are in cents.
+-- grok.json --
+{"grok": {"rows": [{"windows": [{"label": "7d", "percent": 3}]}], "at": "NOW", "attemptedAt": "NOW"}}
+-- grok --
+#!/bin/sh
+test -e $WORK/broken && exit 2
+case $* in *--add-dir*) echo "grok in $PWD:" "$@";; *) exit 1;; esac

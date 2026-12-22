@@ -88,6 +88,17 @@ func trustScopes(dir, commonDir string) []string {
 	}
 }
 
+// OwnSettings reports whether dir has settings of its own that Codex loads,
+// hooks included, once it trusts it.
+func OwnSettings(dir string) bool {
+	dir = fsx.Real(dir)
+	scopes := []string{dir}
+	if common := proc.GitCommonDir(dir); common != "" {
+		scopes = trustScopes(dir, fsx.Real(common))
+	}
+	return HasFolderSettings(scopes)
+}
+
 // HasFolderSettings reports whether trust could activate project configuration.
 func HasFolderSettings(folders []string) bool {
 	for _, p := range folders {

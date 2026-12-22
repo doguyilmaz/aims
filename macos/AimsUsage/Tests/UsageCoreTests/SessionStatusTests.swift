@@ -13,9 +13,10 @@ import Testing
                "lastActivity":"2026-12-06T12:57:00+03:00","state":"waiting","stateSince":"2026-12-06T12:50:00+03:00",
                "waiting":{"on":"personal","at":"2026-12-06T11:05:00Z"},"conversation":"0f3c9d2e-5b7a"},
               {"pid":4243,"tool":"codex","profile":"personal","mode":"watched","started":"2026-12-06T09:00:00Z","state":"moving","moving":{"to":"work","why":"asked","dir":"/Users/me/src/web"},"conversation":"019a-6f2b","canChangeFolder":true},
-              {"pid":4244,"tool":"claude","profile":"home","mode":"pinned","started":"2026-12-06T09:30:00Z"}]}
+              {"pid":4244,"tool":"claude","profile":"home","mode":"pinned","started":"2026-12-06T09:30:00Z"},
+              {"pid":4245,"tool":"claude","profile":"home","mode":"watched","state":"moving","moving":{"to":"","why":"limit","tool":"grok"},"canChangeTool":true}]}
             """#.utf8))
-    #expect(report.sessions.map(\.pid) == [4242, 4243, 4244])
+    #expect(report.sessions.map(\.pid) == [4242, 4243, 4244, 4245])
     let waiting = report.sessions[0]
     #expect(waiting.isWatched && waiting.state == .waiting && waiting.waiting?.on == "personal")
     #expect(waiting.started != nil && waiting.lastActivity != nil && waiting.waiting?.at != nil)
@@ -27,6 +28,9 @@ import Testing
     #expect(moving.resumeCommand == "aims codex resume 019a-6f2b")
     let pinned = report.sessions[2]
     #expect(pinned.mode == .pinned && !pinned.isWatched && pinned.state == nil && pinned.resumeCommand == nil)
+    let leaving = report.sessions[3]
+    #expect(leaving.moving == .init(to: "", why: "limit", tool: "grok") && leaving.canChangeTool && !moving.canChangeTool)
+    #expect(leaving.shifted(by: 60).canChangeTool)
 }
 
 @Test func toleratesMissingAndUnknownFields() throws {

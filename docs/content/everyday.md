@@ -68,6 +68,15 @@ aims move 4242 ../web     # from anywhere else, by its pid in aims sessions
 
 aims shows what changes first. See [Move to another folder](../commands#move-to-another-folder).
 
+## Continuing in another tool
+
+```bash
+aims move codex           # inside a Claude Code session (!aims move codex)
+aims failover tools codex # on its own, when every Claude Code account is limited
+```
+
+Codex starts in the same folder and reads what was asked and done so far, so that goes to its provider. See [Go on in another tool](../failover#go-on-in-another-tool).
+
 ## Pinning one terminal
 
 Sometimes one terminal should stay on one account while others follow the active one:

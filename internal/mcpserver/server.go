@@ -86,7 +86,8 @@ func New(version string) *mcp.Server {
 		Description: "Move THIS conversation to another account of the same tool: once the current turn ends, aims restarts the session on that account " +
 			"and resumes the conversation, which then stays there while it works. Works only in a session started with `aims claude` or `aims codex` " +
 			"without @profile (env " + profiles.RunVar + " is set). profile: default the next usable account. End your turn after calling it. " +
-			"The conversation, with everything in it, goes to that account's provider: only move between work and personal accounts when the user asks.",
+			"With `tool` it goes on in another tool instead, which starts by reading what aims wrote down of it. " +
+			"The conversation, with everything in it, goes to that account's provider: only move between work and personal accounts, or to another tool, when the user asks.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(true)},
 	}, moveTool)
 
@@ -332,14 +333,27 @@ func failoverTool(ctx context.Context, _ *mcp.CallToolRequest, in failoverIn) (*
 
 type moveIn struct {
 	Profile string `json:"profile,omitempty" jsonschema:"the account to move to; default the next usable one"`
+	Tool    string `json:"tool,omitempty" jsonschema:"the tool to go on in: claude, codex, agy (Antigravity), grok, kiro or opencode; default the one of this session"`
 }
 
 func moveTool(ctx context.Context, _ *mcp.CallToolRequest, in moveIn) (*mcp.CallToolResult, any, error) {
-	res, err := ops.Move(ctx, in.Profile)
+	to := in.Profile
+	if own, _, _ := profiles.Session(); in.Tool != "" && in.Tool != string(own) {
+		if launch.OnwardTitle(in.Tool) == "" {
+			return fail(fmt.Errorf("tool must be one of: %s", strings.Join(launch.OnwardIDs(), ", ")))
+		}
+		if to = in.Tool; in.Profile != "" {
+			to += "@" + in.Profile
+		}
+	}
+	res, err := ops.Move(ctx, to)
 	if err != nil {
 		return fail(err)
 	}
 	r := text(fmt.Sprintf("%s: this conversation moves from %q to %q once the current turn ends. End your turn now; the user sees aims restart the session.", res.Tool, res.From, res.To))
+	if res.Into != nil {
+		r = text(fmt.Sprintf("%s: this conversation goes on in %s once the current turn ends. End your turn now; the user sees aims start it there.", res.Tool, res.Into))
+	}
 	r.StructuredContent = res
 	return r, nil, nil
 }

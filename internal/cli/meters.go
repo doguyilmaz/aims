@@ -374,18 +374,11 @@ func meterStatuses(only meter.Profiled) ([]meterToolStatus, error) {
 			}
 			for _, rr := range r.Rows {
 				row.Usage = append(row.Usage, rr.Windows...)
-				for _, w := range rr.Windows {
-					if w.PercentUnknown || w.Percent < th.For(w.Label) || (!w.ResetsAt.IsZero() && !w.ResetsAt.After(now)) {
-						continue
+				for _, w := range rr.Spent(th) {
+					if w.ResetsAt.After(row.ReadyAt) {
+						row.ReadyAt = w.ResetsAt
 					}
-					reason := fmt.Sprintf("%s at %.0f%%", w.Label, w.Percent)
-					if !w.ResetsAt.IsZero() {
-						reason += " for " + profiles.Duration(w.ResetsAt.Sub(now))
-						if w.ResetsAt.After(row.ReadyAt) {
-							row.ReadyAt = w.ResetsAt
-						}
-					}
-					row.Reasons = append(row.Reasons, reason)
+					row.Reasons = append(row.Reasons, profiles.LimitText(w, now))
 				}
 			}
 			if id != nil {

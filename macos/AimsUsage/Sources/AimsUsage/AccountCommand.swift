@@ -42,5 +42,12 @@ enum AccountCommand {
         ["failover", "threshold", tool, name, "--reset"]
     }
 
+    static let onwardTools = ["failover", "tools", "--cached", "--json"]
+
+    /// The tools conversations go on in when every account is limited; without one they wait.
+    static func setOnwardTools(_ tools: [String]) -> [String] {
+        ["failover", "tools"] + (tools.isEmpty ? ["--off"] : tools + ["--cached"])
+    }
+
     static func help(_ arguments: [String]) -> String { (["aims"] + arguments).joined(separator: " ") }
 }

@@ -1,0 +1,89 @@
+[windows] skip 'the fake grok is a shell script'
+# Setup: one Claude Code account and one Codex account, and a Grok login.
+exec claude auth login --email me@gmail.com
+exec codex login
+exec aims add claude personal --existing
+exec aims add codex personal --existing
+exec chmod +x grok
+env HTTPS_PROXY=http://127.0.0.1:1
+
+# By default a conversation waits. aims says which tools could take one.
+exec aims failover tools
+stdout 'When every account is limited, a conversation waits for the first reset\.'
+stdout 'They could go on in\n     claude    ready on personal\n     codex     ready on personal\n'
+stdout '     grok      not now: not installed'
+stdout 'Set the order: aims failover tools codex grok'
+exec aims failover tools --json
+stdout '"tools": \[\]'
+stdout '"id": "codex",\n\s+"title": "Codex",\n\s+"account": "personal",\n\s+"installed": true,\n\s+"usable": true'
+stdout '"id": "grok",\n\s+"title": "Grok",\n\s+"installed": false,\n\s+"usable": false,\n\s+"why": "not installed"'
+exec aims status
+! stdout 'conversations go on in'
+
+# --cached asks no provider.
+env AIMS_GROK_BIN=$WORK/grok
+exec aims failover tools --cached
+stdout '     codex     ready on personal\n'
+stdout '     grok      not now: '
+! exists asked
+
+# The order is kept, each tool once. Setting it says who reads the conversation.
+exec aims failover tools Codex grok codex
+exists asked
+stdout 'When every account is limited, a conversation goes on in\n  1  codex     ready on personal\n  2  grok      not now: Usage refresh failed'
+stdout 'Not in the list\n     claude    ready on personal\n'
+! stdout 'Set the order'
+stderr 'read by that tool, and so by its provider'
+exec aims failover tools --json
+stdout '"tools": \[\n\s+"codex",\n\s+"grok"\n\s+\]'
+exec aims failover tools
+! stderr .
+
+# aims status and the first line of a session say it, without the tool itself.
+exec aims status
+stdout -count=1 'with every account limited, conversations go on in Codex, Grok'
+stdout -count=1 'with every account limited, conversations go on in Grok$'
+exec aims claude
+stderr 'claude: personal \(auto → Codex, Grok\)'
+exec aims codex
+stderr 'codex: personal \(auto → Grok\)'
+exec aims claude@personal
+stderr 'claude: personal \(pinned\)'
+
+# Invalid input changes nothing.
+! exec aims failover tools kimi
+stderr 'unknown tool "kimi" \(expected claude, codex, kiro, grok, agy, opencode\)'
+! exec aims failover tools codex@work
+stderr 'unknown tool "codex@work"'
+! exec aims failover tools --off codex
+stderr '--off takes no tools'
+! exec aims failover tools --off --cached
+stderr 'checks none'
+! exec aims failover tools --json codex
+stderr '--json only prints'
+exec aims failover tools --json
+stdout '"tools": \[\n\s+"codex",\n\s+"grok"\n\s+\]'
+
+# With automatic moves off nothing goes on by itself.
+exec sh -c 'sed "s/\"auto\": true/\"auto\": false/" $HOME/.aims/config.json > off.json'
+grep '"auto": false' off.json
+cp $HOME/.aims/config.json on.json
+cp off.json $HOME/.aims/config.json
+exec aims failover tools
+stdout '  1  codex     ready on personal\n'
+stderr 'auto moves are off'
+exec aims status
+! stdout 'conversations go on in'
+cp on.json $HOME/.aims/config.json
+
+# --off is the default again, and leaves nothing in the config.
+exec aims failover tools --off
+stderr 'a conversation waits for the first reset'
+! grep '"tools": \[' $HOME/.aims/config.json
+exec aims failover tools
+stdout 'a conversation waits for the first reset\.'
+
+-- grok --
+#!/bin/sh
+echo $* >> $WORK/asked
+exit 1

@@ -20,11 +20,14 @@ cross-account resume. Never copy login files to make a conversation visible.
   dies, aims restarts it on the next usable account and continues the
   conversation; once the first account works again, aims moves it back after a
   turn. When every account is limited, it waits for the first reset and goes
-  on. Nothing to do; tell the user what happened if they ask.
+  on, or goes on in another tool the user listed (`aims failover tools`).
+  Nothing to do; tell the user what happened if they ask.
 - **To move such a session to another account on purpose**, call `aims_move`
   (or run `aims move [profile]`), then end your turn: aims restarts the session
   on that account once the turn ends and resumes the conversation, which stays
-  there while it works. The user can do the same with `!aims move work`.
+  there while it works. The user can do the same with `!aims move work`. With
+  `tool` (`aims move codex`) the conversation goes on in another tool, whose
+  provider then reads it: only when the user asks for that.
 - Any other running session (`aims claude@work`, plain `claude` or `codex`) keeps
   the login it started with. `aims use` and `aims failover` change the account
   of **new** sessions, in this project unless `--global`. To move such a conversation, the user exits and runs
@@ -64,6 +67,7 @@ Otherwise use the CLI:
 | The current account hit its limit | `aims failover claude` (marks it; new sessions use the next one) |
 | Move this session's conversation now | `aims move work` (only in a session aims moves) |
 | Go on with a conversation in another project folder | `aims move <pid or conversation id> ../web --check` shows what it loads there; without `--check` it moves. Inside the session the user runs `!aims move ../web`. Unsent text is lost. |
+| Go on with this conversation in another tool | `aims move codex` (or `claude`, `agy`, `grok`, `kiro`, `opencode`; `codex@work` for one account). It starts from what aims wrote down, not from the full conversation. When every account is limited, on its own: `aims failover tools codex grok`; `aims failover tools` shows which could take it. Both send the conversation to that provider, so ask first. |
 | Running sessions and what they do | `aims sessions` (`--json`; never shows prompts); move one from outside with `aims move --session <pid> work` |
 | Undo a wrong mark | `aims clear claude [profile]` |
 | Move earlier or later at a limit | `aims failover threshold --5h 90 --7d 98` (every account) or `aims failover threshold claude work --5h 80` |

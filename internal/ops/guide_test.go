@@ -18,16 +18,20 @@ func TestOutlook(t *testing.T) {
 	for _, c := range []struct {
 		profiles []ProfileStatus
 		auto     bool
+		next     string
 		want     string
 	}{
-		{[]ProfileStatus{ready("personal"), ready("work")}, true, ""},
-		{[]ProfileStatus{ready("personal"), out("work", 3*time.Hour)}, true, "a session at its limit has nowhere to move"},
-		{[]ProfileStatus{out("personal", 2*time.Hour), ready("work")}, true, "new sessions start on work"},
-		{[]ProfileStatus{out("personal", 2*time.Hour), ready("work")}, false, ""},
-		{[]ProfileStatus{out("personal", 2*time.Hour+10*time.Second), out("work", 72*time.Hour)}, false, "no account works now; sessions wait 2h"},
+		{[]ProfileStatus{ready("personal"), ready("work")}, true, "Codex", ""},
+		{[]ProfileStatus{ready("personal"), out("work", 3*time.Hour)}, true, "", "a session at its limit has nowhere to move"},
+		{[]ProfileStatus{ready("personal"), out("work", 3*time.Hour)}, true, "Codex", "a session at its limit goes on in Codex"},
+		{[]ProfileStatus{out("personal", 2*time.Hour), ready("work")}, true, "Codex", "new sessions start on work"},
+		{[]ProfileStatus{out("personal", 2*time.Hour), ready("work")}, false, "", ""},
+		{[]ProfileStatus{out("personal", 2*time.Hour+10*time.Second), out("work", 72*time.Hour)}, false, "", "no account works now; sessions wait 2h"},
+		{[]ProfileStatus{out("personal", 2*time.Hour+10*time.Second)}, true, "Codex, Grok", "no account works now; sessions go on in Codex, Grok or wait 2h"},
+		{[]ProfileStatus{{Name: "personal"}}, true, "Codex", "no account works now; sessions go on in Codex or wait"},
 	} {
 		ts := ToolStatus{Active: "personal", Profiles: c.profiles}
-		if got := ts.Outlook(c.auto); got != c.want {
+		if got := ts.Outlook(c.auto, c.next); got != c.want {
 			t.Errorf("%+v: got %q, want %q", c.profiles, got, c.want)
 		}
 	}

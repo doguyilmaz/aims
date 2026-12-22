@@ -11,6 +11,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -197,7 +198,7 @@ func TestLimitGoesOnWhereTheConversationWorks(t *testing.T) {
 	if !slices.Equal(where, []string{sv.to, sv.to}) {
 		t.Errorf("went on in %q", where)
 	}
-	if want := []string{"-C", sv.to, "resume", "c-a", "--", continuePrompt}; !slices.Equal(sv.starts[1], want) || !slices.Equal(sv.starts[2], want) {
+	if want := []string{"-C", sv.to, "resume", "c-a", "--", handoff.ContinuePrompt}; !slices.Equal(sv.starts[1], want) || !slices.Equal(sv.starts[2], want) {
 		t.Errorf("started with %q", sv.starts[1:])
 	}
 	if !slices.Equal(sv.unreviewed, []bool{false, true}) || sv.trusts != 1 {

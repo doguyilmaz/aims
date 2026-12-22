@@ -151,8 +151,9 @@ func (t ToolStatus) Plan(auto bool) string {
 }
 
 // Outlook says what a session of the tool does now that an account is out:
-// waits, has nowhere to move, or starts on another one. "" when nothing is.
-func (t ToolStatus) Outlook(auto bool) string {
+// waits, goes on in another tool (next names those it may), has nowhere to
+// move, or starts on another account. "" when none is.
+func (t ToolStatus) Outlook(auto bool, next string) string {
 	var usable []string
 	var soonest time.Time
 	out, held := false, 0
@@ -175,15 +176,22 @@ func (t ToolStatus) Outlook(auto bool) string {
 		return ""
 	case held == len(t.Profiles):
 		return "every account is on hold; only an explicit start (aims " + string(t.ID) + "@<name>) uses one"
-	case len(usable) == 0 && !soonest.IsZero():
-		return "no account works now; sessions wait " + profiles.Duration(time.Until(soonest))
 	case len(usable) == 0:
-		return "no account works now; sessions wait"
+		does := "wait"
+		if !soonest.IsZero() {
+			does += " " + profiles.Duration(time.Until(soonest))
+		}
+		if next != "" {
+			does = "go on in " + next + " or " + does
+		}
+		return "no account works now; sessions " + does
 	case !slices.Contains(usable, t.Active):
 		if t.Strategy == config.StrategyResetFirst && t.Next != "" {
 			return "new sessions start on " + t.Next
 		}
 		return "new sessions start on " + usable[0]
+	case len(usable) == 1 && len(t.Profiles) > 1 && next != "":
+		return "a session at its limit goes on in " + next
 	case len(usable) == 1 && len(t.Profiles) > 1:
 		return "a session at its limit has nowhere to move"
 	}

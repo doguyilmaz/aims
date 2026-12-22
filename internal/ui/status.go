@@ -13,6 +13,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/launch"
 	"github.com/doguyilmaz/aims/internal/ops"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -246,8 +247,13 @@ func RenderStatus(s *Styles, report []ops.ToolStatus, cfg *config.Config, others
 				b.WriteString("      " + v + "\n")
 			}
 		}
-		if o := t.Outlook(cfg.Failover.Auto); o != "" {
+		next := launch.OnwardNames(cfg, t.ID)
+		o := t.Outlook(cfg.Failover.Auto, next)
+		if o != "" {
 			b.WriteString("  " + s.Warn.Render(o) + "\n")
+		}
+		if next != "" && !strings.Contains(o, next) {
+			b.WriteString("  " + s.Dim.Render("with every account limited, conversations go on in "+next) + "\n")
 		}
 	}
 	if lines := Sessions(s, report); len(lines) > 0 {
@@ -393,7 +399,11 @@ func sessionState(s *Styles, o profiles.OpenSession) string {
 		return s.Warn.Render("waiting for a reset")
 	case profiles.Moving:
 		var to []string
-		if m := o.Moving; m != nil && m.To != "" && m.To != o.Profile {
+		switch m := o.Moving; {
+		case m == nil:
+		case m.Tool != "":
+			to = append(to, launch.Onward{Title: launch.OnwardTitle(m.Tool), Account: m.To}.String())
+		case m.To != "" && m.To != o.Profile:
 			to = append(to, m.To)
 		}
 		if m := o.Moving; m != nil && m.Dir != "" {

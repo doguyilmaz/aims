@@ -15,6 +15,7 @@ struct AccountsAdvanced: View {
 
     var body: some View {
         GlobalThresholdsSection(accounts: accounts)
+        OnwardToolsSection(accounts: accounts)
         if tools.isEmpty && accounts.loaded {
             Text("Add a second account for a provider to choose its switching order.")
                 .foregroundStyle(.secondary)
@@ -83,26 +84,19 @@ struct AccountsAdvanced: View {
                     if status != .ready {
                         AccountStatusLabel(status: status).frame(maxWidth: 250, alignment: .trailing)
                     }
-                    moveButton("up", tool: tool.tool, names: names, index: index, destination: index - 1)
-                    moveButton("down", tool: tool.tool, names: names, index: index, destination: index + 1)
+                    reorderButton("up", tool: tool.tool, names: names, index: index, destination: index - 1)
+                    reorderButton("down", tool: tool.tool, names: names, index: index, destination: index + 1)
                 }
             }
         }
         .help("aims order --global \(tool.tool) <profiles>. The first account becomes the default.")
     }
 
-    private func moveButton(_ direction: String, tool: String, names: [String], index: Int, destination: Int) -> some View {
-        Button {
+    private func reorderButton(_ direction: String, tool: String, names: [String], index: Int, destination: Int) -> some View {
+        ReorderButton(name: names[index], direction: direction, enabled: names.indices.contains(destination)) {
             var moved = names
             moved.swapAt(index, destination)
             Task { await accounts.setOrder(tool, moved) }
-        } label: {
-            Image(systemName: "chevron.\(direction)").font(.system(size: 11, weight: .medium))
-                .frame(width: 22, height: 20).contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .disabled(!names.indices.contains(destination))
-        .help("Move \(names[index]) \(direction)")
-        .accessibilityLabel("Move \(names[index]) \(direction)")
     }
 }

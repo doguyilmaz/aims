@@ -10,6 +10,7 @@ import (
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
+	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/meter"
 	"github.com/doguyilmaz/aims/internal/shell"
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -71,6 +72,12 @@ func clean(ctx context.Context) ([]Step, error) {
 	case err != nil:
 		steps = append(steps, Step{What: "forget", Target: fsx.Tildify(usagehist.Path()), Err: err})
 		return steps, err
+	}
+	if briefs := handoff.BriefsDir(); fsx.Lstat(briefs) != nil {
+		if err := os.RemoveAll(briefs); err != nil {
+			return append(steps, Step{What: "forget", Target: fsx.Tildify(briefs), Err: err}), err
+		}
+		steps = append(steps, Step{What: "forgot", Target: fsx.Tildify(briefs)})
 	}
 	return steps, nil
 }

@@ -44,17 +44,31 @@ func TestMoveSession(t *testing.T) {
 		{"not its run", self, "work", func() { track(profiles.Watched, filepath.Join(t.TempDir(), "run-x", "1"), profiles.Idle) }, "no open aims session"},
 		{"unknown profile", self, "nope", func() { track(profiles.Watched, dir, profiles.Idle) }, `no codex profile "nope"`},
 		{"history apart", self, "own", func() { track(profiles.Watched, dir, profiles.Idle) }, "do not fully share history"},
+		{"its own tool", self, "codex", func() { track(profiles.Watched, dir, profiles.Idle) }, "is in Codex already"},
+		{"another tool, older aims", self, "claude", func() { track(profiles.Watched, dir, profiles.Idle) }, "an older aims started this codex session"},
+		{"another tool, nothing said", self, "claude", func() {
+			profiles.Track(profiles.OpenSession{Tool: "codex", Profile: "personal", Mode: profiles.Watched, Started: time.Now(), RunDir: dir, State: profiles.Idle, CanChangeTool: true})
+		}, "nothing was said in this codex session yet"},
+		{"another tool, not installed", self, "claude", func() {
+			profiles.Track(profiles.OpenSession{Tool: "codex", Profile: "personal", Mode: profiles.Watched, Started: time.Now(), RunDir: dir, State: profiles.Idle, CanChangeTool: true, Conversation: "c-1"})
+		}, "Claude Code cannot take this conversation now: not installed"},
 	} {
 		c.setup()
 		if _, err := MoveSession(t.Context(), c.pid, c.to); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.name, err)
 		}
-		if _, err := os.Stat(filepath.Join(dir, launch.MoveFile)); !os.IsNotExist(err) {
-			t.Fatalf("%s: a rejected move left a request", c.name)
+		for _, request := range []string{launch.MoveFile, launch.ToolFile} {
+			if _, err := os.Stat(filepath.Join(dir, request)); !os.IsNotExist(err) {
+				t.Fatalf("%s: a rejected move left a request", c.name)
+			}
 		}
 	}
 	track(profiles.Watched, dir, profiles.Idle)
-	res, err := MoveSession(t.Context(), self, "work")
+	res, err := MoveSession(t.Context(), self, "codex@work")
+	if err != nil || res.To != "work" || res.Into != nil {
+		t.Fatalf("move within the tool: %+v %v", res, err)
+	}
+	res, err = MoveSession(t.Context(), self, "work")
 	if err != nil || res.From != "personal" || res.To != "work" || res.Tool != "codex" {
 		t.Fatalf("move: %+v %v", res, err)
 	}

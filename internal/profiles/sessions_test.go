@@ -172,6 +172,19 @@ func TestOpenSessionsChecksTheRunDirectory(t *testing.T) {
 	if len(got) != 1 || got[0].RunDir != good || got[0].State != Running {
 		t.Fatalf("a session in its own run: %+v", got)
 	}
+
+	// Between two tools it has none.
+	moving := rec("")
+	moving.State, moving.Moving = Moving, &MovingTo{To: "personal", Why: MoveLimit}
+	writeRecord(t, self, moving)
+	if got := OpenSessions(); len(got) != 0 {
+		t.Errorf("moving to an account without a run: %+v", got)
+	}
+	moving.Moving.Tool = "codex"
+	writeRecord(t, self, moving)
+	if got := OpenSessions(); len(got) != 1 || got[0].Moving == nil || got[0].Moving.Tool != "codex" {
+		t.Errorf("moving to another tool: %+v", got)
+	}
 }
 
 func TestOpenSessionsKeepsLegacyAndStripsUnwatchedState(t *testing.T) {

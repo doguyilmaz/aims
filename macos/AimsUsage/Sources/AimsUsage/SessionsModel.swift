@@ -2,6 +2,28 @@ import Foundation
 import Observation
 import UsageCore
 
+/// Where a conversation can go on: on another account of its tool, or in another tool.
+enum MoveTarget: Equatable {
+    case account(String)
+    case tool(OnwardTools.State)
+
+    /// "work", or "Codex on work".
+    var title: String {
+        switch self {
+        case .account(let name): name
+        case .tool(let tool): tool.place
+        }
+    }
+
+    /// What aims move takes.
+    var argument: String {
+        switch self {
+        case .account(let name): name
+        case .tool(let tool): tool.target
+        }
+    }
+}
+
 /// The sessions aims started that still run, read with aims sessions --json while the dashboard shows.
 @MainActor @Observable
 final class SessionsModel {
@@ -10,6 +32,8 @@ final class SessionsModel {
     var error: String?
     /// The accounts of each tool a watched session could move to, from aims status --json.
     private(set) var accounts: [String: [AccountStatus]] = [:]
+    /// The tools a conversation could go on in; empty from an aims that cannot.
+    private(set) var tools: [OnwardTools.State] = []
     /// Sessions (by pid) with a move being asked for.
     private(set) var moving: Set<Int> = []
     /// What the last failed move of each session said.
@@ -32,7 +56,8 @@ final class SessionsModel {
         self.run = run
     }
 
-    /// Reads the sessions now and every interval until cancelled: while the dashboard shows.
+    /// Reads the sessions now and every interval until cancelled: while the dashboard shows. One on the move is
+    /// looked at again sooner.
     func watch(refresh: @MainActor () async -> Void = {}) async {
         var first = true
         var recentlyRunning = false
@@ -44,7 +69,8 @@ final class SessionsModel {
             }
             recentlyRunning = running
             first = false
-            do { try await Task.sleep(for: Self.interval) } catch { return }
+            let moves = sessions.contains { $0.state == .moving }
+            do { try await Task.sleep(for: moves ? pause : Self.interval) } catch { return }
         }
     }
 
@@ -66,6 +92,10 @@ final class SessionsModel {
             if let tools = try? ToolAccounts.decode(try await run(["status", "--json"])) {
                 accounts = Dictionary(tools.map { ($0.tool, $0.profiles) }, uniquingKeysWith: { first, _ in first })
             }
+            if sessions.contains(where: \.canChangeTool),
+               let onward = try? OnwardTools.decode(try await run(AccountCommand.onwardTools)) {
+                tools = onward.states.filter(\.installed)
+            }
         }
     }
 
@@ -75,10 +105,16 @@ final class SessionsModel {
         return (accounts[session.tool] ?? []).filter { $0.name != session.profile }
     }
 
-    /// Asks the session's aims to move its conversation to profile (aims move --session).
-    func move(_ session: SessionStatus, to profile: String) async {
+    /// The other tools a watched session's conversation could go on in.
+    func otherTools(for session: SessionStatus) -> [OnwardTools.State] {
+        guard session.isWatched, session.canChangeTool else { return [] }
+        return tools.filter { $0.id != session.tool }
+    }
+
+    /// Asks the session's aims to go on with its conversation elsewhere (aims move --session).
+    func move(_ session: SessionStatus, to target: MoveTarget) async {
         guard canMove(session) else { return }
-        await request(session, ["--session", String(session.pid), profile])
+        await request(session, ["--session", String(session.pid), target.argument])
     }
 
     func canChangeFolder(of session: SessionStatus) -> Bool { session.canChangeFolder && canMove(session) }
@@ -121,7 +157,8 @@ final class SessionsModel {
         for _ in 0..<10 {
             await load()
             guard let current = sessions.first(where: { $0.pid == session.pid }),
-                  current.state == .moving || current.profile == session.profile && current.dir == session.dir,
+                  current.state == .moving
+                    || current.tool == session.tool && current.profile == session.profile && current.dir == session.dir,
                   (try? await Task.sleep(for: pause)) != nil else { return }
         }
     }

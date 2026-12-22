@@ -36,7 +36,7 @@ The policy is fixed. The accounts are tried in [order](#order), the active one f
 | Nothing wrong | New and running sessions use the first usable account. |
 | The first account's 5-hour limit is used up | Sessions use the next usable account. Once the first works again, they go back to it. |
 | The first account's weekly limit is used up | Sessions stay on the next account until the weekly reset. |
-| Every account is limited | The session uses the account that resets first, and continues on its own when it resets. |
+| Every account is limited | The session uses the account that resets first, and continues on its own when it resets. With [other tools](#go-on-in-another-tool) set, it goes on in the first of those that can take it. |
 | A login died | Next account, and a hint to run `aims login <tool> <profile>`. |
 | A short 429 rate limit | Next account for about 2 minutes, then back. |
 
@@ -87,7 +87,7 @@ When the account of a supervised session hits a usage limit or its login dies, a
 
 - **Going back.** Once the first account works again, the conversation goes back to it, without cutting anything short. In Claude Code the move waits for your next message: the hook holds it back (Claude Code shows "blocked by hook: aims: moving this conversation to …"), aims restarts the session on the first account and sends that message there, so nothing you typed is lost (an image you pasted is; paste it again). Codex has no such hook, so it moves once the session has sat idle for two minutes.
 - **Before the limit.** If the account is at the threshold (95% by default), the conversation moves on before the hard limit, the same way.
-- **Every account limited.** For Codex, aims first asks the app server about every account, which costs nothing: an account whose mark is out of date takes the conversation right away. Otherwise aims waits for the first reset, a minute after it so the tool's own automatic continue wins, and continues on that account. Meanwhile it looks again every 30 seconds, so an account that comes back sooner (`aims clear`, a live check) takes the conversation, and it asks Codex again every 5 minutes; when an account it was sent to hits the limit again, it asks half as often.
+- **Every account limited.** For Codex, aims first asks the app server about every account, which costs nothing: an account whose mark is out of date takes the conversation right away. Otherwise aims waits for the first reset, a minute after it so the tool's own automatic continue wins, and continues on that account. Meanwhile it looks again every 30 seconds, so an account that comes back sooner (`aims clear`, a live check) takes the conversation, and it asks Codex again every 5 minutes; when an account it was sent to hits the limit again, it asks half as often. A conversation can also [go on in another tool](#go-on-in-another-tool) instead of waiting.
 - **Codex goals.** A `/goal` the limit stopped is set active again before the restart (through Codex's app server), so Codex goes on with it instead of asking "Resume paused goal?". A goal you paused stays paused.
 
 A completed response in a supervised session also clears unchanged marks from before that worker started. An interrupted turn, an idle-session recheck or a failed response does not count as success. Usage readings are kept, and a newer mark or changed login is not cleared by an older worker.
@@ -98,13 +98,40 @@ It goes on in the folder the conversation works in, also when the tool changed t
 
 Folders you added with `--add-dir` stay readable. Claude Code asks about one it does not trust at every start, so aims passes it differently after a restart: its files can be read, but its skills, commands and agents are not loaded. To keep those too, start Claude Code in that folder once and trust it.
 
+### Go on in another tool
+
+By default a conversation waits when every account of its tool is limited. It can go on in another tool instead:
+
+```bash
+aims failover tools                # which tools could take one now
+aims failover tools codex grok     # set them, in the order aims tries them
+aims failover tools --off          # wait for the reset again
+```
+
+In the app it is **Settings → Accounts → Switching → When every account is limited**.
+
+- **When.** A limit or a dead login cut a turn short in a supervised session, no other account of the tool can go on, and the first reset is more than 15 minutes away or not known. Nothing moves for a short rate limit, or early at the threshold. New sessions, headless runs and sessions pinned to an account (`aims claude@work`) stay in their tool.
+- **Where to.** The first tool of the list that can take it now. A conversation that came from a tool you did not list tries that one first. In Claude Code and Codex, their own order picks the account, so [hold](#holding-an-account) the ones that must not get it. Antigravity, Grok, Kiro and OpenCode need a usage reading that shows room. A tool that would first ask something, such as whether to trust the folder, is passed over. While none can take it, aims says why, waits for the reset and looks again every 30 seconds.
+- **What it takes along.** aims writes a brief from the conversation's record, on this computer and without a model: what was asked and answered, the goal and the plan, the files changed, the last commands, and the instructions the first tool followed. The next tool starts in the same folder and reads that first. Its model and permissions are the ones you set for it, not those of the first tool.
+- **Who reads it.** The next tool sends all of that to its own provider, your `CLAUDE.md` or `AGENTS.md` included. List only tools that may have it.
+- **After that.** The conversation stays there. In Claude Code and Codex, aims keeps moving it between accounts, and the same applies when that tool runs out too. Back in a tool it was in before, it goes on in its conversation there and reads only what happened since. The other tools are its last stop: aims only starts them, and they may ask you once before they read the brief. When the last tool ends, aims prints how to open the parts the others have.
+- **When it cannot start.** A tool that ends with an error right at its start gives the conversation back: it opens again where it was and waits there. aims does not try that tool again until the next limit.
+
+```text
+› claude: personal hit its usage limit; this conversation goes on in Codex on personal
+```
+
+To do it yourself at any time, run `aims move codex` in the session, or `aims move codex@work` for one account. That needs no list. See [`aims move`](../commands#move-to-another-tool).
+
+The briefs are in `~/.aims/handoffs`, readable by you only. aims deletes them after 30 days, and `aims clean` does at once.
+
 ### Codex hooks
 
-Codex stops at "Hooks need review" when a hook is new or changed, for example after a plugin update, and waits for a key. A session aims restarts while you are away would wait there until you come back. Choose **Run Codex hooks when aims restarts a session on its own** in `aims setup` (or `aims setup --trust-hooks`) and aims adds `--dangerously-bypass-hook-trust` to the restarts it makes itself; sessions you start still show the review. The first restart in a folder the session was not started in still shows it. It is off by default and not part of `--all`: hooks run outside Codex's sandbox, and with it on a hook that changed overnight runs without you reviewing it. It is `failover.trustHooks` in `config.json`.
+Codex stops at "Hooks need review" when a hook is new or changed, for example after a plugin update, and waits for a key. A session aims restarts while you are away, or brings to Codex from another tool, would wait there until you come back. Choose **Run Codex hooks when aims restarts a session on its own** in `aims setup` (or `aims setup --trust-hooks`) and aims adds `--dangerously-bypass-hook-trust` to the restarts it makes itself; sessions you start still show the review. The first restart in a folder the session was not started in still shows it, and so does a conversation that comes from another tool to a folder with its own Codex settings (`.codex`, `.agents`, `.mcp.json`). It is off by default and not part of `--all`: hooks run outside Codex's sandbox, and with it on a hook that changed overnight runs without you reviewing it. It is `failover.trustHooks` in `config.json`.
 
 ### Codex folder trust
 
-Codex asks "Trust this folder?" when it starts in a git repository it has no answer for, and waits. A session that began before the folder became a repository (`git init` during the conversation) reaches that question only when aims restarts it. On the restarts it makes itself, aims trusts the folder the session was started in for that start only, with `-c projects={...}`; nothing is written to `config.toml`, so Codex asks again the next time you start it there. An answer you gave, trusted or not, is kept. A folder with its own Codex settings (`.codex`, `.agents`, `.mcp.json`), which trusting would load, stays your question: that restart waits for you.
+Codex asks "Trust this folder?" when it starts in a git repository it has no answer for, and waits. A session that began before the folder became a repository (`git init` during the conversation) reaches that question only when aims restarts it. On the restarts it makes itself, and when a conversation comes from another tool, aims trusts the folder the session was started in for that start only, with `-c projects={...}`; nothing is written to `config.toml`, so Codex asks again the next time you start it there. An answer you gave, trusted or not, is kept. A folder with its own Codex settings (`.codex`, `.agents`, `.mcp.json`), which trusting would load, stays your question: that restart waits for you, and until you have answered it a conversation of another tool goes there only when you ask for it.
 
 How aims knows: for Claude Code it passes `--settings` with SessionStart, UserPromptSubmit, Stop and StopFailure hooks to each session, in a file readable only by you under `~/.aims/runs` (your settings files are not changed, and a `--settings` you pass is merged). For Codex it follows the conversation's rollout file under `sessions/`, and starts `codex` with `--no-daemon` (`-c features.daemon_auto_start=false` on a Codex without it) so the conversation lives in the process aims stops, whether or not a background daemon runs. Every few seconds it asks the system which rollout that codex has open for writing (`lsof` on macOS, `/proc` on Linux), so it follows a conversation you open inside Codex too (`/resume`, `/new`, `/fork`), and never another Codex's. Where it cannot ask (Windows), it follows the one conversation started in that terminal's directory; when two could be it, the session is not followed rather than followed into the wrong one, and aims says so.
 
@@ -169,7 +196,8 @@ In `~/.aims/config.json` (see [Configuration](../configuration)):
 | `threshold` | `95` | Usage percentage of the five-hour window, and of every window but the weekly one, that counts as "near limit". |
 | `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`). `0` or absent follows `threshold`. A model's own weekly window, such as `Opus 7d` or Fable's, is shown in usage but never moves a session or keeps an account out: aims picks the account before it knows the model, so only the account's own windows count. |
 | `cooldownMinutes` | `300` | How long a limit mark lasts when the reset time is unknown. |
-| `tools.<tool>.strategy` | `order` | How aims picks among usable accounts: `order` or `reset-first`. See [Strategy](#strategy). |
+| `tools` | none | The tools a conversation [goes on in](#go-on-in-another-tool) when every account is limited, in order: `claude`, `codex`, `agy`, `grok`, `kiro`, `opencode`. `aims failover tools` sets it. |
+| `tools.<tool>.strategy`, outside `failover` | `order` | How aims picks among usable accounts: `order` or `reset-first`. See [Strategy](#strategy). |
 
 ### Thresholds
 

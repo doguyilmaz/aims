@@ -22,6 +22,10 @@ func (agy) ID() string    { return "agy" }
 func (agy) Title() string { return "Antigravity" }
 func (agy) Bin() string   { return "agy" }
 
+func (agy) OpenArgs(dirs []string, prompt string) []string {
+	return append(tool.Repeat("--add-dir", dirs), "-i", prompt)
+}
+
 const agyReadTimeout = 20 * time.Second
 
 const (

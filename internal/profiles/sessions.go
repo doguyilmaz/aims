@@ -68,12 +68,14 @@ type WaitingFor struct {
 	At time.Time `json:"at"`
 }
 
-// MovingTo is where a moving session goes, and why. Dir is the folder, when
-// that changes too.
+// MovingTo is where a moving session goes, and why: account To, "" for the
+// own login of a tool aims has no account of. Tool is the tool, and Dir the
+// folder, when that changes too.
 type MovingTo struct {
-	To  string  `json:"to"`
-	Why MoveWhy `json:"why"`
-	Dir string  `json:"dir,omitempty"`
+	To   string  `json:"to"`
+	Why  MoveWhy `json:"why"`
+	Tool string  `json:"tool,omitempty"`
+	Dir  string  `json:"dir,omitempty"`
 }
 
 // OpenSession is an interactive session aims started and has not seen end.
@@ -95,9 +97,10 @@ type OpenSession struct {
 	Moving     *MovingTo    `json:"moving,omitempty"`
 	// Conversation is the tool's id of the conversation, once known.
 	Conversation string `json:"conversation,omitempty"`
-	// CanChangeFolder: its aims can go on with the conversation in another
-	// folder.
+	// CanChangeFolder and CanChangeTool: its aims can go on with the
+	// conversation in another folder, in another tool.
 	CanChangeFolder bool `json:"canChangeFolder,omitempty"`
+	CanChangeTool   bool `json:"canChangeTool,omitempty"`
 	// RunDir is the directory of the tool's current start, where aims move
 	// leaves its request (watched sessions only).
 	RunDir string `json:"-"`
@@ -200,12 +203,12 @@ func openSessions(clean bool) []OpenSession {
 		}
 		s := r.OpenSession
 		s.RunDir = r.Run
-		if s.Mode == Watched && !legacy(r) && !ownsRun(s.RunDir, pid) {
+		if s.Mode == Watched && !legacy(r) && !changesTool(r) && !ownsRun(s.RunDir, pid) {
 			continue
 		}
 		if s.Mode != Watched {
 			// Only a watched session's state is known.
-			s.State, s.StateSince, s.Waiting, s.Moving, s.Conversation, s.CanChangeFolder, s.RunDir = "", time.Time{}, nil, nil, "", false, ""
+			s.State, s.StateSince, s.Waiting, s.Moving, s.Conversation, s.CanChangeFolder, s.CanChangeTool, s.RunDir = "", time.Time{}, nil, nil, "", false, false, ""
 		}
 		s.LastActivity = lastActivity(s)
 		out = append(out, s)
@@ -217,6 +220,12 @@ func openSessions(clean bool) []OpenSession {
 // legacy is a record an aims from before run directories and start times
 // wrote: it is listed as before, by its pid alone, without a state.
 func legacy(r sessionRecord) bool { return r.Run == "" && r.ProcStart == 0 && r.State == "" }
+
+// changesTool is a session between two tools: the first one's run directory is
+// gone, and the next has none yet.
+func changesTool(r sessionRecord) bool {
+	return r.Run == "" && r.State == Moving && r.Moving != nil && r.Moving.Tool != ""
+}
 
 // ownsRun reports whether dir is the directory of one start of a run under
 // RunsDir that the aims with pid owns: the run's owner.lock holds that pid.

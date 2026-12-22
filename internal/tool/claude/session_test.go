@@ -201,12 +201,12 @@ func TestWatchAgain(t *testing.T) {
 		filepath.Join(root, "other"): map[string]any{"hasTrustDialogAccepted": false},
 	}})
 	testutil.Write(t, filepath.Join(home.Dir, ".claude.json"), string(config))
-	watch := func(again bool, args ...string) ([]string, string) {
+	watch := func(again bool, reads []string, args ...string) ([]string, string) {
 		t.Helper()
 		run := t.TempDir()
 		got, _, err := New().Watch(tool.Watch{
 			Args: args, Self: "aims", RunDir: run, HookSettings: filepath.Join(root, "hooks.json"),
-			Home: home, Dir: trusted, Again: again,
+			Home: home, Dir: trusted, Reads: reads, Again: again,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -219,15 +219,18 @@ func TestWatchAgain(t *testing.T) {
 		return string(b)
 	}
 	args := []string{"--add-dir", "sub", "../other", "--model", "opus", "--add-dir=../third", "--resume", "S", "--", "--add-dir", "x"}
-	if got, dirs := watch(false, args...); !slices.Equal(got, args) || dirs != "" {
+	if got, dirs := watch(false, nil, args...); !slices.Equal(got, args) || dirs != "" {
 		t.Errorf("a first start: %q, opens %s", got, dirs)
 	}
-	got, dirs := watch(true, args...)
+	got, dirs := watch(true, nil, args...)
 	if want := []string{"--add-dir=" + filepath.Join(trusted, "sub"), "--model", "opus", "--resume", "S", "--", "--add-dir", "x"}; !slices.Equal(got, want) {
 		t.Errorf("a restart: %q", got)
 	}
 	if want := quoted(filepath.Join(root, "other"), filepath.Join(root, "third")); dirs != want {
 		t.Errorf("a restart opens %s, want %s", dirs, want)
+	}
+	if got, dirs := watch(false, []string{"/brief"}, "hi"); !slices.Equal(got, []string{"hi"}) || dirs != quoted("/brief") {
+		t.Errorf("with a brief: %q, opens %s", got, dirs)
 	}
 }
 

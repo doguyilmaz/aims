@@ -4,14 +4,16 @@
 //
 // Files in that directory steer them:
 //
-//	LIMITED      runs fail with a usage-limit error
+//	LIMITED      runs fail with a usage-limit error, an interactive turn
+//	             with the text in the file, if any
 //	EXPIRED      runs fail with a login error
 //	GRACE        an interactive turn gets Claude Code's usage-limit grace note
 //	             and keeps going, ending in no hook
 //	BUSY         claude runs fail with a short-lived rate limit (429)
 //	TOOL_FIRST   runs call a tool (appended to $FAKE_SIDE_EFFECTS) before failing
 //	SUBAGENT_FIRST codex --json runs start a subagent before failing
-//	USAGE        "pct" for the rate limits the codex app-server reports
+//	USAGE        "pct [reset]" for the rate limit the codex app-server
+//	             reports, reset in Unix seconds
 //	GOAL         the status of the codex conversation's goal, in the
 //	             database folder ($CODEX_SQLITE_HOME) when it is set
 //
@@ -22,6 +24,7 @@ package fake
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -47,6 +50,12 @@ func home(envVar, def string) (dir, label string) {
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// textIn is what the file says, or def when it says nothing.
+func textIn(p, def string) string {
+	b, _ := os.ReadFile(p)
+	return cmp.Or(strings.TrimSpace(string(b)), def)
+}
 
 func readJSON(p string) map[string]any {
 	m := map[string]any{}
@@ -302,6 +311,7 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 	if c := os.Getenv("FAKE_BEFORE_TURN"); c != "" {
 		_ = exec.Command("sh", "-c", c).Run()
 	}
+	dir, _ := home("CLAUDE_CONFIG_DIR", ".claude")
 	session := "s-" + label
 	for _, f := range []string{"-r", "--resume"} {
 		if r := flag(args, f); r != "" {
@@ -313,7 +323,7 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 	case has("EXPIRED"):
 		event, payload = "StopFailure", map[string]any{"error": "authentication_failed", "last_assistant_message": "Please run /login"}
 	case has("LIMITED"):
-		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "last_assistant_message": "You've hit your session limit · resets 5pm"}
+		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "last_assistant_message": textIn(filepath.Join(dir, "LIMITED"), "You've hit your session limit · resets 5pm")}
 	case has("BUSY"):
 		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "error_details": "429 Too Many Requests"}
 	}
@@ -322,7 +332,6 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		session = "unexpected"
 		payload["session_id"] = session
 	}
-	dir, _ := home("CLAUDE_CONFIG_DIR", ".claude")
 	transcript := filepath.Join(dir, "projects", "test", session+".jsonl")
 	if saved, _ := filepath.Glob(filepath.Join(dir, "projects", "*", session+".jsonl")); len(saved) > 0 {
 		transcript = saved[0]
@@ -332,14 +341,10 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
 			panic(err)
 		}
-		cwd, _ := os.Getwd()
-		line, _ := json.Marshal(map[string]string{"type": "user", "sessionId": session, "cwd": cwd})
-		f, err := os.OpenFile(transcript, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
-		if err != nil {
-			panic(err)
+		sayClaude(transcript, session, "user", asked(args))
+		if event == "Stop" {
+			sayClaude(transcript, session, "assistant", "answer from "+label)
 		}
-		fmt.Fprintf(f, "%s\n", line)
-		f.Close()
 	}
 	in, _ := json.Marshal(payload)
 	var cfg struct {
@@ -406,6 +411,32 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		fmt.Printf("Resume this session with:\n%s", command)
 		_ = os.WriteFile(file, []byte(command), 0o600)
 	}
+}
+
+// asked is the prompt a session was started with, or the one its user typed.
+func asked(args []string) string {
+	if p := prompt(args); p != "" {
+		return p
+	}
+	return "a prompt"
+}
+
+// sayClaude adds a message to a transcript, below the last one.
+func sayClaude(transcript, session, who, text string) {
+	b, _ := os.ReadFile(transcript)
+	n := bytes.Count(b, []byte("\n"))
+	cwd, _ := os.Getwd()
+	line, _ := json.Marshal(map[string]any{
+		"type": who, "sessionId": session, "cwd": cwd, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),
+		"uuid": fmt.Sprintf("u%d", n+1), "parentUuid": fmt.Sprintf("u%d", n),
+		"message": map[string]any{"role": who, "content": []any{map[string]any{"type": "text", "text": text}}},
+	})
+	f, err := os.OpenFile(transcript, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s\n", line)
 }
 
 // idToken builds an unsigned JWT carrying what aims reads from Codex logins.
@@ -496,7 +527,7 @@ func Codex() int {
 		_ = os.WriteFile(toml, b, 0o644)
 		return 0
 	case "app-server":
-		return appServer(loggedIn, has("LIMITED"), dir, label)
+		return appServer(loggedIn && !has("EXPIRED"), has("LIMITED"), dir, label)
 	case "exec", "e":
 		jsonOut := slices.Contains(args, "--json")
 		fail := ""
@@ -576,23 +607,40 @@ func codexTurn(dir, label string, args []string, has func(string) bool) {
 	case has("EXPIRED"):
 		end["error"] = map[string]any{"message": "Your access token could not be refreshed", "codex_error_info": "unauthorized"}
 	case has("LIMITED"):
-		end["error"] = map[string]any{"message": "You've hit your usage limit. Try again at 5:00 PM.", "codex_error_info": "usage_limit_exceeded"}
+		end["error"] = map[string]any{"message": textIn(filepath.Join(dir, "LIMITED"), "You've hit your usage limit. Try again at 5:00 PM."), "codex_error_info": "usage_limit_exceeded"}
 		if b, _ := os.ReadFile(goal); strings.TrimSpace(string(b)) == "active" {
 			_ = os.WriteFile(goal, []byte("usageLimited\n"), 0o644)
 		}
 	}
-	line, _ := json.Marshal(map[string]any{"type": "event_msg", "payload": end})
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
 	if err == nil {
+		defer f.Close()
+		says := func(payload any) { fmt.Fprintf(f, "%s\n", CodexEvent(time.Now(), payload)) }
+		message := func(kind, text string) map[string]any {
+			return map[string]any{"type": "item_completed", "item": map[string]any{"type": kind, "content": []any{map[string]any{"type": "text", "text": text}}}}
+		}
+		says(message("UserMessage", asked(args)))
+		if end["error"] == nil {
+			says(message("AgentMessage", "answer from "+label))
+		}
 		if os.Getenv("FAKE_TOKEN_USAGE") == "1" {
 			fmt.Fprintf(f, `{"type":"token_usage_record","timestamp":%q,"payload":{"model":"gpt-5.4","response_id":%q,"usage":{"input_tokens":20,"output_tokens":5,"cached_input_tokens":3}}}`+"\n", time.Now().Format(time.RFC3339Nano), "r-"+label)
 		}
-		_, _ = f.Write(append(line, '\n'))
-		defer f.Close()
+		says(end)
 	}
 	if linger("codex stopped as " + label) {
 		os.Exit(143)
 	}
+}
+
+// CodexEvent is a line of a rollout, its fields in the order codex writes them.
+func CodexEvent(at time.Time, payload any) []byte {
+	line, _ := json.Marshal(struct {
+		Timestamp string `json:"timestamp"`
+		Type      string `json:"type"`
+		Payload   any    `json:"payload"`
+	}{at.UTC().Format(time.RFC3339Nano), "event_msg", payload})
+	return line
 }
 
 // linger keeps a session open after its turn: it runs $FAKE_AFTER_TURN, then
@@ -625,9 +673,9 @@ func goalFile(dir string) string {
 
 // appServer answers the JSON-RPC calls aims makes.
 func appServer(loggedIn, limited bool, dir, label string) int {
-	pct := 12.0
+	pct, reset := 12.0, int64(4102444800)
 	if b, err := os.ReadFile(filepath.Join(dir, "USAGE")); err == nil {
-		fmt.Sscan(strings.TrimSpace(string(b)), &pct)
+		fmt.Sscan(strings.TrimSpace(string(b)), &pct, &reset)
 	}
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
@@ -652,7 +700,7 @@ func appServer(loggedIn, limited bool, dir, label string) int {
 				reply["result"] = map[string]any{"account": map[string]any{"type": "chatgpt", "email": appServerEmail(dir, label), "planType": "plus"}}
 			}
 		case "account/rateLimits/read":
-			primary := map[string]any{"usedPercent": pct, "windowDurationMins": 300, "resetsAt": 4102444800}
+			primary := map[string]any{"usedPercent": pct, "windowDurationMins": 300, "resetsAt": reset}
 			limits := map[string]any{"primary": primary}
 			if limited {
 				primary["usedPercent"] = 100

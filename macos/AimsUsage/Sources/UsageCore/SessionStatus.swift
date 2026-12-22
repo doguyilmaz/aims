@@ -72,12 +72,15 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         public let to: String
         /// asked, hold or limit.
         public let why: String?
+        /// The tool, when that changes too. to can then be empty: its own login.
+        public let tool: String?
         /// The folder, when that changes too.
         public let dir: String?
 
-        public init(to: String, why: String?, dir: String? = nil) {
+        public init(to: String, why: String?, tool: String? = nil, dir: String? = nil) {
             self.to = to
             self.why = why
+            self.tool = tool
             self.dir = dir
         }
     }
@@ -98,6 +101,8 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
     public let conversation: String?
     /// Its aims can go on with the conversation in another folder.
     public let canChangeFolder: Bool
+    /// Its aims can go on with the conversation in another tool.
+    public let canChangeTool: Bool
 
     public var id: Int { pid }
     /// aims moves the session between accounts, and aims move --session can.
@@ -106,7 +111,7 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
     public init(
         pid: Int, tool: String, profile: String, mode: Mode, dir: String? = nil, started: Date? = nil,
         lastActivity: Date? = nil, state: State? = nil, stateSince: Date? = nil, waiting: Waiting? = nil,
-        moving: Moving? = nil, conversation: String? = nil, canChangeFolder: Bool = false
+        moving: Moving? = nil, conversation: String? = nil, canChangeFolder: Bool = false, canChangeTool: Bool = false
     ) {
         self.pid = pid
         self.tool = tool
@@ -121,11 +126,12 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         self.moving = moving
         self.conversation = conversation
         self.canChangeFolder = canChangeFolder
+        self.canChangeTool = canChangeTool
     }
 
     private enum CodingKeys: String, CodingKey {
         case pid, tool, profile, mode, dir, started, lastActivity, state, stateSince, waiting, moving, conversation
-        case canChangeFolder
+        case canChangeFolder, canChangeTool
     }
 
     public init(from decoder: any Decoder) throws {
@@ -143,6 +149,7 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
         moving = try? c.decodeIfPresent(Moving.self, forKey: .moving)
         conversation = try? c.decodeIfPresent(String.self, forKey: .conversation)
         canChangeFolder = ((try? c.decodeIfPresent(Bool.self, forKey: .canChangeFolder)) ?? nil) ?? false
+        canChangeTool = ((try? c.decodeIfPresent(Bool.self, forKey: .canChangeTool)) ?? nil) ?? false
     }
 
     func shifted(by offset: TimeInterval) -> Self {
@@ -151,7 +158,7 @@ public struct SessionStatus: Decodable, Identifiable, Sendable, Equatable {
             lastActivity: lastActivity?.addingTimeInterval(offset), state: state,
             stateSince: stateSince?.addingTimeInterval(offset),
             waiting: waiting.map { Waiting(on: $0.on, at: $0.at?.addingTimeInterval(offset)) }, moving: moving,
-            conversation: conversation, canChangeFolder: canChangeFolder)
+            conversation: conversation, canChangeFolder: canChangeFolder, canChangeTool: canChangeTool)
     }
 
     /// The command that resumes this conversation through aims in its folder, when its id is known and safe to paste.

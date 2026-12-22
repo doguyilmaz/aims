@@ -108,7 +108,7 @@ In **Settings → Accounts → Profiles**, search by provider, name or email. **
 
 **Add account** and **Log in** open Terminal. The list reloads when you return. **Remove…** lets you keep the login and folder or delete the folder aims created. A paused account can still start an explicit `@profile` session.
 
-Under **Accounts → Switching**, choose **In order** or **Soonest reset first**. **Every account** sets the default five-hour and weekly thresholds. A project order takes priority over the global order.
+Under **Accounts → Switching**, choose **In order** or **Soonest reset first**. **Every account** sets the default five-hour and weekly thresholds. **When every account is limited** picks the tools a conversation [goes on in](../failover#go-on-in-another-tool) instead of waiting for the reset; none is on by default. A project order takes priority over the global order.
 
 ## Health
 
@@ -121,10 +121,10 @@ Choose **Check sign-ins** to inspect local provider logins. This can access the 
 The overview lists sessions launched with `aims claude` or `aims codex`. Click the terminal icon to jump to **Sessions**. Use the arrows to browse four sessions at a time, oldest first.
 
 - **Status** shows the account, folder, start time, last activity and whether the session is running, idle, waiting for a reset, moving, pinned or using **Auto off**.
-- **Tokens** cover verified activity since this launch, including account switches. Resuming in a new process starts a new count. Child agents count separately. A star marks partial attribution. Hover for the exact count and last record. Aims hides the count without verified data.
-- **Session menu** offers **Reveal Folder** and, once Aims knows the conversation, **Copy Resume Command**. For supervised sessions, **Move to…** asks for confirmation and restarts the tool on another account when idle. **Move to Folder…** continues the conversation in another project: choose the folder, check which instructions, settings, MCP servers and memory notes change, and pick the notes to copy. **Send or save any draft first. Moving loses unsent text.**
+- **Tokens** cover verified activity since this launch in the tool the session is in, including account switches. Resuming in a new process starts a new count. Child agents count separately. A star marks partial attribution. Hover for the exact count and last record. Aims hides the count without verified data.
+- **Session menu** offers **Reveal Folder** and, once Aims knows the conversation, **Copy Resume Command**. For supervised sessions, **Move to…** asks for confirmation and restarts the tool on another account when idle, or goes on with the conversation in another tool, whose provider then reads it. **Move to Folder…** continues the conversation in another project: choose the folder, check which instructions, settings, MCP servers and memory notes change, and pick the notes to copy. **Send or save any draft first. Moving loses unsent text.**
 
-The app reads `aims sessions --json` locally on open and every 15 seconds while visible. A failed refresh keeps the previous list and disables moves until the next successful read. The app cannot terminate sessions.
+The app reads `aims sessions --json` locally on open and every 15 seconds while visible, every second while a session moves. A failed refresh keeps the previous list and disables moves until the next successful read. The app cannot terminate sessions.
 
 ## Understand the readings
 

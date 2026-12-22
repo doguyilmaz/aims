@@ -31,6 +31,9 @@ type Meter interface {
 	// Read asks the tool with env as the child's environment, and reads any
 	// home folder the tool keeps from it. nil is aims' own environment.
 	Read(ctx context.Context, bin string, env []string) Reading
+	// OpenArgs start a conversation with prompt that may read the files in
+	// dirs, for tools that can be told so.
+	OpenArgs(dirs []string, prompt string) []string
 }
 
 // target is one reading to refresh: a tool, and the environment its CLI runs
@@ -261,6 +264,11 @@ func Cached() []Status {
 // tool that fails keeps its last numbers, with the error beside them.
 func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
 	return refresh(ctx, ids, len(ids) == 0)
+}
+
+// RefreshDue asks the named tools whose last reading is missing or old.
+func RefreshDue(ctx context.Context, ids ...string) ([]Status, error) {
+	return refresh(ctx, ids, true)
 }
 
 // RefreshNow asks every installed meter, sharing any read already in progress.

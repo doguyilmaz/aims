@@ -63,10 +63,11 @@ var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailu
 // with user overrides or folders stay in the run directory, which is private
 // and removed on exit. The hooks find the current attempt through AIMS_RUN.
 func (*Adapter) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error) {
-	args := w.Args
-	var dirs []string
+	args, dirs := w.Args, w.Reads
 	if w.Again {
-		args, dirs = splitAddedDirs(args, w.Home, w.Dir)
+		var added []string
+		args, added = splitAddedDirs(args, w.Home, w.Dir)
+		dirs = slices.Concat(dirs, added)
 	}
 	args, err := withSettings(args, shellQuote(w.Self)+" hook claude", w.HookSettings, filepath.Join(w.RunDir, "settings.json"), dirs)
 	if err != nil {
@@ -117,7 +118,7 @@ func graceEvent(line []byte, path string) (tool.SessionEvent, bool) {
 	if j.Get("type").String() != "user" || !j.Get("isMeta").Bool() || j.Get("isSidechain").Bool() || !strings.HasPrefix(text, graceNote) {
 		return tool.SessionEvent{}, false
 	}
-	return tool.SessionEvent{Session: j.Get("sessionId").String(), Transcript: path, Failure: tool.FailLimit, Text: text}, true
+	return tool.SessionEvent{Session: j.Get("sessionId").String(), Transcript: path, Failure: tool.FailLimit, Text: text, Grace: true}, true
 }
 
 // splitAddedDirs takes the folders given with --add-dir out of args that Claude
