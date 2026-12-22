@@ -111,7 +111,7 @@ func WipePlan() (deleted, kept []string, err error) {
 // Wipe logs out and deletes the account folders aims created, then cleans.
 // The tools' own folders, with every conversation, skill, setting and the
 // main logins, stay. It stops before changing anything else when a folder
-// holds something that is not shared, unless force.
+// holds something that is not shared or a git worktree, unless force.
 func Wipe(ctx context.Context, force bool) ([]Step, error) {
 	var steps []Step
 	err := profileOperation(func() error { var err error; steps, err = wipe(ctx, force); return err })
@@ -156,7 +156,7 @@ func wipe(ctx context.Context, force bool) ([]Step, error) {
 		accounts := store.Of(m.ID())
 		for _, n := range slices.Clone(accounts.Order) {
 			purge := accounts.Profiles[n] != nil && !accounts.Profiles[n].Existing
-			res, err := meter.RemoveProfile(m, n, purge, meter.LogoutWith(ctx))
+			res, err := meter.RemoveProfile(m, n, purge, force, meter.LogoutWith(ctx))
 			what := n + " logged out and deleted"
 			if !purge {
 				what = n + " forgotten, its login kept"

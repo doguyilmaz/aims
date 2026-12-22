@@ -38,6 +38,7 @@ public enum ReadingState: Equatable, Sendable {
     public func note(now: Date) -> String? {
         switch self {
         case .current: nil
+        case .stale(nil): "No reading yet"
         case .stale(let date): "Stale" + (date.map { " · " + Self.age(since: $0, now: now) } ?? "")
         case .failed(let date): "Couldn't read" + (date.map { " · " + Self.age(since: $0, now: now) } ?? "")
         case .rateLimited(let date):
@@ -52,6 +53,8 @@ public enum ReadingState: Equatable, Sendable {
         }
         return switch self {
         case .current: nil
+        case .stale(nil): "No usage reading yet"
+        case .failed(nil): "Couldn't read usage"
         case .stale(let date): "Stale reading from \(time(date)); no limit warning until a new reading arrives"
         case .failed(let date): "Couldn't read usage; showing the last good reading from \(time(date))"
         case .rateLimited(let date): date.map { "Couldn't refresh usage. Showing the reading from \(time($0))." }

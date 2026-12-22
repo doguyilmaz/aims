@@ -907,7 +907,7 @@ aims rm codex client-a --purge`,
 				if err != nil {
 					return err
 				}
-				return meterRemove(cmd.Context(), m, args, purge, yes)
+				return meterRemove(cmd.Context(), m, args, purge, force, yes)
 			}
 			t, r, err := resolve(cmd.Context(), args, "Remove which account?", "aims rm claude work", nil)
 			if errors.Is(err, errNoAccount) {
@@ -973,7 +973,7 @@ aims rm codex client-a --purge`,
 		},
 	}
 	cmd.Flags().BoolVar(&purge, "purge", false, "also delete the profile folder")
-	cmd.Flags().BoolVar(&force, "force", false, "purge even if some shared entries could not be moved")
+	cmd.Flags().BoolVar(&force, "force", false, "purge even if shared entries could not be moved or git worktrees are in the folder")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
 	return cmd
 }

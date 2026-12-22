@@ -499,8 +499,9 @@ func LogoutWith(ctx context.Context) func(bin string, args, env []string) error 
 var ErrPurgeExisting = errors.New("uses the tool's own login, which aims never deletes; remove it without --purge")
 
 // RemoveProfile forgets profile name. With purge it logs it out first and
-// deletes its folder, which must be one aims created.
-func RemoveProfile(m Profiled, name string, purge bool, logout func(bin string, args, env []string) error) (RemoveResult, error) {
+// deletes its folder, which must be one aims created, and hold no git
+// worktree unless force.
+func RemoveProfile(m Profiled, name string, purge, force bool, logout func(bin string, args, env []string) error) (RemoveResult, error) {
 	s, err := LoadStore()
 	if err != nil {
 		return RemoveResult{}, err
@@ -517,6 +518,11 @@ func RemoveProfile(m Profiled, name string, purge bool, logout func(bin string, 
 		}
 		if !fsx.Within(res.Dir, root) || fsx.Abs(res.Dir) == fsx.Abs(root) {
 			return res, fmt.Errorf("%s is not a folder aims created; remove the profile without --purge", fsx.Tildify(res.Dir))
+		}
+		if !force {
+			if err := fsx.NoWorktrees(res.Dir); err != nil {
+				return res, err
+			}
 		}
 		if bin := BinPath(m); bin != "" {
 			env, _, _ := ProfileEnv(m, name)

@@ -240,7 +240,7 @@ func newWipeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
-	cmd.Flags().BoolVar(&force, "force", false, "delete account folders even if something in them is not shared")
+	cmd.Flags().BoolVar(&force, "force", false, "delete account folders even if something in them is not shared, or a git worktree is in them")
 	return cmd
 }
 

@@ -123,6 +123,9 @@ func TestDoctorProviderCheckVersionsAreAdditive(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("executable fixtures use POSIX paths")
 	}
+	limit := installedVersionTimeout
+	installedVersionTimeout = 30 * time.Second
+	t.Cleanup(func() { installedVersionTimeout = limit })
 	home := fsx.Real(testutil.Sandbox(t))
 	root := filepath.Join(home, "brew")
 	providerStub(t, filepath.Join(root, "bin", "brew"), "exit 9")

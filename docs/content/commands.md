@@ -255,8 +255,8 @@ Forgets a profile. Alias: `aims remove`. Without a profile, aims asks which acco
 
 | Flag | |
 | --- | --- |
-| `--purge` | Also log it out and delete its folder. Anything shared that was written there moves to the hub first; shared history and settings are never deleted. aims only deletes folders it created. |
-| `--force` | Purge even if some shared entries could not be moved; does not bypass a failed logout |
+| `--purge` | Also log it out and delete its folder. Anything shared that was written there moves to the hub first; shared history and settings are never deleted. aims only deletes folders it created, and none that holds a git worktree: Codex, Grok and OpenCode keep the ones they make (`--worktree`) beside the login, and work that is not committed exists only there. |
+| `--force` | Purge even if some shared entries could not be moved or git worktrees are in the folder; does not bypass a failed logout |
 | `-y`, `--yes` | Do not ask |
 
 ### Grok and OpenCode accounts
@@ -377,7 +377,7 @@ If a native logout fails or its executable is unavailable, wipe stops with that 
 | Flag | |
 | --- | --- |
 | `-y`, `--yes` | Do not ask |
-| `--force` | Delete a folder even if something in it is not shared |
+| `--force` | Delete a folder even if something in it is not shared, or a git worktree is in it |
 
 ### `aims upgrade`
 

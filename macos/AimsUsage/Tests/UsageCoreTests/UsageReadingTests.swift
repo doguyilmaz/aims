@@ -47,6 +47,13 @@ private func reading(_ provider: UsageProvider, refreshFailed: Bool = false) thr
     #expect(try reading(provider(observed: 3 * 60)).state.note(now: now) == "Stale · 3h")
 }
 
+@Test func anAccountNeverReadIsNotCalledStale() {
+    #expect(ReadingState.stale(observedAt: nil).note(now: now) == "No reading yet")
+    #expect(ReadingState.stale(observedAt: nil).detail == "No usage reading yet")
+    #expect(ReadingState.failed(lastGood: nil).note(now: now) == "Couldn't read")
+    #expect(ReadingState.failed(lastGood: nil).detail == "Couldn't read usage")
+}
+
 @Test func aFailedReadKeepsTheLastGoodValueAndNeverCountsAsALimit() throws {
     let cases = [
         try reading(provider(observed: 10, limited: true, rowError: "timeout")),

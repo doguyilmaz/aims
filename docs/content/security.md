@@ -35,7 +35,7 @@ Aims has no central collection service. The tools send prompts and conversations
 - `~/.aims`, its `config.json` and `state.json`, and the profile folders are created readable by you only. If you put an API key in a profile's `env`, it is stored in `config.json` in plain text, as the tools store their own.
 - Writes use a private temporary file and a rename. Existing file access controls are retained, including Unix ACLs/group ownership and Windows DACLs. A file you keep as a symlink (dotfiles) is written through, not replaced.
 - Directory adoption preserves Unix ACLs, ownership, group/setgid and Windows DACLs. Copies are populated privately before their final access controls are restored; if aims cannot preserve those controls, it reports a conflict. T3 exports and recovery files are created privately even in a directory with inherited read grants.
-- aims deletes only what it created: `--purge` refuses folders outside `~/.aims/profiles`, and shared content is moved to the hub before a profile folder goes. When it repairs a link it never overwrites: the other version is kept under a new name.
+- aims deletes only what it created: `--purge` refuses folders outside `~/.aims/profiles` and folders with a git worktree in them, and shared content is moved to the hub before a profile folder goes. When it repairs a link it never overwrites: the other version is kept under a new name.
 - A custom profile folder (`--dir`) must be new, empty or a config folder of that tool, and may not overlap your home folder, `~/.aims` or the tool's folder, also through a symlink or a different letter case.
 
 ## Sessions and the model

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,6 +152,22 @@ func TestPurgeCannotLogOutOrDeleteBeforeConfigCheckpoint(t *testing.T) {
 	}
 	if fsx.Stat(marker) != nil || fsx.Stat(filepath.Join(cfg.Dir("codex", "work"), "private-history")) == nil {
 		t.Fatal("failed checkpoint logged out or deleted history")
+	}
+}
+
+func TestPurgeKeepsWorktreesUnlessForced(t *testing.T) {
+	testutil.Sandbox(t)
+	cfg, marker := purgeFixture(t)
+	a, tree := logoutAdapter{tools.Get("codex")}, filepath.Join(cfg.Dir("codex", "work"), "worktrees", "59d6", "app")
+	testutil.Write(t, filepath.Join(tree, ".git"), "gitdir: /src/app/.git/worktrees/app")
+	if _, err := RemoveProfile(t.Context(), a, "work", true, false); err == nil || !strings.Contains(err.Error(), fsx.Tildify(tree)) {
+		t.Fatalf("purge does not name the worktree: %v", err)
+	}
+	if fsx.Stat(marker) != nil || fsx.Stat(tree) == nil {
+		t.Fatal("a refused purge logged out or deleted the worktree")
+	}
+	if res, err := RemoveProfile(t.Context(), a, "work", true, true); err != nil || !res.Purged || fsx.Stat(tree) != nil {
+		t.Fatalf("forced: %+v %v", res, err)
 	}
 }
 
