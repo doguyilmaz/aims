@@ -94,7 +94,7 @@ struct ResetAlertDetails: View {
         Button {
             presented.toggle()
         } label: {
-            UsageControlSymbol(icon: .warning, pointSize: 11)
+            UsageControlSymbol(icon: alert.deadline.kind == .signIn ? .signIn : .warning, pointSize: 11)
                 .foregroundStyle(DockResetBadge.rowTint(alert.tone, colorScheme: colorScheme)).fixedSize()
         }
         .buttonStyle(.plain)
@@ -105,6 +105,9 @@ struct ResetAlertDetails: View {
                 Text("\(ProviderStyle.title(provider)) · \(ProviderStyle.accountName(row))")
                     .font(.system(size: 13, weight: .semibold))
                 Text(note).textSelection(.enabled)
+                if alert.deadline.kind == .signIn {
+                    Text("aims login \(provider.id) \(row.id)").monospaced().textSelection(.enabled)
+                }
             }
             .font(.system(size: 12))
             .lineLimit(nil)

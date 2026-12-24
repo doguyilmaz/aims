@@ -16,7 +16,7 @@ private let snapshotJSON = #"""
     let snapshot = try UsageSnapshot.decode(Data(snapshotJSON.utf8))
     let deadlines = snapshot.resetDeadlines
     #expect(deadlines.map(\.id) == ["custom:r1", "banked:claude/work/a"])
-    #expect(deadlines[1].banked && deadlines[1].rowID == "work" && deadlines[1].title == "Full reset")
+    #expect(deadlines[1].kind == .banked && deadlines[1].rowID == "work" && deadlines[1].title == "Full reset")
 }
 
 @Test func remindersAreScheduledAheadAndOnlyTheLatestPassedOneIsDue() throws {
@@ -31,4 +31,21 @@ private let snapshotJSON = #"""
     #expect(plan.upcoming[1].fireDate == (try Date("2026-12-04T00:00:00Z", strategy: .iso8601)))
     let later = ResetReminderPlan.make(deadlines, now: try Date("2026-12-12T00:00:00Z", strategy: .iso8601))
     #expect(later.upcoming.isEmpty && later.due.isEmpty)
+}
+
+@Test func aSignInEndIsADeadlineWithNoticeThreeDaysAndOneDayAhead() throws {
+    let snapshot = try UsageSnapshot.decode(Data(#"""
+        {"schemaVersion":1,"generatedAt":"2026-12-03T00:00:00Z","providers":[
+          {"id":"claude","name":"Claude","installed":true,"rows":[
+            {"id":"work","name":"work","loginEndsAt":"2026-12-08T00:00:00.123Z"},{"id":"work/fable","name":"work · Fable"}]}]}
+        """#.utf8))
+    let deadlines = snapshot.resetDeadlines
+    #expect(deadlines.map(\.id) == ["login:claude/work"] && deadlines[0].kind == .signIn)
+    let plan = ResetReminderPlan.make(deadlines, now: snapshot.generatedAt)
+    #expect(plan.upcoming.map(\.id) == ["login:claude/work#3d", "login:claude/work#1d"] && plan.due.isEmpty)
+    let day: TimeInterval = 86_400
+    let end = deadlines[0].date
+    #expect(!LoginEnd.isSoon(end, now: end.addingTimeInterval(-3 * day)))
+    #expect(LoginEnd.isSoon(end, now: end.addingTimeInterval(-3 * day + 1)))
+    #expect(!LoginEnd.isSoon(end, now: end) && !LoginEnd.isSoon(nil, now: end))
 }

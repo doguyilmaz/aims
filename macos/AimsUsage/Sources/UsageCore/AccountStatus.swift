@@ -62,6 +62,8 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
     public let lastUsed: Date?
     public let sameAs: String?
     public let needsLogin: Bool
+    /// When the sign-in ends for good; nil when the tool doesn't say.
+    public let loginEndsAt: Date?
     public let verified: VerifiedAccount?
     /// Out of automatic choices (aims hold); nil from a CLI without aims hold.
     public let held: Bool?
@@ -74,7 +76,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case name, active, pinned, existing, dir, email, plan, method, loggedIn, stale, usable, reasons, readyAt, lastUsed, sameAs,
-            needsLogin, verified, held, thresholds, ownThresholds
+            needsLogin, loginEndsAt, verified, held, thresholds, ownThresholds
     }
 
     public init(from decoder: any Decoder) throws {
@@ -95,6 +97,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
         lastUsed = try c.decodeIfPresent(Date.self, forKey: .lastUsed)
         sameAs = try c.decodeIfPresent(String.self, forKey: .sameAs)
         needsLogin = try c.decodeIfPresent(Bool.self, forKey: .needsLogin) ?? false
+        loginEndsAt = try c.decodeIfPresent(Date.self, forKey: .loginEndsAt)
         verified = try c.decodeIfPresent(VerifiedAccount.self, forKey: .verified)
         held = try c.decodeIfPresent(Bool.self, forKey: .held)
         thresholds = try c.decodeIfPresent(FailoverThresholds.self, forKey: .thresholds)
@@ -131,6 +134,11 @@ public struct VerifiedAccount: Decodable, Sendable, Equatable {
 }
 
 extension AccountStatus {
+    /// The date to show while the sign-in still works but ends soon.
+    public func loginEnd(at now: Date) -> Date? {
+        !needsLogin && loggedIn != false && LoginEnd.isSoon(loginEndsAt, now: now) ? loginEndsAt : nil
+    }
+
     /// The plan's short name, as aims status prints it: "self_serve_business_prolite" is "business".
     public static func shortPlan(_ plan: String) -> String {
         let p = plan.lowercased()

@@ -47,6 +47,7 @@ struct ProfileDirectory {
                 guard filter.matches(tool.tool, tool.title, profile.name, profile.email, profile.plan) else { continue }
                 let check = verification(tool.id, profile)
                 let needsAttention = AccountAvailability(profile).needsAttention
+                    || profile.loginEnd(at: .now) != nil
                     || check?.match == false || check?.error != nil
                 if needsAttention { attentionCount += 1 }
                 if !filter.onlyAttention || needsAttention { matches.append(profile) }

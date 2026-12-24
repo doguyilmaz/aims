@@ -81,13 +81,19 @@ struct DockStatusBadge: View {
     }
 }
 
-/// Flags a banked reset about to expire, or a reminder about to fall due,
-/// with a bell so a reminder is not mistaken for a credit.
+/// Flags a banked reset about to expire, a reminder about to fall due or a
+/// sign-in about to end, each with its own symbol.
 struct DockResetBadge: View {
     let alert: DockResetAlert
     let mini: Bool
 
-    var symbol: String { alert.deadline.banked ? "arrow.counterclockwise" : "bell.fill" }
+    var symbol: String {
+        switch alert.deadline.kind {
+        case .banked: "arrow.counterclockwise"
+        case .reminder: "bell.fill"
+        case .signIn: "key.fill"
+        }
+    }
 
     static func rowTint(_ tone: BadgeTone, colorScheme: ColorScheme) -> Color {
         switch (tone, colorScheme) {

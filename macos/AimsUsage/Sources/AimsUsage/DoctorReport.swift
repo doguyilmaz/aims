@@ -159,7 +159,7 @@ struct DoctorReport: Decodable {
         var affectedProfile: SettingsTarget? {
             let parts = id.split(separator: "/", omittingEmptySubsequences: false)
             guard status.needsAttention, parts.count == 3, !parts[1].isEmpty,
-                ["login", "duplicate-login", "storage", "home", "isolation"].contains(parts[2])
+                ["login", "login-end", "duplicate-login", "storage", "home", "isolation"].contains(parts[2])
             else { return nil }
             guard let provider = ProviderInstallation.supported.first(where: { $0.id == parts[0] }) else { return nil }
             return .profile(provider.id, String(parts[1]))
@@ -193,6 +193,7 @@ struct DoctorReport: Decodable {
                 case .warn: title = "Sign-in details are out of date"
                 case .fail: title = "Sign-in required"
                 }
+            case (_, _, "login-end"): title = "Sign-in ends soon"
             case (_, _, "duplicate-login"): title = "Accounts share a sign-in"
             case (_, _, "purge"): title = "Account removal is pending"
             case (_, _, "storage"), (_, _, "home"), (_, _, "isolation"): title = "Account storage settings"

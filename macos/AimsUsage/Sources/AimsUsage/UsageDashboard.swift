@@ -60,6 +60,7 @@ struct UsageDashboard: View {
 
     @ViewBuilder private var content: some View {
         let providers = model.displayProviders
+        let signInEnds = (model.snapshot?.resetDeadlines ?? []).filter { $0.kind == .signIn }
         VStack(alignment: .leading, spacing: 14) {
             if let report = model.analytics.report, report.Settings.Enabled, report.Today.Records > 0, report.coversToday() {
                 Button {
@@ -93,7 +94,8 @@ struct UsageDashboard: View {
                 VStack(spacing: maximumBodyHeight < 850 ? 7 : 10) {
                     ForEach(providers) { provider in
                         CompactProviderCard(
-                            provider: provider, valueMode: model.edgeDockValueMode, refreshFailed: model.error != nil)
+                            provider: provider, valueMode: model.edgeDockValueMode, refreshFailed: model.error != nil,
+                            deadlines: signInEnds)
                         if provider.id != providers.last?.id {
                             Divider().opacity(0.7)
                         }

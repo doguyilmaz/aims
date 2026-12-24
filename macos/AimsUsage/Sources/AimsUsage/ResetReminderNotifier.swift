@@ -2,8 +2,8 @@ import Foundation
 import UsageCore
 import UserNotifications
 
-/// Schedules macOS notifications ahead of banked-reset expiries and personal
-/// reset reminders, and sends a due one once.
+/// Schedules macOS notifications ahead of banked-reset expiries, personal
+/// reset reminders and sign-in ends, and sends a due one once.
 @MainActor
 final class ResetReminderNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static let prefix = "aims.reset."
@@ -54,16 +54,27 @@ final class ResetReminderNotifier: NSObject, UNUserNotificationCenterDelegate {
         _ reminder: ResetReminder, titles: [String: String], from sendDate: Date, trigger: UNNotificationTrigger?
     ) -> UNNotificationRequest {
         let deadline = reminder.deadline
-        let provider = titles[deadline.providerID] ?? deadline.providerID
-        let left = Self.timeLeft(until: deadline.date, from: sendDate)
+        let text = Self.text(
+            deadline, provider: titles[deadline.providerID] ?? deadline.providerID,
+            left: Self.timeLeft(until: deadline.date, from: sendDate))
         let content = UNMutableNotificationContent()
-        content.title = deadline.banked ? "\(provider) banked reset expires \(left)" : "\(deadline.title) \(left)"
-        content.body =
-            deadline.banked
-            ? "\(deadline.rowID) · \(deadline.title) expires \(deadline.date.formatted(date: .abbreviated, time: .shortened)). Use it before then or it is lost."
-            : "\(provider) · \(deadline.rowID) · \(deadline.date.formatted(date: .abbreviated, time: .shortened))"
+        content.title = text.title
+        content.body = text.body
         content.sound = .default
         return UNNotificationRequest(identifier: Self.prefix + reminder.id, content: content, trigger: trigger)
+    }
+
+    static func text(_ deadline: ResetDeadline, provider: String, left: String) -> (title: String, body: String) {
+        let date = deadline.date.formatted(date: .abbreviated, time: .shortened)
+        return switch deadline.kind {
+        case .banked:
+            ("\(provider) banked reset expires \(left)",
+             "\(deadline.rowID) · \(deadline.title) expires \(date). Use it before then or it is lost.")
+        case .reminder: ("\(deadline.title) \(left)", "\(provider) · \(deadline.rowID) · \(date)")
+        case .signIn:
+            ("\(provider) sign-in ends \(left)",
+             "\(deadline.rowID) · \(date). Log in again before then to keep using the account.")
+        }
     }
 
     static func timeLeft(until date: Date, from now: Date) -> String {

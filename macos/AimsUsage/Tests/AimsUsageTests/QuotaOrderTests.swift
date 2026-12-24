@@ -198,9 +198,9 @@ private func quotas(at now: Date, weekly: Int = 92) throws -> UsageSnapshot {
     let ranked = try #require(QuotaOrder.least.best(in: provider, account: .all, period: .long, now: now))
     #expect(ranked.row.id == "home")
     let work = ResetDeadline(id: "a", providerID: "claude", rowID: "work", title: "Work",
-                             date: now.addingTimeInterval(3600), banked: false)
+                             date: now.addingTimeInterval(3600), kind: .reminder)
     let home = ResetDeadline(id: "b", providerID: "claude", rowID: "home", title: "Home",
-                             date: now.addingTimeInterval(172800), banked: true)
+                             date: now.addingTimeInterval(172800), kind: .banked)
     let summary = DockSummary(provider: provider, now: now, deadlines: [work, home], ranked: ranked)
     #expect(summary.resetAlert?.deadline == home)
     #expect(summary.deadlineNote?.hasPrefix("home · ") == true)

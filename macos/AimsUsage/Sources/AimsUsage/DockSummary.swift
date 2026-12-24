@@ -22,7 +22,8 @@ struct DockResetThresholds: Equatable {
     }
 }
 
-/// The soonest banked reset or reminder the ring flags, and in which colour.
+/// The soonest banked reset, reminder or sign-in end the ring flags, and in
+/// which colour. The thresholds are for resets; a sign-in has its own.
 struct DockResetAlert: Equatable {
     let deadline: ResetDeadline
     let tone: BadgeTone
@@ -31,28 +32,28 @@ struct DockResetAlert: Equatable {
         deadlines: [ResetDeadline], providerID: String, account: DockAccountFocus, now: Date,
         thresholds: DockResetThresholds
     ) {
-        guard
-            let deadline = deadlines.filter({ deadline in
-                guard deadline.providerID == providerID, deadline.date > now else { return false }
-                if case .account(let id) = account { return deadline.rowID == id }
-                return true
-            }).min(by: { $0.date < $1.date })
-        else { return nil }
-        let left = deadline.date.timeIntervalSince(now)
-        if left < Double(thresholds.redDays) * 86_400 {
-            tone = .critical
-        } else if left < Double(thresholds.yellowDays) * 86_400 {
-            tone = .warning
-        } else {
-            return nil
+        let flagged = deadlines.compactMap { deadline -> (deadline: ResetDeadline, tone: BadgeTone)? in
+            guard deadline.providerID == providerID, deadline.date > now else { return nil }
+            if case .account(let id) = account, deadline.rowID != id { return nil }
+            let limits = deadline.kind == .signIn
+                ? DockResetThresholds(yellowDays: LoginEnd.noticeDays, redDays: 1) : thresholds
+            let left = deadline.date.timeIntervalSince(now)
+            if left < Double(limits.redDays) * 86_400 { return (deadline, .critical) }
+            return left < Double(limits.yellowDays) * 86_400 ? (deadline, .warning) : nil
         }
-        self.deadline = deadline
+        guard let soonest = flagged.min(by: { $0.deadline.date < $1.deadline.date }) else { return nil }
+        deadline = soonest.deadline
+        tone = soonest.tone
     }
 
     func note(now: Date) -> String {
         let date = deadline.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
         let left = ResetPresentation.countdown(to: deadline.date, now: now).replacingOccurrences(of: "in ", with: "")
-        return "\(deadline.title) · \(deadline.banked ? "expires" : "due") \(date) (\(left))"
+        return switch deadline.kind {
+        case .banked: "\(deadline.title) · expires \(date) (\(left))"
+        case .reminder: "\(deadline.title) · due \(date) (\(left))"
+        case .signIn: "\(deadline.title) \(date) (\(left))"
+        }
     }
 }
 
