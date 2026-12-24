@@ -125,7 +125,9 @@ func Configure(clear bool, change func(*Settings) error) error {
 	return write("settings.json", v)
 }
 
-type root struct{ provider, dir string }
+// files is the pattern of the only files read below dir. Without one, the
+// files are chosen by provider.
+type root struct{ provider, dir, files string }
 
 func roots(cfg *config.Config, store meter.Store) []root {
 	var result []root
@@ -134,11 +136,14 @@ func roots(cfg *config.Config, store meter.Store) []root {
 			return
 		}
 		if id == "opencode" {
-			result = append(result, root{"opencode-db", base})
+			result = append(result, root{provider: "opencode-db", dir: base})
 		}
 		dirs := map[string][]string{"claude": {"projects"}, "codex": {"sessions", "archived_sessions"}, "kiro": {"sessions/cli"}, "grok": {"sessions"}, "opencode": {"storage/message"}}
 		for _, suffix := range dirs[id] {
-			result = append(result, root{id, filepath.Join(base, suffix)})
+			result = append(result, root{provider: id, dir: filepath.Join(base, suffix)})
+		}
+		if id == "kiro" {
+			result = append(result, root{id, filepath.Join(base, "sessions"), filepath.Join("*", "*", "messages.jsonl")})
 		}
 	}
 	for _, id := range []tool.ID{"claude", "codex"} {
@@ -154,7 +159,10 @@ func roots(cfg *config.Config, store meter.Store) []root {
 		}
 	}
 	add("kiro", filepath.Join(fsx.Home(), ".kiro"))
-	result = append(result, root{"agy-db", filepath.Join(fsx.Home(), ".gemini", "antigravity-cli", "conversations")})
+	if dir := os.Getenv("KIRO_HOME"); filepath.IsAbs(dir) {
+		add("kiro", dir)
+	}
+	result = append(result, root{provider: "agy-db", dir: filepath.Join(fsx.Home(), ".gemini", "antigravity-cli", "conversations")})
 	for _, id := range []string{"grok", "opencode"} {
 		if m, ok := meter.ProfiledMeter(id); ok {
 			add(id, m.NativeHome(os.Environ()))
@@ -258,9 +266,12 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	s := &stream{Parser: parserRevision(provider)}
 	// Kiro session headers and OpenCode messages are JSON documents. Splitting
 	// a pretty-printed header at newlines manufactures one failure per line.
-	document := (provider == "kiro" || provider == "opencode") && filepath.Ext(f.Name()) == ".json"
-	if prev != nil && prev.Parser == s.Parser && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && provider != "kiro" && provider != "opencode" {
+	document := filepath.Ext(f.Name()) == ".json"
+	if prev != nil && prev.Parser == s.Parser && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && !document {
 		*s = *prev
+	}
+	if provider == "kiro" && filepath.Base(f.Name()) == "messages.jsonl" {
+		s.describe(filepath.Dir(f.Name()), "session.json", hide)
 	}
 	if _, err := f.Seek(s.Offset, 0); err != nil {
 		return nil, err
@@ -270,7 +281,7 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	oversize := false
 	pos := s.Offset
 	start := pos
-	chunked := (s.Offset == 0 || s.Incomplete) && provider != "opencode" && provider != "kiro" && identity(fi) != ""
+	chunked := (s.Offset == 0 || s.Incomplete) && !document && identity(fi) != ""
 	s.Incomplete = false
 	for {
 		if err := ctx.Err(); err != nil {
@@ -298,7 +309,7 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 		if err != nil && err != io.EOF {
 			return nil, err
 		}
-		if err == io.EOF && provider != "opencode" && provider != "kiro" {
+		if err == io.EOF && !document {
 			break
 		}
 		if oversize {
@@ -396,6 +407,17 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 			}
 			if e != nil {
 				stats.unavailable(dir.provider)
+				return nil
+			}
+			if dir.files != "" {
+				rel, _ := filepath.Rel(base, name)
+				deep := strings.Count(rel, string(filepath.Separator)) >= strings.Count(dir.files, string(filepath.Separator))
+				if d.IsDir() && deep {
+					return fs.SkipDir
+				}
+				if ok, _ := filepath.Match(dir.files, rel); ok && d.Type().IsRegular() {
+					add(dir.provider, name, d)
+				}
 				return nil
 			}
 			if d.IsDir() || !d.Type().IsRegular() {

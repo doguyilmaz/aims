@@ -56,7 +56,7 @@ func TestAgyEvidence(t *testing.T) {
 		t.Fatal(err, string(data))
 	}
 	before, _ := os.ReadFile(path)
-	dirs := []root{{"agy-db", filepath.Dir(path)}}
+	dirs := []root{{provider: "agy-db", dir: filepath.Dir(path)}}
 	idx := index{}
 	stats, err := scan(t.Context(), dirs, idx, true)
 	if err != nil || stats.Changed != 1 || len(unique(idx, &stats)) != 2 {

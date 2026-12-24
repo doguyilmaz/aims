@@ -125,7 +125,7 @@ Input includes cache reads and writes once. Reasoning is a subset of output. The
 | --- | --- |
 | Claude Code and Codex | Session logs with token counters. |
 | Grok | Completed turns with counters. |
-| Kiro | Measured CLI turns. `KiroCredits` sums explicit credits in total, daily and monthly reports. Credits can exist without tokens. Aims never converts credits to tokens or API cost. Empty counters appear under `Stats.UnmeasuredKiro`. |
+| Kiro | Measured CLI turns in `~/.kiro/sessions`, and in `KIRO_HOME` when it is set. Sessions of Kiro CLI 3 record credits without tokens. `KiroCredits` sums explicit credits in total, daily and monthly reports. Aims never converts credits to tokens or API cost. Empty counters appear under `Stats.UnmeasuredKiro`. |
 | OpenCode | Legacy JSON and checkpointed databases. Database reads require the system SQLite client. |
 | Antigravity | Checkpointed CLI databases in `~/.gemini/antigravity-cli/conversations`, read with system SQLite. Each record needs an event timestamp and response ID. Model and price may be unknown. |
 
