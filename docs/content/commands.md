@@ -47,6 +47,7 @@ With no accounts, `aims` and plain `aims status` offer guided setup in an intera
 - **Open sessions:** the sessions aims started that still run, with their account, folder, age and last activity; for a session aims moves, what it does (`running`, `idle`, `waiting for work at 14:05`, `moving to work`, `moving to Codex on work`, `moving to ~/src/web`); `pinned` or `auto off` when they will not move at a limit. `aims sessions` lists the same with their pids.
 - **Next:** what is left to set up, each with the command that does it. Empty once aims is fully set up. It can say:
   - an account is not logged in, is logged in to the same account as another, or has out-of-date details: `aims login <tool> <profile>`
+  - a login [ends within three days](../failover#keeping-logins-alive): `aims login <tool> <profile>`
   - a tool has one account, so there is nothing to move to: `aims login <tool> <name>`
   - plain `claude` and `codex` skip aims: `aims setup --shell <shell>`
   - a session is pinned to an account: the command that restarts it on auto
@@ -59,7 +60,7 @@ With no accounts, `aims` and plain `aims status` offer guided setup in an intera
 | --- | --- |
 | `--live` | Ask the providers first. Free for Codex and the other tools; costs a few tokens for Claude Code. |
 | `--verify` | Ask Claude and Codex which account each login belongs to and whether that is the email aims shows. Free; changes nothing. |
-| `--json` | Everything, as JSON: emails, every usage window, marks and who set them, and `held` for an account on hold |
+| `--json` | Everything, as JSON: emails, every usage window, marks and who set them, `held` for an account on hold, and `loginEndsAt` when the login has a known end |
 | `--meters` | Also list the [Grok and OpenCode accounts](#grok-and-opencode-accounts). With `--json`, each entry gets `kind` (`tool` or `meter`); a meter entry has `capabilities` and no `strategy`. Plain `--json` stays as it was. |
 
 `aims status grok` and `aims status opencode` list that tool's accounts alone.

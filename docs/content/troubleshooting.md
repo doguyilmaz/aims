@@ -62,7 +62,7 @@ Claude's auto mode controls tool permissions. Aims' status-line suffix describes
 
 ### A login lapsed after weeks of not using an account
 
-The tool could not renew it. Run `aims login <tool> <profile>`, and `aims keepalive on` so it does not happen again; see [Keeping logins alive](../failover#keeping-logins-alive).
+The tool could not renew it. Run `aims login <tool> <profile>`, and `aims keepalive on` so it does not happen again. A Claude Code login also ends on a fixed date, which the keepalive cannot move; aims says so three days ahead. See [Keeping logins alive](../failover#keeping-logins-alive).
 
 ### Claude's resume command refers to a missing Aims settings file
 
