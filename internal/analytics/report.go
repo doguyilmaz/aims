@@ -625,7 +625,7 @@ func Read(ctx context.Context, q Query) (Report, error) {
 		out.Notes = append(out.Notes, "Unpriced requests excluded from API equivalent.")
 	}
 	if q.Session == "" {
-		out.Notes = append(out.Notes, "Local evidence only. Kiro requires measured turns, OpenCode checkpointed SQLite or legacy JSON, Antigravity checkpointed CLI databases.")
+		out.Notes = append(out.Notes, "Local evidence only. Kiro requires measured turns, OpenCode SQLite or legacy JSON, Antigravity checkpointed CLI databases.")
 	}
 	return out, ctx.Err()
 }

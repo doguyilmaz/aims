@@ -1,10 +1,14 @@
 package analytics
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -186,4 +190,170 @@ func TestGrokSessionFolders(t *testing.T) {
 	if err != nil || r.Total.Tokens != 170 || !r.Stats.UnavailableProviders["grok"] {
 		t.Fatal(err, r.Total, r.Stats)
 	}
+}
+
+// openDatabase keeps db open in another process, as OpenCode does. The process
+// ends at the first statement that fails, so a lock shows up as an error.
+func openDatabase(t *testing.T, db string) (run func(sql string) error, stop func()) {
+	t.Helper()
+	const bin = "/usr/bin/sqlite3"
+	if _, err := os.Stat(bin); err != nil {
+		t.Skip("no system SQLite")
+	}
+	if err := os.MkdirAll(filepath.Dir(db), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), bin, "-batch", "-bail", "-init", os.DevNull, db)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewScanner(out)
+	run = func(sql string) error {
+		if _, err := io.WriteString(in, sql+"\nSELECT 'done';\n"); err != nil {
+			return err
+		}
+		for lines.Scan() {
+			if lines.Text() == "done" {
+				return nil
+			}
+		}
+		return fmt.Errorf("the writer stopped at %q", sql)
+	}
+	return run, func() {
+		in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func insertReply(id string, at time.Time, output int) string {
+	return fmt.Sprintf(`INSERT INTO session_message VALUES('%s','fixture','assistant',%d,'{"text":"PRIVATE","time":{"created":%d,"completed":%d},"model":{"id":"fixture-model"},"tokens":{"input":10,"output":%d,"reasoning":0,"cache":{"read":0,"write":0}}}');`,
+		id, at.UnixMilli(), at.UnixMilli(), at.UnixMilli(), output)
+}
+
+func TestOpenDatabaseIsReadWithItsWAL(t *testing.T) {
+	home := sandbox(t)
+	dir := filepath.Join(home, "XDG_DATA_HOME", "opencode")
+	db := filepath.Join(dir, "opencode.db")
+	run, stop := openDatabase(t, db)
+	must := func(sql string) {
+		t.Helper()
+		if err := run(sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := func(dir string) map[string]string {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]string{}
+		for _, d := range entries {
+			b, err := os.ReadFile(filepath.Join(dir, d.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found[d.Name()] = hash(string(b))
+		}
+		return found
+	}
+	read := func(tokens int64) Report {
+		t.Helper()
+		before := files(dir)
+		r, err := Read(t.Context(), Query{Days: 7, Group: "provider", Provider: "opencode"})
+		if err != nil || r.Total.Tokens != tokens || r.Stats.Unavailable != 0 || r.Stats.Skipped != 0 {
+			t.Fatalf("%v, want %d tokens, %+v %+v", err, tokens, r.Total, r.Stats)
+		}
+		if after := files(dir); !reflect.DeepEqual(before, after) {
+			t.Fatalf("the database changed: %v, %v", before, after)
+		}
+		return r
+	}
+	at := time.Now().Add(-time.Hour)
+	must(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+CREATE TABLE session_message(id TEXT,session_id TEXT,type TEXT,time_updated INTEGER,data TEXT); PRAGMA wal_checkpoint(TRUNCATE);`)
+	must(insertReply("one", at, 5))
+	enable(t, false)
+	if found := files(dir); len(found) != 3 {
+		t.Fatal(found)
+	}
+	read(15)
+	if r := read(15); !r.Stats.Reused {
+		t.Fatal(r.Stats)
+	}
+
+	// Only what is committed counts, and a reader never holds up the writer.
+	must("BEGIN IMMEDIATE;" + insertReply("two", at.Add(time.Second), 10))
+	read(15)
+	must("COMMIT;")
+	read(35)
+
+	// A reply counts when it has its counters. Until then it isn't a gap.
+	must(fmt.Sprintf(`INSERT INTO session_message VALUES('three','fixture','assistant',%[1]d,'{"time":{"created":%[1]d}}');`, at.UnixMilli()+2000))
+	read(35)
+	must("DELETE FROM session_message WHERE id='three';" + insertReply("three", at.Add(3*time.Second), 20))
+	read(65)
+
+	writing := make(chan error, 1)
+	go func() {
+		for i := range 40 {
+			sql := insertReply(fmt.Sprint("live-", i), at.Add(time.Duration(4+i)*time.Second), 0)
+			if i%10 == 9 {
+				sql += "PRAGMA wal_checkpoint(PASSIVE);"
+			}
+			if err := run(sql); err != nil {
+				writing <- err
+				return
+			}
+		}
+		writing <- nil
+	}()
+	for done := false; !done; {
+		select {
+		case err := <-writing:
+			if err != nil {
+				t.Fatal(err)
+			}
+			done = true
+		default:
+		}
+		r, err := Read(t.Context(), Query{Days: 7, Group: "provider", Provider: "opencode"})
+		if err != nil || r.Stats.Unavailable != 0 || r.Total.Tokens < 65 || r.Total.Tokens%5 != 0 {
+			t.Fatal(err, r.Total, r.Stats)
+		}
+	}
+	read(465)
+
+	// Without the shared memory there is no safe way to see the WAL.
+	unsafe := filepath.Join(home, "copy")
+	for _, suffix := range []string{"", "-wal"} {
+		b, err := os.ReadFile(db + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(unsafe, "opencode.db"+suffix), string(b))
+	}
+	before := files(unsafe)
+	st := Stats{}
+	idx := index{}
+	scanDB(t.Context(), filepath.Join(unsafe, "opencode.db"), idx, true, &st)
+	if st.Unavailable != 1 || len(idx) != 0 || !reflect.DeepEqual(before, files(unsafe)) {
+		t.Fatal(st, idx)
+	}
+
+	stop()
+	if pendingJournal(db) {
+		t.Fatal(files(dir))
+	}
+	read(465)
 }

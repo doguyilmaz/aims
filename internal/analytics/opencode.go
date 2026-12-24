@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -14,21 +15,29 @@ import (
 )
 
 // Use the system SQLite client when available. Immutable mode prevents
-// creating journals or shared-memory files. A pending WAL is never ignored.
+// creating journals or shared-memory files, but ignores a pending WAL, which
+// OpenCode has for as long as it runs. The WAL is then read through the shared
+// memory OpenCode keeps. Without readonly_shm even a mode=ro reader writes to
+// that file.
 func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	fi, e := os.Lstat(db)
 	if e != nil || !fi.Mode().IsRegular() {
 		st.unavailable("opencode")
 		return
 	}
-	if pendingJournal(db) {
+	if pending(db, "-journal") {
 		st.unavailable("opencode")
 		return
 	}
+	mode, live := "immutable=1&mode=ro", pending(db, "-wal")
+	if live {
+		mode = "mode=ro&readonly_shm=1"
+	}
+	modified := databaseModified(db, fi)
 	k := hash("opencode|" + db)
 	prev := idx[k]
 	revision := parserRevision("opencode-db")
-	if prev != nil && prev.Parser == revision && prev.Identity == identity(fi) && prev.Modified == fi.ModTime().UnixNano() && prev.Size == fi.Size() {
+	if prev != nil && prev.Parser == revision && prev.Identity == identity(fi) && prev.Modified == modified && prev.Size == fi.Size() {
 		return
 	}
 	bin := "/usr/bin/sqlite3"
@@ -36,7 +45,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 		st.unavailable("opencode")
 		return
 	}
-	uri := (&url.URL{Scheme: "file", Path: db, RawQuery: "immutable=1&mode=ro"}).String()
+	uri := (&url.URL{Scheme: "file", Path: db, RawQuery: mode}).String()
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	command := func(sql string) *exec.Cmd {
@@ -49,7 +58,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 		st.unavailable("opencode")
 		return
 	}
-	s := &stream{Parser: revision, Identity: identity(fi), Modified: fi.ModTime().UnixNano(), Size: fi.Size(), Guard: hash(string(tables))}
+	s := &stream{Parser: revision, Identity: identity(fi), Modified: modified, Size: fi.Size(), Guard: hash(string(tables))}
 	if prev != nil && prev.Identity == s.Identity && prev.Guard == s.Guard && prev.Size <= s.Size {
 		s.Rows = append(s.Rows, prev.Rows...)
 		if prev.Parser == revision {
@@ -65,11 +74,13 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 			return
 		}
 		// No message content, tool output or credentials cross the process boundary.
+		// A reply without counters that isn't completed is still being written.
 		queries = append(queries, fmt.Sprintf(`SELECT json_object('role','assistant','id',coalesce(json_extract(data,'$.id'),id),
  'sessionID',session_id,'modelID',coalesce(json_extract(data,'$.modelID'),json_extract(data,'$.model.id')),
  'time',json_object('created',json_extract(data,'$.time.created'),'completed',coalesce(json_extract(data,'$.time.completed'),json_extract(data,'$.time.created'))),
  'tokens',json_extract(data,'$.tokens'),'updated',time_updated)
- FROM %s WHERE time_updated >= %d AND %s='assistant' AND json_valid(data)`, table, s.Offset, role))
+ FROM %s WHERE time_updated >= %d AND %s='assistant' AND json_valid(data)
+ AND coalesce(json_extract(data,'$.time.completed'),json_extract(data,'$.tokens.input')+json_extract(data,'$.tokens.output'))>0`, table, s.Offset, role))
 	}
 	cmd := command(strings.Join(queries, " UNION ALL "))
 	pipe, err := cmd.StdoutPipe()
@@ -104,7 +115,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	}
 	err = cmd.Wait()
 	after, statErr := os.Stat(db)
-	if err != nil || reader.Err() != nil || statErr != nil || !os.SameFile(fi, after) || !after.ModTime().Equal(fi.ModTime()) || pendingJournal(db) {
+	if err != nil || reader.Err() != nil || statErr != nil || !os.SameFile(fi, after) || !live && (!after.ModTime().Equal(fi.ModTime()) || pendingJournal(db)) {
 		st.unavailable("opencode")
 		return
 	}
@@ -112,11 +123,19 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
 	st.Changed++
 }
 
-func pendingJournal(db string) bool {
-	for _, suffix := range []string{"-wal", "-journal"} {
-		if side, err := os.Stat(db + suffix); err == nil && side.Size() > 0 || err != nil && !os.IsNotExist(err) {
-			return true
-		}
+// databaseModified is when the content of db last changed, in its WAL or in
+// the file itself.
+func databaseModified(db string, fi fs.FileInfo) int64 {
+	at := fi.ModTime().UnixNano()
+	if wal, err := os.Stat(db + "-wal"); err == nil && wal.Size() > 0 {
+		at = max(at, wal.ModTime().UnixNano())
 	}
-	return false
+	return at
+}
+
+func pendingJournal(db string) bool { return pending(db, "-wal") || pending(db, "-journal") }
+
+func pending(db, suffix string) bool {
+	side, err := os.Stat(db + suffix)
+	return err == nil && side.Size() > 0 || err != nil && !os.IsNotExist(err)
 }

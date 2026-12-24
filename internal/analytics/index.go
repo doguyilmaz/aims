@@ -354,6 +354,13 @@ type source struct {
 	pending            bool
 }
 
+func (s source) modified() int64 {
+	if s.provider == "opencode-db" {
+		return databaseModified(s.name, s.info)
+	}
+	return s.info.ModTime().UnixNano()
+}
+
 // Enumerate once. Only opaque source identifiers and file stamps are used
 // in the on-disk report key. Never follow children that are symlinks.
 func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error) {
@@ -366,7 +373,8 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 			return
 		}
 		id := hash(strings.TrimSuffix(provider, "-db") + "|" + name)
-		src = append(src, source{provider: provider, name: name, id: id, info: fi, pending: strings.HasSuffix(provider, "-db") && pendingJournal(name)})
+		src = append(src, source{provider: provider, name: name, id: id, info: fi,
+			pending: provider == "agy-db" && pendingJournal(name) || provider == "opencode-db" && pending(name, "-journal")})
 	}
 	for _, dir := range dirs {
 		if err := ctx.Err(); err != nil {
@@ -495,7 +503,7 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 			continue
 		}
 		prev := idx[src.id]
-		if prev != nil && !prev.Incomplete && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.info.ModTime().UnixNano() {
+		if prev != nil && !prev.Incomplete && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.modified() {
 			continue
 		}
 		if src.provider == "agy-db" {

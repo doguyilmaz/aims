@@ -165,7 +165,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 		}
 	}
 	for _, s := range src {
-		fmt.Fprintf(sum, "%s %s %t %d %d\n", s.id+s.registration, identity(s.info), s.pending, s.info.Size(), s.info.ModTime().UnixNano())
+		fmt.Fprintf(sum, "%s %s %t %d %d\n", s.id+s.registration, identity(s.info), s.pending, s.info.Size(), s.modified())
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
