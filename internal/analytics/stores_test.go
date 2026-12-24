@@ -121,3 +121,69 @@ func TestKiroForkCountsOnceForTheOriginal(t *testing.T) {
 		}
 	}
 }
+
+func grokTurns(session string, turns ...string) string {
+	return fmt.Sprintf(`{"sessionId":%q,"session":{"inputTokens":999,"outputTokens":999},"turns":[%s]}`, session, strings.Join(turns, ","))
+}
+
+func grokTurn(id string, at time.Time, input, cached, output int) string {
+	counts := fmt.Sprintf(`"inputTokens":%d,"cachedReadTokens":%d,"cacheCreationTokens":0,"outputTokens":%d,"reasoningTokens":0,"totalTokens":%d`, input, cached, output, input+output)
+	return fmt.Sprintf(`{"turnId":%q,"endedAt":%q,%s,"primaryModelId":"fixture-model","modelUsage":{"fixture-model":{%s}}}`, id, at.Format(time.RFC3339Nano), counts, counts)
+}
+
+func TestGrokSessionFolders(t *testing.T) {
+	home := sandbox(t)
+	grok := filepath.Join(home, "fixture-grok")
+	t.Setenv("GROK_HOME", grok)
+	at := time.Now().Add(-time.Hour)
+	older := filepath.Join(grok, "sessions", "folder", "older")
+	put(t, filepath.Join(older, "updates.jsonl"), fmt.Sprintf(`{"params":{"sessionId":"older","_meta":{"agentTimestampMs":%d},"update":{"sessionUpdate":"turn_completed","prompt_id":"p","usage":{"inputTokens":20,"cachedReadTokens":10,"outputTokens":10}}}}`+"\n", at.UnixMilli()))
+	// The older store has a usage.json too, with the same turns.
+	put(t, filepath.Join(older, "usage.json"), grokTurns("older", grokTurn("", at, 20, 10, 10)))
+	enable(t, true)
+	read := func(q Query, tokens int64, skipped int) Report {
+		t.Helper()
+		r, err := Read(t.Context(), q)
+		if err != nil || r.Total.Tokens != tokens || r.Stats.Skipped != skipped || r.Stats.Unavailable != 0 {
+			t.Fatalf("%v, want %d tokens, %+v %+v", err, tokens, r.Total, r.Stats)
+		}
+		return r
+	}
+	week := Query{Days: 7, Group: "project", Provider: "grok"}
+	read(week, 30, 0)
+
+	host := filepath.Join(grok, "agent-host", "sessions")
+	first := filepath.Join(host, "first", "usage.json")
+	put(t, filepath.Join(host, "first", "meta.json"), `{"sessionId":"first","title":"PRIVATE","workspacePaths":["/tmp/fixture-app"]}`)
+	put(t, filepath.Join(host, "unused", "meta.json"), `{"sessionId":"unused"}`)
+	put(t, first, grokTurns("first", grokTurn("one", at, 100, 60, 7)))
+	r := read(week, 137, 0)
+	if r.Total.Input != 50 || r.Total.Read != 70 || r.Total.Output != 17 || r.Stats.Files != 2 || len(r.Groups) != 2 {
+		t.Fatalf("%+v %+v", r.Total, r.Stats)
+	}
+	if !strings.HasPrefix(r.Groups[0].Name, "fixture-app · ") {
+		t.Fatal(r.Groups)
+	}
+
+	// The file is written again for every turn, also in a session that took
+	// over the history of another one.
+	put(t, first, grokTurns("first", grokTurn("one", at, 100, 60, 7), grokTurn("two", at, 10, 0, 1)))
+	put(t, filepath.Join(host, "second", "usage.json"), grokTurns("second", grokTurn("one", at, 100, 60, 7), grokTurn("three", at, 20, 0, 2)))
+	if r = read(week, 170, 0); r.Stats.Duplicates != 1 {
+		t.Fatal(r.Stats)
+	}
+	r = read(Query{Days: 7, Group: "model", Provider: "grok"}, 170, 0)
+	if r.Groups[0].Name != "grok/fixture-model" || r.Groups[0].Tokens != 140 || r.Groups[0].Records != 3 {
+		t.Fatal(r.Groups)
+	}
+
+	// A turn without an ID can be one that the older store has as well.
+	put(t, filepath.Join(host, "second", "usage.json"), grokTurns("second", grokTurn("", at, 20, 10, 10), grokTurn("one", at, 100, 60, 7), grokTurn("three", at, 20, 0, 2), `{"turnId":"broken","endedAt":"never"}`))
+	read(week, 170, 2)
+
+	put(t, first, `{"turns":[`)
+	r, err := Read(t.Context(), week)
+	if err != nil || r.Total.Tokens != 170 || !r.Stats.UnavailableProviders["grok"] {
+		t.Fatal(err, r.Total, r.Stats)
+	}
+}

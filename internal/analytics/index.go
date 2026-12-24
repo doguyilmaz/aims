@@ -142,8 +142,11 @@ func roots(cfg *config.Config, store meter.Store) []root {
 		for _, suffix := range dirs[id] {
 			result = append(result, root{provider: id, dir: filepath.Join(base, suffix)})
 		}
-		if id == "kiro" {
+		switch id {
+		case "kiro":
 			result = append(result, root{id, filepath.Join(base, "sessions"), filepath.Join("*", "*", "messages.jsonl")})
+		case "grok":
+			result = append(result, root{id, filepath.Join(base, "agent-host", "sessions"), filepath.Join("*", "usage.json")})
 		}
 	}
 	for _, id := range []tool.ID{"claude", "codex"} {
@@ -270,8 +273,11 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	if prev != nil && prev.Parser == s.Parser && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && !document {
 		*s = *prev
 	}
-	if provider == "kiro" && filepath.Base(f.Name()) == "messages.jsonl" {
+	switch provider + "/" + filepath.Base(f.Name()) {
+	case "kiro/messages.jsonl":
 		s.describe(filepath.Dir(f.Name()), "session.json", hide)
+	case "grok/usage.json":
+		s.describe(filepath.Dir(f.Name()), "meta.json", hide)
 	}
 	if _, err := f.Seek(s.Offset, 0); err != nil {
 		return nil, err

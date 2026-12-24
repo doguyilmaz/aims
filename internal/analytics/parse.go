@@ -454,6 +454,30 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			}
 		}
 	case "grok":
+		r.Kind = "turn"
+		turn := func(id string, u gjson.Result) {
+			add := func(name string, v gjson.Result) {
+				c, ok := numbers(v, "inputTokens", "outputTokens", "cachedReadTokens", "cacheCreationTokens", "reasoningTokens")
+				c.Input -= c.Read + c.Write
+				r.Counts = c
+				r.Model = name
+				r.MissingCache = !v.Get("cachedReadTokens").Exists() || !v.Get("cacheCreationTokens").Exists()
+				s.emit(r, id+"/"+name, ok && id != "")
+			}
+			if m := u.Get("modelUsage"); m.IsObject() && len(m.Map()) > 0 {
+				m.ForEach(func(k, v gjson.Result) bool { add(k.Str, v); return true })
+			} else {
+				add(u.Get("primaryModelId").Str, u)
+			}
+		}
+		if turns := v.Get("turns"); turns.IsArray() {
+			turns.ForEach(func(_, t gjson.Result) bool {
+				r.At = timestamp(t.Get("endedAt"))
+				turn(t.Get("turnId").Str, t)
+				return true
+			})
+			return
+		}
 		p := v.Get("params")
 		x := p.Get("update")
 		if x.Get("sessionUpdate").Str != "turn_completed" {
@@ -463,22 +487,11 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			r.At = a
 		}
 		r.Session = key(p.Get("sessionId").Str)
-		r.Kind = "turn"
-		u := x.Get("usage")
 		id := x.Get("prompt_id").Str
-		add := func(name string, v gjson.Result) {
-			c, ok := numbers(v, "inputTokens", "outputTokens", "cachedReadTokens", "cacheCreationTokens", "reasoningTokens")
-			c.Input -= c.Read + c.Write
-			r.Counts = c
-			r.Model = name
-			r.MissingCache = !v.Get("cachedReadTokens").Exists() || !v.Get("cacheCreationTokens").Exists()
-			s.emit(r, fmt.Sprint(r.Session, "/", id, "/", r.At, "/", name), ok && id != "")
+		if id != "" {
+			id = fmt.Sprint(r.Session, "/", id, "/", r.At)
 		}
-		if m := u.Get("modelUsage"); m.IsObject() && len(m.Map()) > 0 {
-			m.ForEach(func(k, v gjson.Result) bool { add(k.Str, v); return true })
-		} else {
-			add("", u)
-		}
+		turn(id, x.Get("usage"))
 	case "kiro":
 		if p := v.Get("payload"); p.Exists() {
 			if p.Get("type").Str != "usage_summary" {

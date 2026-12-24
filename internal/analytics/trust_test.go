@@ -52,8 +52,9 @@ func TestConsoleOverageRequiresDollarEvidence(t *testing.T) {
 }
 
 func TestManagedAttributionAcrossScansAndRotation(t *testing.T) {
-	for _, provider := range []string{"opencode", "grok"} {
-		t.Run(provider, func(t *testing.T) {
+	for _, kind := range []string{"opencode", "grok", "grok 2"} {
+		t.Run(kind, func(t *testing.T) {
+			provider, _, _ := strings.Cut(kind, " ")
 			sandbox(t)
 			m, _ := meter.ProfiledMeter(provider)
 			a, e := meter.AddProfile(m, "work", false)
@@ -74,6 +75,10 @@ func TestManagedAttributionAcrossScansAndRotation(t *testing.T) {
 			if provider == "grok" {
 				file = filepath.Join(a.Dir, "sessions", "s", "updates.jsonl")
 				msg = fmt.Sprintf(`{"params":{"sessionId":"s","_meta":{"agentTimestampMs":%d},"update":{"sessionUpdate":"turn_completed","prompt_id":"one","usage":{"inputTokens":10,"cachedReadTokens":0,"outputTokens":10}}}}`, now)
+			}
+			if kind == "grok 2" {
+				file = filepath.Join(a.Dir, "agent-host", "sessions", "s", "usage.json")
+				msg = fmt.Sprintf(`{"sessionId":"s","turns":[{"turnId":"one","endedAt":%q,"inputTokens":10,"outputTokens":10}]}`, time.UnixMilli(now).Format(time.RFC3339Nano))
 			}
 			put(t, file, msg+"\n")
 			info, _ := os.Stat(file)
@@ -100,6 +105,8 @@ func TestManagedAttributionAcrossScansAndRotation(t *testing.T) {
 			sub := "sessions"
 			if provider == "opencode" {
 				sub = filepath.Join("data", "opencode", "storage", "message")
+			} else if kind == "grok 2" {
+				sub = filepath.Join("agent-host", "sessions")
 			}
 			alias := filepath.Join(other.Dir, sub)
 			if err := os.MkdirAll(filepath.Dir(alias), 0700); err != nil {

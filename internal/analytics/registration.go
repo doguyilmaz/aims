@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 type registration struct {
 	Account string
 	Since   int64
-	dir     string
+	dirs    []string
 }
 type registrations map[string]registration
 
@@ -45,14 +46,12 @@ func managedRegistrations(store meter.Store, now time.Time, cached bool) (regist
 			if base == "" {
 				return
 			}
+			stores := []string{base, filepath.Join(base, "storage", "message")}
 			if provider == "grok" {
-				base = filepath.Join(base, "sessions")
+				stores = grokStores(base)
 			}
-			if dir, err := filepath.EvalSymlinks(base); err == nil {
-				claims[dir]++
-			}
-			if provider == "opencode" {
-				if dir, err := filepath.EvalSymlinks(filepath.Join(base, "storage", "message")); err == nil {
+			for _, store := range stores {
+				if dir, err := filepath.EvalSymlinks(store); err == nil {
 					claims[dir]++
 				}
 			}
@@ -84,21 +83,28 @@ func managedRegistrations(store meter.Store, now time.Time, cached bool) (regist
 				continue
 			}
 			base := meter.Dir(m, name, p)
+			stores := grokStores(base)
 			if provider == "opencode" {
-				base = filepath.Join(base, "data", "opencode")
-			} else {
-				base = filepath.Join(base, "sessions")
+				stores = []string{filepath.Join(base, "data", "opencode")}
 			}
-			dir, e := filepath.EvalSymlinks(base)
-			rel, e2 := filepath.Rel(config.ProfilesRoot(), base)
-			if e != nil || e2 != nil || dir != filepath.Join(root, rel) {
+			// One store that isn't the profile's own leaves the others without
+			// proof too, or the profile would look idle while it is in use.
+			var dirs []string
+			own := true
+			for _, store := range stores {
+				dir, e := filepath.EvalSymlinks(store)
+				if os.IsNotExist(e) {
+					continue
+				}
+				rel, e2 := filepath.Rel(config.ProfilesRoot(), store)
+				own = own && e == nil && e2 == nil && dir == filepath.Join(root, rel) && claims[dir] == 1
+				dirs = append(dirs, dir)
+			}
+			if !own || len(dirs) == 0 {
 				continue
 			}
-			if claims[dir] != 1 {
-				continue
-			}
 			if provider == "opencode" {
-				messages := filepath.Join(dir, "storage", "message")
+				messages := filepath.Join(dirs[0], "storage", "message")
 				if claims[messages] > 1 {
 					continue
 				}
@@ -114,7 +120,7 @@ func managedRegistrations(store meter.Store, now time.Time, cached bool) (regist
 				since = now
 				anchors[token] = since.UnixMilli()
 			}
-			result[token] = registration{Account: account, Since: max(since.UnixMilli(), p.CreatedAt.UnixMilli()), dir: dir}
+			result[token] = registration{Account: account, Since: max(since.UnixMilli(), p.CreatedAt.UnixMilli()), dirs: dirs}
 		}
 	}
 	if !cached && !maps.Equal(old, anchors) {
@@ -125,6 +131,12 @@ func managedRegistrations(store meter.Store, now time.Time, cached bool) (regist
 	return result, nil
 }
 
+// grokStores are the folders of a Grok home that hold sessions, those of
+// Grok 2 in the second.
+func grokStores(home string) []string {
+	return []string{filepath.Join(home, "sessions"), filepath.Join(home, "agent-host", "sessions")}
+}
+
 func (reg registrations) match(src source) string {
 	id := strings.TrimSuffix(src.provider, "-db")
 	if (id != "grok" && id != "opencode") || !singleLink(src.info) {
@@ -132,7 +144,9 @@ func (reg registrations) match(src source) string {
 	}
 	found := ""
 	for token, p := range reg {
-		if !strings.HasPrefix(p.Account, id+"/") || !strings.HasPrefix(src.name, p.dir+string(filepath.Separator)) {
+		if !strings.HasPrefix(p.Account, id+"/") || !slices.ContainsFunc(p.dirs, func(dir string) bool {
+			return strings.HasPrefix(src.name, dir+string(filepath.Separator))
+		}) {
 			continue
 		}
 		if found != "" {
