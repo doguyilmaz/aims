@@ -128,6 +128,23 @@ type oauth struct {
 	RefreshToken     string `json:"refreshToken"`
 	SubscriptionType string `json:"subscriptionType"`
 	ExpiresAt        int64  `json:"expiresAt"` // Unix milliseconds
+	// RefreshExpiresAt is when Claude Code can no longer renew the access
+	// token, in Unix milliseconds: `claude auth status` calls it loginExpiresAt.
+	RefreshExpiresAt int64 `json:"refreshTokenExpiresAt"`
+}
+
+func (o *oauth) ends() time.Time {
+	if o == nil || o.RefreshExpiresAt <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(o.RefreshExpiresAt)
+}
+
+// over reports whether nothing of the login works any more: the access token
+// has run out and can no longer be renewed.
+func (o *oauth) over(now time.Time) bool {
+	return o != nil && o.ExpiresAt > 0 && !o.ends().IsZero() &&
+		!time.UnixMilli(o.ExpiresAt).After(now) && !o.ends().After(now)
 }
 
 func keychainAccount() string {
@@ -197,11 +214,11 @@ func (*Adapter) Account(ctx context.Context, h tool.Home) tool.Account {
 	}
 	// Test binaries never read the keychain of the person running them.
 	present, o := readOAuth(ctx, h)
-	acct.LoggedIn = tool.Known(present)
+	acct.LoggedIn = tool.Known(present && !o.over(time.Now()))
 	if present {
 		acct.Method = "claude.ai"
 		if o != nil {
-			acct.Plan = o.SubscriptionType
+			acct.Plan, acct.Ends = o.SubscriptionType, o.ends()
 			if o.ExpiresAt > 0 {
 				acct.Expires = time.UnixMilli(o.ExpiresAt)
 			}

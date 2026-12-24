@@ -77,3 +77,42 @@ func TestSharingTips(t *testing.T) {
 		t.Fatalf("tips: %+v", tips)
 	}
 }
+
+func TestTipsWarnBeforeALoginEnds(t *testing.T) {
+	testutil.Sandbox(t)
+	clock := config.Now
+	t.Cleanup(func() { config.Now = clock })
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.Local)
+	config.Now = func() time.Time { return now }
+	cfg, err := config.Update(func(c *config.Config) error {
+		c.Tools["claude"].Profiles["work"] = &config.Profile{}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes, no := true, false
+	for _, c := range []struct {
+		name     string
+		ends     time.Time
+		loggedIn *bool
+		want     string
+	}{
+		{"unknown end", time.Time{}, &yes, ""},
+		{"far away", now.Add(4 * 24 * time.Hour), &yes, ""},
+		{"tomorrow", now.Add(23 * time.Hour), &yes, "claude/work's login ends by Sat 09:00"},
+		{"past its date, still answering", now.Add(-time.Minute), &yes, "claude/work's login ends any time now"},
+		{"over", now.Add(-time.Minute), &no, "claude/work is not logged in"},
+	} {
+		report := []ToolStatus{{ID: "claude", Installed: true, Profiles: []ProfileStatus{{Name: "work", Usable: true, LoggedIn: c.loggedIn, LoginEnds: c.ends}}}}
+		got := ""
+		for _, tip := range Tips(cfg, report) {
+			if tip.Command == "aims login claude work" {
+				got = tip.Text
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

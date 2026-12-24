@@ -13,6 +13,7 @@ import (
 	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/shell"
+	"github.com/doguyilmaz/aims/internal/tool"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
 
@@ -39,6 +40,8 @@ func Tips(cfg *config.Config, report []ToolStatus) []Tip {
 			switch {
 			case p.NeedsLogin():
 				out = append(out, Tip{string(t.ID) + "/" + p.Name + " is not logged in", "aims login " + string(t.ID) + " " + p.Name})
+			case p.LoginEndsSoon():
+				out = append(out, Tip{string(t.ID) + "/" + p.Name + "'s login ends " + LoginEnd(p.LoginEnds), "aims login " + string(t.ID) + " " + p.Name})
 			case p.SameAs != "":
 				out = append(out, Tip{fmt.Sprintf("%s/%s is logged in to the same account as %s; log it in to the other one", t.ID, p.Name, p.SameAs), "aims login " + string(t.ID) + " " + p.Name})
 			case p.Stale:
@@ -123,6 +126,19 @@ func (p ProfileStatus) NeedsLogin() bool {
 		}
 	}
 	return false
+}
+
+// LoginEndsSoon reports whether a login that still works ends within days.
+func (p ProfileStatus) LoginEndsSoon() bool {
+	return !p.NeedsLogin() && tool.LoginEndsSoon(p.LoginEnds, config.Now())
+}
+
+// LoginEnd words the last moment a login can work: "by Sat 08:59".
+func LoginEnd(at time.Time) string {
+	if !at.After(config.Now()) {
+		return "any time now"
+	}
+	return "by " + at.Local().Format("Mon 15:04")
 }
 
 // Plan says what a new session of the tool does: "personal (auto → work)".

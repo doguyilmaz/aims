@@ -57,6 +57,8 @@ type Row struct {
 	ErrorKind   string             `json:"errorKind,omitempty"`
 	AttemptedAt time.Time          `json:"attemptedAt,omitzero"`
 	RestUntil   time.Time          `json:"restUntil,omitzero"`
+	// LoginEndsAt is when the login ends unless the account logs in again.
+	LoginEndsAt time.Time `json:"loginEndsAt,omitzero"`
 	// Profile names the account of a Grok or OpenCode profile row.
 	Profile string `json:"profile,omitempty"`
 	// OrderBlocked keeps paused or unavailable accounts out of display ranking.
@@ -114,7 +116,7 @@ func Load(filter string) (Snapshot, error) {
 		}
 		for _, n := range cfg.Tools[id].Order {
 			cached := state.Get(id, n)
-			r := Row{ID: n, Name: n, Windows: []tool.Window{}, Error: cached.UsageError, ErrorKind: profileErrorKind(cached.UsageError), AttemptedAt: cached.UsageAttemptedAt}
+			r := Row{ID: n, Name: n, Windows: []tool.Window{}, Error: cached.UsageError, ErrorKind: profileErrorKind(cached.UsageError), AttemptedAt: cached.UsageAttemptedAt, LoginEndsAt: cached.LoginEnds}
 			if cached.UsageRateLimited {
 				r.Error, r.ErrorKind, r.RestUntil = claude.UsageWaitMessage, "rateLimited", cached.UsageRestUntil
 			}

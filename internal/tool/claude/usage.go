@@ -67,10 +67,17 @@ func (*Adapter) Usage(ctx context.Context, h tool.Home) tool.Probe {
 	if credential == nil || credential.AccessToken == "" {
 		return usageFailure("Claude usage access is unavailable; open this account in Claude Code and retry Refresh.")
 	}
-	if credential.ExpiresAt > 0 && !time.UnixMilli(credential.ExpiresAt).After(time.Now()) {
-		return usageFailure("Claude usage access has expired; use this account in Claude Code, then retry Refresh. Aims did not renew the login.")
+	var p tool.Probe
+	switch now := time.Now(); {
+	case credential.over(now):
+		p = tool.Probe{Status: tool.ProbeLogin, Detail: "The login has ended; log in again."}
+	case credential.ExpiresAt > 0 && !time.UnixMilli(credential.ExpiresAt).After(now):
+		p = usageFailure("Claude usage access has expired; use this account in Claude Code, then retry Refresh. Aims did not renew the login.")
+	default:
+		p = fetchUsage(ctx, usageClient(), credential.AccessToken, claudeUserAgent(ctx, h.Bin))
 	}
-	return fetchUsage(ctx, usageClient(), credential.AccessToken, claudeUserAgent(ctx, h.Bin))
+	p.LoginEnds = credential.ends()
+	return p
 }
 
 func usageRest(retryAfter string, now time.Time) time.Duration {

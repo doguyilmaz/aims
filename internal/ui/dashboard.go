@@ -544,6 +544,9 @@ func (m *dashboard) card(sel selection, width int) string {
 	lines = append(lines, label("folder")+fsx.Tildify(p.Dir))
 	lines = append(lines, label("account")+Account(s, p))
 	lines = append(lines, label("state")+State(s, p))
+	if p.LoginEndsSoon() {
+		lines = append(lines, label("login")+s.Warn.Render("ends "+ops.LoginEnd(p.LoginEnds)))
+	}
 	if p.MarkedBy != "" {
 		why := "by " + p.MarkedBy
 		if !p.MarkedAt.IsZero() {
