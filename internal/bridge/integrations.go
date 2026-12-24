@@ -60,7 +60,7 @@ func (p *T3Plan) CheckIntegrations(cfg *config.Config) {
 			_ = json.Unmarshal(raw, &instance)
 			layout := a.Layout()
 			want := routing(cfg, a, c.Profile)
-			for _, key := range []string{layout.StateEnv, layout.MemoryEnv, layout.OtherAccountEnv} {
+			for _, key := range []string{layout.StateEnv, layout.MemoryEnv} {
 				if _, found := instance.variable(key); !found && want[key] != "" {
 					p.Warnings = append(p.Warnings, label+fmt.Sprintf("T3 instance %q inherits %s; verify the server supplies %q or set it on this instance", c.InstanceID, key, want[key]))
 				}
