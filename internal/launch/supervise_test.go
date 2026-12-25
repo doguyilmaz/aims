@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -481,12 +482,19 @@ func TestWaitKeepsTheMinuteAfterTheReset(t *testing.T) {
 		limit(t, n, d)
 		testutil.Write(t, filepath.Join(cfg.Dir("codex", n), "USAGE"), fmt.Sprintf("100 %d", now.Add(d).Unix()))
 	}
-	// A minute passes in a second.
-	start := time.Now()
-	config.Now = func() time.Time { return now.Add(60 * time.Since(start)) }
+	// A minute passes in a second, once the wait has begun.
+	var start atomic.Pointer[time.Time]
+	config.Now = func() time.Time {
+		if t := start.Load(); t != nil {
+			return now.Add(60 * time.Since(*t))
+		}
+		return now
+	}
 	o.Dir = t.TempDir()
 	var at time.Time
 	o.Notify = func(_ Level, msg string) {
+		begun := time.Now()
+		start.CompareAndSwap(nil, &begun)
 		if at.IsZero() && strings.Contains(msg, "continuing this conversation on ") {
 			at = config.Now()
 			os.Setenv("FAKE_LINGER", "300ms")
