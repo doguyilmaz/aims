@@ -28,7 +28,7 @@ aims login codex sandbox --share none
 | `projects/` | conversations and auto memory, per project | yes |
 | `file-history/`, `todos/`, `plans/`, `tasks/` | session state | yes |
 | `history.jsonl` | your prompt history | yes |
-| `agent-memory/` | what your subagents remember | yes |
+| `agent-memory/` | what your subagents remember; a profile that shares only `settings` keeps its own | |
 | `settings.json`, `keybindings.json`, `CLAUDE.md` | your settings and global instructions | |
 | `commands/`, `agents/`, `skills/`, `output-styles/`, `hooks/`, `plugins/`, `rules/`, `workflows/`, `themes/` | your customizations | |
 

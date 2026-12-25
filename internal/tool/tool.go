@@ -319,6 +319,9 @@ type Layout struct {
 	// History is conversation data: a profile that stops sharing starts with
 	// it empty rather than with a copy.
 	History []Entry
+	// Notes come from conversations, which go on without them. A profile that
+	// shares only its settings keeps its own.
+	Notes []Entry
 	// ConflictingEnv overrides a profile's login; aims drops it from the child.
 	ConflictingEnv []string
 	// SkillsDir is where skills live inside the home ("" if unsupported).
@@ -341,6 +344,9 @@ func (l Layout) IsDisposable(name string) bool { return matchAny(l.Disposable, n
 
 // IsHistory reports whether a home entry holds conversation data.
 func (l Layout) IsHistory(name string) bool { return matchAny(l.History, name) }
+
+// IsNote reports whether a home entry holds Notes.
+func (l Layout) IsNote(name string) bool { return matchAny(l.Notes, name) }
 
 func matchAny(es []Entry, name string) bool {
 	return slices.ContainsFunc(es, func(e Entry) bool { return e.Match(name) })

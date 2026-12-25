@@ -412,7 +412,7 @@ func Private(p *config.Profile, l tool.Layout) func(string) bool {
 		switch {
 		case mode == config.ShareNone:
 			return true
-		case mode == config.ShareSettings && l.IsHistory(name):
+		case mode == config.ShareSettings && (l.IsHistory(name) || l.IsNote(name)):
 			return true
 		}
 		return slices.Contains(p.Exclude, name)

@@ -64,7 +64,8 @@ func (*Adapter) Layout() tool.Layout {
 		MemoryEnv:       "CLAUDE_CODE_REMOTE_MEMORY_DIR",
 		MemoryDir:       "projects",
 		OtherAccountEnv: "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
-		History:         tool.Names("projects", "file-history", "todos", "plans", "tasks", "history.jsonl", "agent-memory"),
+		History:         tool.Names("projects", "file-history", "todos", "plans", "tasks", "history.jsonl"),
+		Notes:           tool.Names("agent-memory"),
 		ConflictingEnv: []string{
 			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
 			"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
