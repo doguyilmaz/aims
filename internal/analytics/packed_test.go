@@ -14,7 +14,7 @@ import (
 
 // rolloutOf is a codex rollout of one reply for each of requests.
 func rolloutOf(id string, requests ...string) string {
-	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	at := time.Now().Add(-time.Minute).UTC().Format("2006-01-02T15:04:05.000Z")
 	line := func(kind, payload string) string {
 		return fmt.Sprintf(`{"type":%q,"timestamp":%q,"payload":%s}`, kind, at, payload) + "\n"
 	}
