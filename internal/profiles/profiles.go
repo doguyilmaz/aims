@@ -139,10 +139,13 @@ func Env(cfg *config.Config, a tool.Adapter, name string, base []string) (env []
 	m := envMap(base)
 	l := a.Layout()
 	for _, k := range l.ConflictingEnv {
-		if _, own := ownEnv[k]; m[k] != "" && !own {
-			delete(m, k)
+		if _, own := ownEnv[k]; own {
+			continue
+		}
+		if m[k] != "" {
 			dropped = append(dropped, k)
 		}
+		delete(m, k) // an empty value can count as set
 	}
 	if v := cfg.HomeEnv(a.ID(), name); v != "" {
 		m[l.HomeEnv] = v

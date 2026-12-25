@@ -378,6 +378,10 @@ func TestEnv(t *testing.T) {
 	if !slices.Contains(env, "CODEX_HOME="+cfg.Dir("codex", "a")) || !slices.Contains(env, "AIMS_SESSION_PROFILE=codex:a") || !slices.Contains(env, "PATH=/bin") {
 		t.Fatalf("env: %v", env)
 	}
+	env, dropped = Env(cfg, a, "a", []string{"PATH=/bin", "CODEX_API_KEY="})
+	if len(dropped) != 0 || slices.Contains(env, "CODEX_API_KEY=") {
+		t.Fatalf("an empty variable is dropped without a word: %v %v", env, dropped)
+	}
 	env, dropped = Env(cfg, a, "b", base)
 	if len(dropped) != 0 || !slices.Contains(env, "CODEX_API_KEY=own") || !slices.Contains(env, "OPENAI_API_KEY=own-openai") {
 		t.Fatalf("profile's own key: %v %v", env, dropped)
