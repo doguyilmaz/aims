@@ -92,11 +92,11 @@ When the account of a supervised session hits a usage limit or its login dies, a
 
 A completed response in a supervised session also clears unchanged marks from before that worker started. An interrupted turn, an idle-session recheck or a failed response does not count as success. Usage readings are kept, and a newer mark or changed login is not cleared by an older worker.
 
-A restart goes on with the model and effort the conversation had at its last turn, also when you changed them inside it (`/model`, `/effort`): Codex restores them itself, and aims passes Claude Code's from its transcript. Claude Code's permission mode (shift+tab) is carried over too, except bypassing permissions, which only the options you started with can turn on. Codex's sandbox and approvals stay as you started the session. The other options you started with are kept. What lives only in the session, such as background shells, is not kept.
+A restart goes on with the model and effort the conversation had at its last turn, also when you changed them inside it (`/model`, `/effort`): Codex restores them itself, and aims passes Claude Code's from its transcript. Claude Code's permission mode (shift+tab) is carried over too, except bypassing permissions, which only the options you started with can turn on. A mode the installed version cannot be started in becomes your default mode, never a freer one. Codex's sandbox and approvals stay as you started the session. The other options you started with are kept. What lives only in the session, such as background shells, is not kept.
 
 It goes on in the folder the conversation works in, also when the tool changed that itself: with `/cd`, or in a worktree of Codex's (`/worktree`, `--worktree`). The account order stays that of the folder the session was started in. When the folder it works in is gone, it stays on its account and aims says so.
 
-Folders you added with `--add-dir` stay readable. Claude Code asks about one it does not trust at every start, so aims passes it differently after a restart: its files can be read, but its skills, commands and agents are not loaded. To keep those too, start Claude Code in that folder once and trust it.
+Folders you added with `--add-dir` stay readable. Claude Code asks about one it does not trust at every start, so aims passes it differently after a restart: its files can be read, but its skills, commands and agents are not loaded, and git commands in it may ask first. To keep those too, start Claude Code in that folder once and trust it.
 
 ### Go on in another tool
 

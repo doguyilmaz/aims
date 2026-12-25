@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"github.com/tidwall/gjson"
 	"os"
 	"os/user"
@@ -56,14 +57,19 @@ func (*Adapter) Layout() tool.Layout {
 			"file-history", "todos", "plans", "tasks", "history.jsonl",
 			"settings.json", "CLAUDE.md", "keybindings.json",
 			"commands", "agents", "skills", "output-styles", "hooks", "plugins", "rules",
+			"workflows", "agent-memory", "themes",
 		),
-		SharedDirs:      []string{"projects", "file-history", "todos", "plans", "tasks", "commands", "agents", "skills", "plugins"},
+		SharedDirs:      []string{"projects", "file-history", "todos", "plans", "tasks", "commands", "agents", "skills", "plugins", "workflows", "agent-memory"},
 		SharedFiles:     []string{"history.jsonl"},
 		MemoryEnv:       "CLAUDE_CODE_REMOTE_MEMORY_DIR",
 		MemoryDir:       "projects",
 		OtherAccountEnv: "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
 		History:         tool.Names("projects", "file-history", "todos", "plans", "tasks", "history.jsonl"),
-		ConflictingEnv:  []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"},
+		ConflictingEnv: []string{
+			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+			"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+			"CLAUDE_SECURESTORAGE_CONFIG_DIR", // where the login is stored, over CLAUDE_CONFIG_DIR
+		},
 		SkillsDir:       "skills",
 		SettingsFile:    "settings.json",
 		InitialSettings: "{}\n",
@@ -157,10 +163,20 @@ func keychainAccount() string {
 	return "claude-code-user"
 }
 
-func readKeychain(ctx context.Context, envValue string) (found bool, o *oauth) {
+// keychainNoItem is how security exits when there is no such entry. Any other
+// failure (a locked keychain, a refused question, a timeout) says nothing
+// about the login.
+const keychainNoItem = 44
+
+var errKeychain = errors.New("the macOS keychain could not be read")
+
+func readKeychain(ctx context.Context, envValue string) (found bool, o *oauth, err error) {
 	out, code, err := proc.OutputContext(ctx, "security", []string{"find-generic-password", "-a", keychainAccount(), "-w", "-s", KeychainService(envValue)}, nil, 5*time.Second)
-	if err != nil || code != 0 {
-		return false, nil
+	switch {
+	case err == nil && code == keychainNoItem:
+		return false, nil, nil
+	case err != nil || code != 0:
+		return false, nil, errKeychain
 	}
 	out = strings.TrimSpace(out)
 	candidates := []string{out}
@@ -172,27 +188,28 @@ func readKeychain(ctx context.Context, envValue string) (found bool, o *oauth) {
 			ClaudeAiOauth *oauth `json:"claudeAiOauth"`
 		}
 		if json.Unmarshal([]byte(c), &v) == nil {
-			return true, v.ClaudeAiOauth
+			return true, v.ClaudeAiOauth, nil
 		}
 	}
-	return true, nil
+	return true, nil, nil
 }
 
 // readOAuth uses the exact native profile selector. Never fall back from an
 // unreadable custom-profile Keychain entry to another profile's credentials.
-func readOAuth(ctx context.Context, h tool.Home) (present bool, o *oauth) {
+// With err, whether the profile has a login is unknown.
+func readOAuth(ctx context.Context, h tool.Home) (present bool, o *oauth, err error) {
 	if runtime.GOOS == "darwin" && !testing.Testing() {
-		present, o = readKeychain(ctx, h.EnvValue)
+		present, o, err = readKeychain(ctx, h.EnvValue)
 	}
 	if !present {
 		var f struct {
 			ClaudeAiOauth *oauth `json:"claudeAiOauth"`
 		}
 		if fsx.ReadJSONLenient(filepath.Join(h.Dir, ".credentials.json"), &f) {
-			present, o = true, f.ClaudeAiOauth
+			present, o, err = true, f.ClaudeAiOauth, nil
 		}
 	}
-	return present, o
+	return present, o, err
 }
 
 func (*Adapter) Account(ctx context.Context, h tool.Home) tool.Account {
@@ -213,8 +230,10 @@ func (*Adapter) Account(ctx context.Context, h tool.Home) tool.Account {
 		}
 	}
 	// Test binaries never read the keychain of the person running them.
-	present, o := readOAuth(ctx, h)
-	acct.LoggedIn = tool.Known(present && !o.over(time.Now()))
+	present, o, err := readOAuth(ctx, h)
+	if err == nil {
+		acct.LoggedIn = tool.Known(present && !o.over(time.Now()))
+	}
 	if present {
 		acct.Method = "claude.ai"
 		if o != nil {

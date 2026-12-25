@@ -26,7 +26,7 @@ func (*Adapter) Identity(ctx context.Context, h tool.Home) (tool.Identity, error
 			return tool.Identity{}, errors.New("a token override names no account to verify")
 		}
 	}
-	_, credential := readOAuth(ctx, h)
+	_, credential, _ := readOAuth(ctx, h)
 	if credential == nil || credential.AccessToken == "" {
 		return tool.Identity{}, errors.New("not logged in")
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -80,14 +81,24 @@ func TestResumeArgs(t *testing.T) {
 	if want := []string{"--permission-mode", "plan", "--resume", "S"}; !slices.Equal(got, want) {
 		t.Errorf("bypass turned off:\n got %q\nwant %q", got, want)
 	}
-	// A mode this claude does not list stays with the start's flags.
-	got, _ = a.ResumeArgs(bin, start, tool.Resume{ID: "S", Mode: "default"})
-	if want := []string{"--model", "sonnet", "--effort=high", "--permission-mode", "plan", "--add-dir", "a", "--resume", "S"}; !slices.Equal(got, want) {
-		t.Errorf("unknown mode:\n got %q\nwant %q", got, want)
+	// A mode this claude does not list never goes on in the freer one from the
+	// start.
+	for _, in := range [][]string{{"--permission-mode", "auto"}, {"--dangerously-skip-permissions"}} {
+		got, _ = a.ResumeArgs(bin, in, tool.Resume{ID: "S", Mode: "default"})
+		if want := []string{"--resume", "S"}; !slices.Equal(got, want) {
+			t.Errorf("unlisted mode, started with %q:\n got %q\nwant %q", in, got, want)
+		}
 	}
 	got, _ = a.ResumeArgs(bin, start, tool.Resume{ID: "S", Mode: "bypassPermissions"})
 	if want := []string{"--model", "sonnet", "--effort=high", "--permission-mode", "plan", "--add-dir", "a", "--resume", "S"}; !slices.Equal(got, want) {
 		t.Errorf("bypass, no transcript:\n got %q\nwant %q", got, want)
+	}
+	// Hooks report Manual mode as "default", which newer versions list as
+	// "manual".
+	testutil.Write(t, filepath.Join(dir, "help"), strings.Replace(help, `"auto"`, `"auto", "manual"`, 1))
+	got, _ = a.ResumeArgs(bin, []string{"--dangerously-skip-permissions"}, tool.Resume{ID: "S", Mode: "default"})
+	if want := []string{"--permission-mode", "manual", "--resume", "S"}; !slices.Equal(got, want) {
+		t.Errorf("manual mode:\n got %q\nwant %q", got, want)
 	}
 	// Without the help, a prompt cannot be told from an option's value.
 	if _, err := a.ResumeArgs(filepath.Join(dir, "missing"), []string{"--model", "opus"}, tool.Resume{ID: "S"}); err == nil {
@@ -102,7 +113,7 @@ func TestSupervises(t *testing.T) {
 			t.Errorf("%q is a conversation", args)
 		}
 	}
-	for _, args := range [][]string{{"-p", "hi"}, {"mcp", "list"}, {"auth", "status"}, {"-w"}, {"--worktree", "x"}, {"--version"}, {"--bg"}} {
+	for _, args := range [][]string{{"-p", "hi"}, {"mcp", "list"}, {"auth", "status"}, {"-w"}, {"--worktree", "x"}, {"--version"}, {"--bg"}, {"ultrareview", "12"}, {"remote-control"}, {"--cloud", "fix it"}, {"--teleport"}} {
 		if a.Supervises(args) {
 			t.Errorf("%q is not followed", args)
 		}
@@ -121,7 +132,7 @@ func TestWithSettings(t *testing.T) {
 		return gjson.ParseBytes(b)
 	}
 	command := shellQuote("/opt/it's/aims") + " hook claude"
-	got, err := withSettings([]string{"--model", "opus"}, command, hooks, out, nil)
+	got, err := withSettings([]string{"--model", "opus"}, command, hookEvents, hooks, out, nil)
 	if err != nil || !slices.Equal(got, []string{"--settings", hooks, "--model", "opus"}) {
 		t.Fatalf("prepended: %q %v", got, err)
 	}
@@ -136,7 +147,7 @@ func TestWithSettings(t *testing.T) {
 		t.Fatalf("settings readable by others: %v", fi.Mode())
 	}
 	nativeResume := []string{"--settings", hooks, "--resume", "saved"}
-	got, err = withSettings(nativeResume, "current-aims hook claude", hooks, out, nil)
+	got, err = withSettings(nativeResume, "current-aims hook claude", hookEvents, hooks, out, nil)
 	if err != nil || !slices.Equal(got, nativeResume) {
 		t.Fatalf("native resume: %q %v", got, err)
 	}
@@ -149,21 +160,21 @@ func TestWithSettings(t *testing.T) {
 
 	user := filepath.Join(dir, "s.json")
 	testutil.Write(t, user, `{"model":"haiku","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}`)
-	got, err = withSettings([]string{"--settings", user, "hi"}, "'aims' hook claude", hooks, out, nil)
+	got, err = withSettings([]string{"--settings", user, "hi"}, "'aims' hook claude", hookEvents, hooks, out, nil)
 	if err != nil || !slices.Equal(got, []string{"--settings", out, "hi"}) {
 		t.Fatalf("merged: %q %v", got, err)
 	}
 	if j := read(out); j.Get("model").String() != "haiku" || j.Get("hooks.Stop.0.hooks.0.command").String() != "mine" || j.Get("hooks.Stop.1.hooks.0.command").String() != "'aims' hook claude" {
 		t.Fatalf("user settings lost: %s", j.Raw)
 	}
-	got, _ = withSettings([]string{`--settings={"x":1}`}, "'aims' hook claude", hooks, out, nil)
+	got, _ = withSettings([]string{`--settings={"x":1}`}, "'aims' hook claude", hookEvents, hooks, out, nil)
 	if j := read(out); got[0] != "--settings="+out || j.Get("x").Int() != 1 || !j.Get("hooks.Stop").Exists() {
 		t.Fatalf("inline: %q %s", got, j.Raw)
 	}
 	if j := read(hooks); j.Get("model").Exists() || j.Get("x").Exists() {
 		t.Fatalf("user settings reached the durable hook file: %s", j.Raw)
 	}
-	if _, err := withSettings([]string{"--settings", "/missing.json"}, "aims", hooks, out, nil); err == nil {
+	if _, err := withSettings([]string{"--settings", "/missing.json"}, "aims", hookEvents, hooks, out, nil); err == nil {
 		t.Fatal("a missing settings file must fail")
 	}
 
@@ -173,7 +184,7 @@ func TestWithSettings(t *testing.T) {
 		if given == "" {
 			args = nil
 		}
-		got, err := withSettings(args, "aims", hooks, out, []string{"/a.b", "/c"})
+		got, err := withSettings(args, "aims", hookEvents, hooks, out, []string{"/a.b", "/c"})
 		if err != nil || !slices.Equal(got, []string{"--settings", out}) {
 			t.Fatalf("folders, with %q: %q %v", given, got, err)
 		}
@@ -259,11 +270,37 @@ func TestHookEvent(t *testing.T) {
 	if ev, ok := a.HookEvent([]byte(`{"hook_event_name":"UserPromptSubmit","session_id":"S","prompt":"hi"}`)); !ok || !ev.Started {
 		t.Fatalf("a prompt starts a turn: %+v", ev)
 	}
+	if ev, ok := a.HookEvent([]byte(`{"hook_event_name":"Interrupt","session_id":"S","permission_mode":"plan"}`)); !ok || ev.Started || ev.Succeeded || ev.Failure != tool.FailNone || ev.Mode != "plan" {
+		t.Fatalf("a stopped turn ends without having gone well: %+v", ev)
+	}
 	if _, ok := a.HookEvent([]byte(`{"hook_event_name":"PreToolUse","session_id":"S"}`)); ok {
 		t.Fatal("other hooks are not turns")
 	}
 	if _, ok := a.HookEvent([]byte(`not json`)); ok {
 		t.Fatal("garbage")
+	}
+}
+
+// A claude that does not know a hook asks about it at every start.
+func TestInterruptHookNeedsAKnowingClaude(t *testing.T) {
+	for version, want := range map[string]bool{"2.1.335": true, "2.1.358": true, "2.2.0": true, "3.0.0": true, "2.1.334": false, "2.0.999": false, "2.1": false, "": false} {
+		if got := atLeast(version, interruptSince); got != want {
+			t.Errorf("%q: %v", version, got)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("stands in for claude with a shell script")
+	}
+	for version, want := range map[string]bool{"2.1.340": true, "2.1.300": false} {
+		bin := filepath.Join(t.TempDir(), "claude")
+		testutil.Write(t, bin, "#!/bin/sh\necho '"+version+" (Claude Code)'\n")
+		_ = os.Chmod(bin, 0o755)
+		if got := slices.Contains(hooksOf(bin), interruptHook); got != want {
+			t.Errorf("%s: %v", version, got)
+		}
+	}
+	if slices.Contains(hooksOf(""), interruptHook) {
+		t.Error("an unknown claude")
 	}
 }
 

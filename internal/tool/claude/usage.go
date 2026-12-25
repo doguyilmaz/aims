@@ -25,30 +25,41 @@ const usageEndpoint = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&s
 const UsageInterval = 5 * time.Minute
 const UsageWaitMessage = "Claude asked aims to wait before checking usage again."
 
-// The reset inventory is only reported to Claude Code's own surface, so the
-// request names the installed Claude Code version as Claude Code does.
 var (
-	agentMu    sync.Mutex
-	userAgents = map[string]string{}
+	versionMu sync.Mutex
+	versions  = map[string]string{}
 )
 
-func claudeUserAgent(ctx context.Context, bin string) string {
+// claudeVersion is the version of the installed claude, such as "2.1.358", or
+// "" when it cannot be read.
+func claudeVersion(ctx context.Context, bin string) string {
 	if bin == "" {
 		return ""
 	}
-	agentMu.Lock()
-	defer agentMu.Unlock()
-	if ua, ok := userAgents[bin]; ok {
-		return ua
+	versionMu.Lock()
+	defer versionMu.Unlock()
+	if v, ok := versions[bin]; ok {
+		return v
 	}
 	out, code, err := proc.OutputContext(ctx, bin, []string{"--version"}, nil, 5*time.Second)
 	version, _, _ := strings.Cut(strings.TrimSpace(out), " ")
-	ua := ""
-	if err == nil && code == 0 && version != "" && !strings.ContainsFunc(version, func(r rune) bool { return (r < '0' || r > '9') && r != '.' }) {
-		ua = "claude-cli/" + version + " (external, cli)"
+	if err != nil || code != 0 || strings.ContainsFunc(version, func(r rune) bool { return (r < '0' || r > '9') && r != '.' }) {
+		version = ""
 	}
-	userAgents[bin] = ua
-	return ua
+	if ctx.Err() == nil {
+		versions[bin] = version
+	}
+	return version
+}
+
+// claudeUserAgent names the installed Claude Code version as Claude Code does:
+// the reset inventory is only reported to its own surface.
+func claudeUserAgent(ctx context.Context, bin string) string {
+	version := claudeVersion(ctx, bin)
+	if version == "" {
+		return ""
+	}
+	return "claude-cli/" + version + " (external, cli)"
 }
 
 // Usage asks only for subscription quotas. Native Claude Code remains the sole
@@ -60,9 +71,12 @@ func (*Adapter) Usage(ctx context.Context, h tool.Home) tool.Probe {
 			return usageFailure("Claude subscription usage is unavailable for a token override; use Claude Code's /usage for this account.")
 		}
 	}
-	_, credential := readOAuth(ctx, h)
-	if err := ctx.Err(); err != nil {
+	_, credential, err := readOAuth(ctx, h)
+	if ctx.Err() != nil {
 		return usageFailure("Claude usage read cancelled.")
+	}
+	if err != nil {
+		return usageFailure("The macOS keychain could not be read; unlock it, then retry Refresh.")
 	}
 	if credential == nil || credential.AccessToken == "" {
 		return usageFailure("Claude usage access is unavailable; open this account in Claude Code and retry Refresh.")

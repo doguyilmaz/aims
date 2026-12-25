@@ -23,10 +23,10 @@ const (
 // These are only ever applied to error output an Analyzer extracted, never to
 // prompts or model text, so plain status codes are safe to match.
 var (
-	loginRe = regexp.MustCompile(`(?i)please run /login|oauth token (?:has expired|revoked)|invalid api key|not logged in|could not be refreshed|refresh token (?:was|has been) (?:already used|revoked)|sign in again|signing in again|log out and sign in|authentication required|run codex login|unauthori[sz]ed|\b401\b|token_expired`)
-	limitRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?:\w+(?:'|’)s )?(?:monthly )?(?:usage |session |weekly |5-hour |spend |(?-i:[A-Z][a-z]+) (?:[\d.]+ )?)?limit|hit your usage limit|usage limit reached|usage limit for|(?:5-hour|weekly|session|opus) limit|limit reached|quota exceeded|spend cap|out of (?:usage credits|extra usage)|credit balance is too low`)
+	loginRe = regexp.MustCompile(`(?i)please run /login|oauth token (?:has expired|revoked)|invalid api key|not logged in|could not be refreshed|refresh token (?:was|has been) (?:already used|revoked)|sign in again|signing in again|log out and sign in|authentication required|run codex login|unauthori[sz]ed|\b401\b|token_expired|login (?:has )?reached its time limit|your account is on hold|has disabled claude subscription access`)
+	limitRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?:\w+(?:'|’)s )?(?:shared budget|(?:monthly |individual )?(?:usage |session |weekly |5-hour |spend |(?-i:[A-Z][a-z]+) (?:[\d.]+ )?)?limit)|hit your usage limit|usage limit reached|usage limit for|(?:5-hour|weekly|session|opus) limit|limit reached|quota exceeded|spend cap|out of (?:usage )?credits|out of extra usage|credit balance is too low|\b(?:opus|sonnet|haiku|fable|mythos)(?: [\d.]+)? requires usage credits|reached its spend limit|to use codex with your chatgpt plan, upgrade to`)
 	// modelRe: a limit of one model, not of the account.
-	modelRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?-i:[A-Z][a-z]+) (?:[\d.]+ )?limit|\b(?:opus|sonnet|haiku|fable) (?:[\d.]+ )?(?:weekly )?limit`)
+	modelRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?-i:[A-Z][a-z]+) (?:[\d.]+ )?limit|\b(?:opus|sonnet|haiku|fable|mythos) (?:[\d.]+ )?(?:(?:weekly )?limit|requires usage credits)`)
 	busyRe  = regexp.MustCompile(`(?i)rate[ _-]?limit(?:ed|[ _-]exceeded|_error)?|too many requests|\b429\b`)
 )
 
@@ -62,12 +62,16 @@ func limitLine(text string) string {
 	return ""
 }
 
+// ModelLimit reports whether the limit in text is one model's: the account's
+// other models work, so it must not rest for days.
+func ModelLimit(text string) bool { return modelRe.MatchString(limitLine(text)) }
+
 // LimitWindow reads which usage window a limit message is about: "7d" for
 // the weekly limit, "5h" for the five-hour one (Claude Code calls it the
 // session limit), "" when it does not say or names one model's own limit.
 func LimitWindow(text string) string {
 	switch line := limitLine(text); {
-	case modelRe.MatchString(line):
+	case ModelLimit(text):
 		return ""
 	case weeklyRe.MatchString(line):
 		return "7d"
@@ -91,9 +95,9 @@ const months = "janfebmaraprmayjunjulaugsepoctnovdec"
 // "usage limit reached|<epoch>", "resets 5pm" and "resets Oct 9 at 11am",
 // Codex's "try again at 3:14 PM", "try again at Nov 2nd, 2026 3:14 PM" and
 // "try again in 2 days 3 hours". Zero when it says nothing, and for one
-// model's limit: the account's other models work, so it must not rest for days.
+// model's limit.
 func ResetTime(text string, now time.Time) time.Time {
-	if modelRe.MatchString(limitLine(text)) {
+	if ModelLimit(text) {
 		return time.Time{}
 	}
 	if m := epochRe.FindStringSubmatch(text); m != nil {
@@ -113,6 +117,9 @@ func ResetTime(text string, now time.Time) time.Time {
 			}
 			month := time.Month(strings.Index(months, strings.ToLower(m[1]))/3 + 1)
 			t := time.Date(year, month, day, h, mins, 0, 0, local.Location())
+			if justPassed(t, now) || m[3] == "" && justPassed(t.AddDate(-1, 0, 0), now) {
+				return now.Add(time.Minute)
+			}
 			if m[3] == "" && !t.After(now) {
 				t = t.AddDate(1, 0, 0)
 			}
@@ -125,6 +132,9 @@ func ResetTime(text string, now time.Time) time.Time {
 		if h, mins, ok := clock(m[1], m[2], m[3]); ok {
 			local := now.Local()
 			t := time.Date(local.Year(), local.Month(), local.Day(), h, mins, 0, 0, local.Location())
+			if justPassed(t, now) || justPassed(t.AddDate(0, 0, -1), now) {
+				return now.Add(time.Minute)
+			}
 			if !t.After(now) {
 				t = t.AddDate(0, 0, 1)
 			}
@@ -149,6 +159,13 @@ func ResetTime(text string, now time.Time) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// justPassed reports whether a reset is over by moments: the messages leave out
+// the seconds, so one read within its minute names a time already past, not
+// tomorrow's.
+func justPassed(t, now time.Time) bool {
+	return !t.After(now) && now.Sub(t) < 5*time.Minute
 }
 
 // clock reads a 12-hour time: "3", "14", "PM" is 15:14.
@@ -185,6 +202,12 @@ type Analyzer interface {
 	Activity() Activity
 	// FinalText is the answer of a structured run, or "".
 	FinalText() string
+}
+
+// Coded is an Analyzer that reads why a run failed, and when a limit lifts,
+// from codes in the output instead of the wording.
+type Coded interface {
+	Failure() (Failure, time.Time)
 }
 
 // OptionValue returns the value of a --flag in args (before any "--").

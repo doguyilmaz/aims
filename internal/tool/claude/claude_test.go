@@ -3,8 +3,11 @@ package claude
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +89,32 @@ func TestKeychainService(t *testing.T) {
 	// Decomposed and composed spellings of a path hash the same.
 	if KeychainService("/Users/Jose\u0301") != KeychainService("/Users/Jos\u00e9") {
 		t.Fatal("path is not NFC-normalized")
+	}
+}
+
+// Only a missing entry means there is no login; a keychain that cannot be read
+// says nothing.
+func TestReadKeychain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stands in for security with a shell script")
+	}
+	for name, c := range map[string]struct {
+		script string
+		found  bool
+		err    error
+	}{
+		"login":    {`echo '{"claudeAiOauth":{"accessToken":"a"}}'`, true, nil},
+		"no entry": {"exit 44", false, nil},
+		"locked":   {"exit 36", false, errKeychain},
+	} {
+		dir := t.TempDir()
+		testutil.Write(t, filepath.Join(dir, "security"), "#!/bin/sh\n"+c.script+"\n")
+		_ = os.Chmod(filepath.Join(dir, "security"), 0o755)
+		t.Setenv("PATH", dir)
+		found, o, err := readKeychain(t.Context(), "")
+		if found != c.found || (o != nil) != c.found || !errors.Is(err, c.err) {
+			t.Errorf("%s: %v %v %v", name, found, o, err)
+		}
 	}
 }
 
