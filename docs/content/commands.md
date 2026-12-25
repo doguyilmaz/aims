@@ -278,7 +278,7 @@ Forgets a profile. Alias: `aims remove`. Without a profile, aims asks which acco
 
 | Flag | |
 | --- | --- |
-| `--purge` | Also log it out and delete its folder. Anything shared that was written there moves to the hub first; shared history and settings are never deleted. aims only deletes folders it created, and none that holds a git worktree: Codex, Grok and OpenCode keep the ones they make (`--worktree`) beside the login, and work that is not committed exists only there. |
+| `--purge` | Also log it out and delete its folder. Anything shared that was written there moves to the hub first; shared history and settings are never deleted. aims only deletes folders it created, and none that holds a git worktree: Codex, Grok and OpenCode keep the ones they make (`--worktree`) beside the login, and work that is not committed exists only there. A Codex account's folder stays with only its links to the shared conversations: Codex opens the ones that account began through them. |
 | `--force` | Purge even if some shared entries could not be moved or git worktrees are in the folder; does not bypass a failed logout |
 | `-y`, `--yes` | Do not ask |
 
@@ -393,7 +393,7 @@ Takes aims out of your tools (skill, MCP server, status line, shell line, keepal
 
 ### `aims wipe`
 
-Logs out every account aims created and deletes its folder, then cleans. Anything shared that was written in a folder moves to `~/.claude` or `~/.codex` first. Your conversations, sessions, skills, settings and main logins are never touched, and custom `--dir` folders are forgotten, not deleted. Recovery copies are retained, so the aims home can remain after wipe even though its account configuration and profile folders have been removed.
+Logs out every account aims created and deletes its folder, then cleans. Anything shared that was written in a folder moves to `~/.claude` or `~/.codex` first. Your conversations, sessions, skills, settings and main logins are never touched, and custom `--dir` folders are forgotten, not deleted. The folder of a Codex account stays with only its links to the shared conversations, which Codex needs to open the ones that account began. Recovery copies are retained, so the aims home can remain after wipe even though its account configuration and profile folders have been removed.
 
 If a native logout fails or its executable is unavailable, wipe stops with that profile and its registration retained. `--force` does not bypass logout; earlier completed removals remain completed.
 
