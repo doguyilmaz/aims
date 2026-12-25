@@ -1,10 +1,12 @@
 package bridge
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -453,5 +455,47 @@ func TestT3ClaudeMCPDetectsDriftOnlyForParticipatingProfiles(t *testing.T) {
 	cfg.Tools["claude"].Profiles["other"].Share = config.ShareNone
 	if msg := check(); strings.Contains(msg, "aims sync claude") {
 		t.Fatal(msg)
+	}
+}
+
+// T3 ignores its whole settings file when one instance ID is over 64
+// characters or outside this pattern.
+func TestT3InstanceIDsFitItsLimit(t *testing.T) {
+	valid := regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
+	long := strings.Repeat("client-acme.", 3) + "prod" // 40 characters
+	cfg := setup(t)
+	for _, id := range []tool.ID{"claude", "codex"} {
+		cfg.Tools[id].Profiles[long] = &config.Profile{}
+		cfg.Tools[id].Order = append(cfg.Tools[id].Order, long)
+	}
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	p, err := PlanT3(cfg, settings, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, c := range p.Connections {
+		if !valid.MatchString(c.InstanceID) {
+			t.Errorf("%s/%s: T3 rejects %q (%d characters)", c.Tool, c.Profile, c.InstanceID, len(c.InstanceID))
+		}
+		ids[string(c.Tool)+"/"+c.Profile] = c.InstanceID
+	}
+	if ids["claude/other"] != "claudeAgent_aims_6f74686572" || ids["codex/other"] != "codex_aims_6f74686572" {
+		t.Errorf("the ID of a short name changed: %v", ids)
+	}
+	if a, b := t3InstanceID("codex", long), t3InstanceID("codex", long[:39]+"e"); a == b || a != ids["codex/"+long] {
+		t.Errorf("two long names share an ID, or the ID is not stable: %q %q", a, b)
+	}
+
+	// An export of an older aims under the long ID is not reused.
+	old := "codex_aims_" + hex.EncodeToString([]byte(long))
+	raw, _ := json.Marshal(map[string]any{"providerInstances": map[string]any{old: p.Instances[ids["codex/"+long]]}})
+	testutil.Write(t, settings, string(raw))
+	p, err = PlanT3(cfg, settings, &Selection{"codex", long})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Reuse) != 0 || !slices.Equal(p.Add, []string{ids["codex/"+long]}) || !strings.Contains(strings.Join(p.Warnings, "\n"), old) {
+		t.Errorf("add %v, reuse %v, warnings %v", p.Add, p.Reuse, p.Warnings)
 	}
 }
