@@ -159,14 +159,23 @@ func TestParseKiro(t *testing.T) {
 	}
 }
 
-func TestKiroEndpointFollowsTheProfileRegion(t *testing.T) {
-	for arn, want := range map[string]string{
-		"arn:aws:codewhisperer:eu-central-1:1:profile/X": "https://q.eu-central-1.amazonaws.com/",
-		"arn:aws:codewhisperer:us-east-1:1:profile/X":    "https://codewhisperer.us-east-1.amazonaws.com/",
-		"garbage": "https://codewhisperer.us-east-1.amazonaws.com/",
-		"arn:aws:codewhisperer:evil.example/x:1:profile/X": "https://codewhisperer.us-east-1.amazonaws.com/",
+func TestKiroEndpointsFollowTheProfileRegion(t *testing.T) {
+	const (
+		old  = "https://codewhisperer.us-east-1.amazonaws.com/"
+		east = "https://management.us-east-1.kiro.dev/"
+		eu   = "https://management.eu-central-1.kiro.dev/"
+	)
+	for arn, want := range map[string][]string{
+		"arn:aws:codewhisperer:eu-central-1:1:profile/X":         {"https://q.eu-central-1.amazonaws.com/", eu},
+		"arn:aws:codewhisperer:eu-west-1:1:profile/X":            {"https://q.eu-west-1.amazonaws.com/", eu},
+		"arn:aws-us-gov:codewhisperer:us-gov-west-1:1:profile/X": {"https://q.us-gov-west-1.amazonaws.com/", "https://management.us-gov-west-1.kiro.dev/"},
+		"arn:aws:codewhisperer:us-east-1:1:profile/X":            {old, east},
+		"garbage": {old, east},
+		"arn:aws:codewhisperer:evil.example/x:1:profile/X": {old, east},
+		// A region without a known new host is not guessed.
+		"arn:aws:codewhisperer:ap-south-9:1:profile/X": {"https://q.ap-south-9.amazonaws.com/"},
 	} {
-		if got := kiroEndpoint(arn); got != want {
+		if got := kiroEndpoints(arn); !slices.Equal(got, want) {
 			t.Errorf("%s: %s", arn, got)
 		}
 	}
