@@ -148,6 +148,9 @@ type Row struct {
 	// Models are the models that draw from these windows together, when the
 	// tool names them.
 	Models []string `json:"models,omitempty"`
+	// SomeModels: the limit covers only some of the tool's models, so
+	// reaching it does not stop the others.
+	SomeModels bool `json:"someModels,omitempty"`
 }
 
 type Amount struct {

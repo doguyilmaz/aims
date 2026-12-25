@@ -230,6 +230,7 @@ func TestCheckMeter(t *testing.T) {
 		"at a limit":  {reading(tool.Window{Label: "5h", Percent: 3}, tool.Window{Label: "7d", Percent: 99, ResetsAt: now.Add(2 * time.Hour)}), "7d at 99% for 2h"},
 		"never read":  {meter.Reading{}, "its usage is not known"},
 		"not known":   {reading(tool.Window{Label: "7d", PercentUnknown: true}), "its usage is not known"},
+		"some models": {meter.Reading{At: now, Rows: []meter.Row{{SomeModels: true, Windows: []tool.Window{{Label: "budget", PercentUnknown: true, Limited: true}}}}}, ""},
 		"not working": {meter.Reading{At: now, Error: "boom"}, "Usage refresh failed; the previous reading is retained. Check the provider CLI."},
 	} {
 		grokReports(t, map[string]meter.Reading{"grok": c.read})

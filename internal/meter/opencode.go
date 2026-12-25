@@ -58,6 +58,7 @@ func parseOpenCode(raw []byte) Reading {
 				Limit    *float64 `json:"limit"`
 				Spent    *float64 `json:"spent"`
 				Per      string   `json:"per"`
+				Coverage string   `json:"coverage"`
 				ResetsAt int64    `json:"resetsAt"`
 				Models   []struct {
 					ID       string   `json:"modelID"`
@@ -119,6 +120,10 @@ func parseOpenCode(raw []byte) Reading {
 		if id == "" {
 			id = fmt.Sprintf("budget/%d", i)
 		}
+		some, scope := b.Coverage == "models", ""
+		if some {
+			scope = " · some models only"
+		}
 		if b.Per == "model" && len(b.Models) > 0 {
 			for _, m := range b.Models {
 				mw := w
@@ -133,7 +138,7 @@ func parseOpenCode(raw []byte) Reading {
 						mw.Percent = pct(*m.Spent, limit)
 					}
 				}
-				r.Rows = append(r.Rows, Row{LimitKind: "console", ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail, Amount: amount})
+				r.Rows = append(r.Rows, Row{LimitKind: "console", ID: id + "/" + m.Provider + "/" + m.ID, Name: doc.Data.Workspace.Name + " · " + m.Name, Windows: []tool.Window{mw}, Detail: detail + scope, Amount: amount, SomeModels: some})
 			}
 		} else {
 			detail := fmt.Sprintf("$%g budget", limit)
@@ -145,7 +150,7 @@ func parseOpenCode(raw []byte) Reading {
 			if limit == 0 {
 				detail += " · $0 budget blocks spend"
 			}
-			r.Rows = append(r.Rows, Row{LimitKind: "console", ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
+			r.Rows = append(r.Rows, Row{LimitKind: "console", ID: id, Name: doc.Data.Workspace.Name, Windows: []tool.Window{w}, Detail: detail + scope, Amount: amount, SomeModels: some})
 		}
 	}
 	if len(r.Rows) == 0 {

@@ -1,6 +1,7 @@
 package meter
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -84,6 +85,39 @@ func TestOpenCodeGoCallsItsRollingWindowFiveHours(t *testing.T) {
 	}
 	if full := r.Rows[0].Spent(config.Thresholds{Short: 50, Weekly: 95}); len(full) != 1 || full[0].Label != "5h" {
 		t.Errorf("the short threshold does not apply to the five-hour window: %+v", full)
+	}
+}
+
+func TestOpenCodeBudgetForSomeModelsDoesNotBlockTheTool(t *testing.T) {
+	th := config.Thresholds{Short: 95, Weekly: 95}
+	for coverage, want := range map[string]struct {
+		detail string
+		spent  int
+	}{
+		"models": {"$50.00 of $50 · some models only", 0},
+		"all":    {"$50.00 of $50", 1},
+	} {
+		r := parseOpenCode([]byte(`{"data":{"workspace":{"name":"Acme"},"budgets":[{"id":"b1","limit":50,"spent":50,"per":"set","coverage":"` + coverage + `","resetsAt":4070908800000}]}}`))
+		if len(r.Rows) != 1 {
+			t.Fatalf("%s: %+v", coverage, r)
+		}
+		// Handoffs read the row back from meters.json.
+		b, err := json.Marshal(r.Rows[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var row Row
+		if err := json.Unmarshal(b, &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Detail != want.detail || row.Windows[0].Percent != 100 || len(row.Spent(th)) != want.spent {
+			t.Errorf("%s: %+v, spent %+v", coverage, row, row.Spent(th))
+		}
+	}
+	r := parseOpenCode([]byte(`{"data":{"workspace":{"name":"Acme"},"budgets":[{"id":"b1","limit":5,"spent":5,"per":"model","coverage":"models","resetsAt":4070908800000,
+		"models":[{"providerID":"p","modelID":"m","name":"Fixture","spent":5}]}]}}`))
+	if len(r.Rows) != 1 || r.Rows[0].Detail != "$5.00 of $5 per model · some models only" || len(r.Rows[0].Spent(th)) != 0 {
+		t.Errorf("per model: %+v", r.Rows)
 	}
 }
 
