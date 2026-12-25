@@ -107,6 +107,36 @@ func TestKiroSessionFolders(t *testing.T) {
 	}
 }
 
+// aims up to 0.34.1 went past a line Kiro was still writing and counted it as
+// one it can't read.
+func TestKiroLogReadUpToTheMiddleOfALineIsReadAgain(t *testing.T) {
+	dir := filepath.Join(sandbox(t), "sessions")
+	path := filepath.Join(dir, "one.jsonl")
+	line := `{"version":"v1","kind":"AssistantMessage","data":{"message_id":"m","content":"hello"}}` + "\n"
+	put(t, path, line+line[:30])
+	dirs := []root{{provider: "kiro", dir: dir}}
+	idx := index{}
+	if _, err := scan(t.Context(), dirs, idx, true); err != nil || len(idx) != 1 {
+		t.Fatal(idx, err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range idx {
+		s.Parser, s.Skipped, s.LastSkipped, s.Offset, s.Guard = 3, 1, -1, s.Size, guard(f, s.Size)
+	}
+	f.Close()
+	put(t, path, line+line)
+	if _, err := scan(t.Context(), dirs, idx, true); err != nil {
+		t.Fatal(err)
+	}
+	st := Stats{}
+	if unique(idx, &st); st.Skipped != 0 {
+		t.Fatal(st)
+	}
+}
+
 func TestKiroForkCountsOnceForTheOriginal(t *testing.T) {
 	home := sandbox(t)
 	other := filepath.Join(home, "fixture-kiro")

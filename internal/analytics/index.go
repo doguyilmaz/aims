@@ -254,7 +254,9 @@ func guard(f *os.File, n int64) string {
 }
 func parserRevision(provider string) int {
 	switch provider {
-	case "kiro", "codex":
+	case "kiro":
+		return 4
+	case "codex":
 		return 3
 	case "opencode", "opencode-db":
 		return 2
