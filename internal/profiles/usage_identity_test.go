@@ -92,7 +92,7 @@ func TestAPIKeyLoginDoesNotInheritOAuthQuota(t *testing.T) {
 	cfg, a := setup(t)
 	_ = RecordAccount(a.ID(), "a", "old@example.test", "plus")
 	_ = RecordUsage(a.ID(), "a", []tool.Window{{Label: "7d", Percent: 100}}, "fixture")
-	record(cfg, a, "a", config.LoadState().Get(a.ID(), "a"), tool.Probe{Status: tool.ProbeOK, Plan: "apiKey", UsageError: "unavailable"})
+	record(cfg, a, "a", config.LoadState().Get(a.ID(), "a"), tool.Probe{Status: tool.ProbeOK, Plan: "apiKey", UsageError: "unavailable"}, false)
 	if u := config.LoadState().Get(a.ID(), "a").Usage; u != nil {
 		t.Fatal("OAuth limits survived an API-key authentication mode change")
 	}

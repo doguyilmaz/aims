@@ -65,6 +65,7 @@ func (*Adapter) Layout() tool.Layout {
 		MemoryDir:       "projects",
 		OtherAccountEnv: "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
 		History:         tool.Names("projects", "file-history", "todos", "plans", "tasks", "history.jsonl"),
+		Notes:           tool.Names("agent-memory"),
 		ConflictingEnv: []string{
 			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
 			"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
@@ -479,6 +480,21 @@ func ParseStatusLine(raw []byte) []tool.Window {
 		out = append(out, tool.Window{Label: k.label, Percent: float64(int(pct*10+0.5)) / 10, ResetsAt: tool.ParseTime(w.ResetsAt)})
 	}
 	return out
+}
+
+// LastAnswer is when the session behind a status line got its last answer;
+// zero when its transcript does not tell.
+func LastAnswer(raw []byte) time.Time {
+	path := gjson.GetBytes(raw, "transcript_path").String()
+	if path == "" {
+		return time.Time{}
+	}
+	for _, l := range slices.Backward(tool.TailLines(path, 1<<20)) {
+		if j := gjson.ParseBytes(l); j.Get("type").String() == "assistant" && !j.Get("isApiErrorMessage").Bool() {
+			return tool.ParseTime(j.Get("timestamp").String())
+		}
+	}
+	return time.Time{}
 }
 
 // statusCommandRe recognizes a status line command aims installed.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/links"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/testutil"
@@ -728,4 +729,59 @@ func TestBackendWarningRedactsEffectiveOverrides(t *testing.T) {
 	if v := BackendWarning("codex", p); !strings.Contains(v, "OPENAI_BASE_URL") || strings.Contains(v, "hidden") {
 		t.Fatal(v)
 	}
+}
+
+// What subagents remember comes from conversations: an account that shares
+// only its settings keeps it. Conversations move without it.
+func TestSubagentNotes(t *testing.T) {
+	const note = "agent-memory/reviewer/MEMORY.md"
+	setup := func(t *testing.T, client config.Profile) *config.Config {
+		testutil.Sandbox(t)
+		cfg, err := config.Update(func(c *config.Config) error {
+			c.Tools["claude"].Profiles["home"], c.Tools["claude"].Profiles["client"] = &config.Profile{}, &client
+			c.Tools["claude"].Order = append(c.Tools["claude"].Order, "home", "client")
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	sync := func(cfg *config.Config) {
+		for _, n := range []string{"client", "home"} {
+			Sync(cfg, tools.Get("claude"), n, false)
+		}
+	}
+	has := func(cfg *config.Config, name string) bool {
+		return fsx.Stat(filepath.Join(cfg.Dir("claude", name), note)) != nil
+	}
+	t.Run("own", func(t *testing.T) {
+		cfg := setup(t, config.Profile{Share: config.ShareSettings})
+		testutil.Write(t, filepath.Join(cfg.Dir("claude", "client"), note), "client notes\n")
+		sync(cfg)
+		if has(cfg, "home") || !has(cfg, "client") {
+			t.Errorf("home reads them: %v, client has them: %v", has(cfg, "home"), has(cfg, "client"))
+		}
+	})
+	t.Run("shared before", func(t *testing.T) {
+		cfg := setup(t, config.Profile{})
+		testutil.Write(t, filepath.Join(cfg.EnsureHub("claude"), note), "client notes\n")
+		sync(cfg)
+		cfg.Tools["claude"].Profiles["client"].Share = config.ShareSettings
+		sync(cfg)
+		if has(cfg, "client") || !has(cfg, "home") {
+			t.Errorf("client got a copy: %v, home has them: %v", has(cfg, "client"), has(cfg, "home"))
+		}
+	})
+	t.Run("excluded", func(t *testing.T) {
+		cfg := setup(t, config.Profile{Exclude: []string{"agent-memory"}})
+		sync(cfg)
+		if apart := Apart(cfg, "claude", "home"); len(apart) != 0 {
+			t.Errorf("conversations can't move to %v", apart)
+		}
+		// Claude Code would look for them in the folder this names.
+		if v := MemoryHome(cfg, tools.Get("claude"), "client"); v != "" {
+			t.Errorf("client uses the notes in %s", v)
+		}
+	})
 }

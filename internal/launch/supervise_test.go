@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/testutil"
@@ -573,5 +574,137 @@ func TestOnFailureWithUnreadableSettings(t *testing.T) {
 	testutil.Write(t, path, string(good))
 	if pick := onWait(t.Context(), o, "a", false, avoid.names()); pick.Name != "b" {
 		t.Fatalf("the next look picks %+v", pick)
+	}
+}
+
+// neverResumes cannot build a resume command and notes when it was asked.
+type neverResumes struct {
+	*scripted
+	asked []time.Time
+}
+
+func (s *neverResumes) ResumeArgs(string, []string, tool.Resume) ([]string, error) {
+	s.asked = append(s.asked, time.Now())
+	return nil, errors.New("context deadline exceeded")
+}
+
+// waiting is a session on a that waits for b, whose limit lifts in a minute
+// or so; a minute passes in half a second.
+func waiting(t *testing.T, o *Options, resets map[string]time.Duration) []tool.SessionEvent {
+	t.Helper()
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	cfg, _ := config.Load()
+	for _, n := range []string{"a", "b", "c"} {
+		profiles.Sync(cfg, o.Tool, n, false)
+	}
+	for n, d := range resets {
+		limit(t, n, d)
+		testutil.Write(t, filepath.Join(cfg.Dir("codex", n), "USAGE"), fmt.Sprintf("100 %d", now.Add(d).Unix()))
+	}
+	path := spoke(t, cfg, "codex", "a", id, now, "fix the bug", "looking")
+	start := time.Now()
+	config.Now = func() time.Time { return now.Add(120 * time.Since(start)) }
+	o.Dir = t.TempDir()
+	return []tool.SessionEvent{
+		{Session: id, Transcript: path, Started: true},
+		{Session: id, Failure: tool.FailLimit, Text: "You've hit your usage limit"},
+	}
+}
+
+// A CLI that does not answer when the reset comes is not asked on every poll.
+func TestRetryAfterTheResetWaits(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	waitQuickly(t)
+	recheck = 300 * time.Millisecond
+	t.Setenv("FAKE_LINGER", "3s")
+	events := waiting(t, &o, map[string]time.Duration{"a": time.Minute, "b": 3 * time.Hour, "c": 3 * time.Hour})
+	sv := &neverResumes{scripted: &scripted{Supervisor: o.Tool.(tool.Supervisor), events: events}}
+	_, _ = supervise(t.Context(), o, sv, profiles.Bin(o.Tool), "a")
+	if len(sv.asked) < 2 {
+		t.Fatalf("asked %d times", len(sv.asked))
+	}
+	if span := sv.asked[len(sv.asked)-1].Sub(sv.asked[0]); len(sv.asked) > int(span/recheck)+2 {
+		t.Errorf("asked %d times in %s", len(sv.asked), span)
+	}
+}
+
+// The user can put the account a session waits for on hold.
+func TestHoldTheAwaitedAccount(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	moved := waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "3s")
+	hold := func(name string) {
+		_, _ = config.Update(func(c *config.Config) error { c.Tools["codex"].Profiles[name].Held = true; return nil })
+	}
+	hold("a")
+	hold("c")
+	events := waiting(t, &o, map[string]time.Duration{"a": 48 * time.Hour, "b": 2 * time.Minute, "c": 48 * time.Hour})
+	waited := false
+	o.Notify = func(_ Level, msg string) {
+		if strings.Contains(msg, "every account is limited") {
+			waited = true
+			hold("b")
+		}
+		moved(msg)
+	}
+	res, err := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: events}, profiles.Bin(o.Tool), "a")
+	if !waited || res.Profile != "a" {
+		t.Fatalf("waited %v, ended on %q (%v)", waited, res.Profile, err)
+	}
+}
+
+// The session waits for its own account when the mark could not be saved.
+func TestWaitWithAnUnsavedMark(t *testing.T) {
+	o, cfg := relaySetup(t, "claude")
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "1s")
+	_, _ = config.Update(func(c *config.Config) error {
+		c.Tools["codex"].Profiles["b"].Held, c.Tools["codex"].Profiles["c"].Held = true, true
+		return nil
+	})
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	path := spoke(t, cfg, "codex", "a", id, now, "fix the bug", "looking")
+	state := filepath.Join(fsx.Home(), ".aims", "state.json")
+	_ = os.Remove(state)
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	res, err := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: id, Transcript: path, Started: true},
+		{Session: id, Failure: tool.FailBusy, Text: "429 rate limited"},
+	}}, profiles.Bin(o.Tool), "a")
+	if res.next != nil {
+		t.Errorf("left for another tool (%v): %q", err, said)
+	}
+}
+
+// A newer reading contradicts the mark on a, so it is in use; the turn the
+// next limit there cuts short goes on elsewhere.
+func TestOnFailureAfterAContradictedMark(t *testing.T) {
+	for name, ev := range map[string]tool.SessionEvent{
+		"429":   {Session: "s", Failure: tool.FailBusy, Text: "API Error: 429 rate_limit_error"},
+		"limit": {Session: "s", Failure: tool.FailLimit, Text: "You've hit your 5-hour limit. Try again in 2 hours."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := setup(t)
+			limit(t, "a", 48*time.Hour)
+			cfg, _ := config.Load()
+			at := now.Add(time.Minute)
+			config.Now = func() time.Time { return at }
+			if err := config.UpdateUsageObservationFor(cfg, "codex", "a", func(ps *config.ProfileState) {
+				ps.Usage = &config.Usage{Windows: []tool.Window{{Label: "7d", Percent: 3, ResetsAt: now.Add(48 * time.Hour)}}, Source: "live", At: at}
+				ps.UsageAttemptedAt = at
+			}); err != nil {
+				t.Fatal(err)
+			}
+			at = at.Add(time.Second)
+			if next, prompt, _, _ := onFailure(t.Context(), o, cfg, "a", ev, unmarked{}); next != "b" || prompt != handoff.ContinuePrompt {
+				t.Errorf("next %q, prompt %q", next, prompt)
+			}
+		})
 	}
 }

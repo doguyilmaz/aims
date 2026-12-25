@@ -307,7 +307,7 @@ func failoverTool(ctx context.Context, _ *mcp.CallToolRequest, in failoverIn) (*
 			return fail(errors.New("cannot tell which project this is; pass global to change every folder"))
 		}
 	}
-	res, err := ops.Failover(ctx, a, from, in.To, time.Duration(in.Minutes)*time.Minute, in.Reason, "the AI (aims_failover)", key)
+	res, err := ops.Failover(ctx, a, from, in.To, time.Duration(in.Minutes)*time.Minute, in.Reason, profiles.ByAI, key)
 	if err != nil {
 		return fail(err)
 	}

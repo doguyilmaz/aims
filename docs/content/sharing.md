@@ -28,8 +28,9 @@ aims login codex sandbox --share none
 | `projects/` | conversations and auto memory, per project | yes |
 | `file-history/`, `todos/`, `plans/`, `tasks/` | session state | yes |
 | `history.jsonl` | your prompt history | yes |
+| `agent-memory/` | what your subagents remember; a profile that shares only `settings` keeps its own | |
 | `settings.json`, `keybindings.json`, `CLAUDE.md` | your settings and global instructions | |
-| `commands/`, `agents/`, `skills/`, `output-styles/`, `hooks/`, `plugins/`, `rules/`, `workflows/`, `agent-memory/`, `themes/` | your customizations | |
+| `commands/`, `agents/`, `skills/`, `output-styles/`, `hooks/`, `plugins/`, `rules/`, `workflows/`, `themes/` | your customizations | |
 
 Private to each profile: `.credentials.json` (or the macOS keychain entry) and `.claude.json`, which holds the account, per-project trust and the MCP servers you added with `claude mcp add`. aims keeps the settings in it the same across your accounts: user MCP servers, and per project the trust, allowed tools, MCP servers, `.mcp.json` approvals and whether `CLAUDE.md` may import files from outside the project. Before each launch and each move to another account, what you added, changed or removed in one account reaches the others. When two accounts changed the same setting, the newer edit wins, and trust given in one account is never taken back by another. A `.claude.json` that was reset or made anew gets the settings back from the other accounts. aims takes Claude Code's own lock on the file and edits only these keys; the account fields are never read or copied. Log in to OAuth MCP servers (Atlassian, Figma, Slack) once per account: those tokens are kept with each login.
 
@@ -79,7 +80,7 @@ Tools often save a file by writing a new one and renaming it over the old, which
 
 ## Changing the mode later
 
-Edit `share` in the config file. On the next launch, entries the profile should no longer share are replaced: settings with a private copy, history with an empty folder, so work conversations never copy into another account's folder. Going back to `all` merges history folders, but existing databases and writer lock directories may require the steps above. Close the tools before changing sharing modes.
+Edit `share` in the config file. On the next launch, entries the profile should no longer share are replaced: settings with a private copy, history and `agent-memory/` with an empty folder, so work conversations and what subagents noted from them never copy into another account's folder. What was there stays in the shared folder. Going back to `all` merges history folders, but existing databases and writer lock directories may require the steps above. Close the tools before changing sharing modes.
 
 If detachment is incomplete, including when another aims process holds the repair lock, aims refuses to start that profile until its privacy policy is effective. Bridge launches and T3 exports check this too; they never repair files. Close affected tools, then run `aims doctor --fix`. An adopted login lives in the hub itself: it cannot keep an entry private from another profile that still shares that hub entry. Use a separate private profile or stop sharing the entry in its peers.
 

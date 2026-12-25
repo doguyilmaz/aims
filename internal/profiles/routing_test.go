@@ -197,7 +197,7 @@ func TestModelQuotaNeverDisqualifiesTheAccount(t *testing.T) {
 
 	t.Run("live check", func(t *testing.T) {
 		cfg, a := setup(t)
-		record(cfg, a, "a", config.LoadState().Get(a.ID(), "a"), tool.Probe{Status: tool.ProbeLimit, Detail: "usage limit reached", Windows: legacy})
+		record(cfg, a, "a", config.LoadState().Get(a.ID(), "a"), tool.Probe{Status: tool.ProbeLimit, Detail: "usage limit reached", Windows: legacy}, false)
 		ps := config.LoadStateFor(cfg).Get(a.ID(), "a")
 		if ps.Until.Equal(full) || ps.Window != "" {
 			t.Fatalf("live check marked the model's reset %v window %q", ps.Until, ps.Window)

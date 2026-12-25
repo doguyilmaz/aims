@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -63,7 +64,9 @@ func (a *analyzer) Line(stderr bool, line string) {
 			} `json:"content"`
 		} `json:"message"`
 	}
-	if json.Unmarshal([]byte(line), &ev) != nil {
+	// A field of another type than expected leaves the rest readable.
+	var typed *json.UnmarshalTypeError
+	if err := json.Unmarshal([]byte(line), &ev); err != nil && !errors.As(err, &typed) {
 		return
 	}
 	switch ev.Type {

@@ -1,9 +1,12 @@
 package claude
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/testutil"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
@@ -27,6 +30,7 @@ func TestAnalyzerReadsErrorCodes(t *testing.T) {
 		"passing rate limit":                 {lines: []string{answer("rate_limit"), failed("API Error: 429")}, want: tool.FailBusy},
 		"another error":                      {lines: []string{answer("server_error"), failed("upstream said 401")}, want: tool.FailNone},
 		"a subagent's error":                 {lines: []string{`{"type":"assistant","error":"rate_limit","parent_tool_use_id":"T"}`, failed("out of turns")}, want: tool.FailNone},
+		"an error of another shape":          {lines: []string{answer("rate_limit"), `{"type":"result","is_error":true,"result":"You've hit your weekly limit","error":{"type":"rate_limit_error"}}`}, want: tool.FailLimit},
 		"no code":                            {lines: []string{failed("Not logged in · Please run /login")}, want: tool.FailLogin},
 	} {
 		a := New().NewAnalyzer([]string{"-p", "--output-format", "stream-json"})
@@ -36,6 +40,24 @@ func TestAnalyzerReadsErrorCodes(t *testing.T) {
 		got, resets := a.(tool.Coded).Failure()
 		if got != c.want || !resets.Equal(c.resets) {
 			t.Errorf("%s: %q, resets %v; want %q, %v", name, got, resets, c.want, c.resets)
+		}
+	}
+}
+
+func TestLastAnswer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	testutil.Write(t, path, `{"type":"assistant","timestamp":"2026-12-01T10:00:00.000Z"}
+{"type":"assistant","timestamp":"2026-12-01T11:00:00.000Z"}
+{"type":"assistant","timestamp":"2026-12-01T12:00:00.000Z","isApiErrorMessage":true}
+{"type":"user","timestamp":"2026-12-01T13:00:00.000Z"}
+`)
+	raw, _ := json.Marshal(map[string]string{"transcript_path": path})
+	if got := LastAnswer(raw); !got.Equal(time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)) {
+		t.Errorf("%v", got)
+	}
+	for _, raw := range []string{`{}`, `{"transcript_path":"/no/such/file"}`, `not json`} {
+		if got := LastAnswer([]byte(raw)); !got.IsZero() {
+			t.Errorf("%s: %v", raw, got)
 		}
 	}
 }
