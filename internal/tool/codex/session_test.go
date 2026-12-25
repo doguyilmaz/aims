@@ -56,6 +56,38 @@ func TestResumeArgs(t *testing.T) {
 	}
 }
 
+// Codex puts a conversation on its reserve model at a limit, and only the
+// account that hit the limit puts it back.
+func TestResumeLeavesTheReserveModel(t *testing.T) {
+	turn := func(model, effort string) string {
+		return `{"type":"turn_context","payload":{"cwd":"/work","model":"` + model + `","effort":"` + effort + `"}}` + "\n"
+	}
+	set := func(settings string) string {
+		return `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{` + settings + `}}}` + "\n"
+	}
+	long := strings.Repeat(`{"type":"response_item","payload":{"type":"message","text":"`+strings.Repeat("x", 1000)+`"}}`+"\n", 1100)
+	resume := []string{"--search", "resume", "S"}
+	for name, c := range map[string]struct {
+		rollout string
+		want    []string
+	}{
+		"switched after a turn": {turn("gpt-a", "low") + turn("gpt-b", "high") + set(`"model":"gpt-reserve","reasoning_effort":"medium"`),
+			[]string{"--search", "-m", "gpt-b", "-c", "model_reasoning_effort=high", "resume", "S"}},
+		"turns on it": {turn("gpt-a", "low") + set(`"model":"gpt-b"`) + set(`"model":"gpt-reserve"`) + turn("gpt-reserve", "low") + long + turn("gpt-reserve", "low"),
+			[]string{"--search", "-m", "gpt-b", "resume", "S"}},
+		"switched back":   {turn("gpt-reserve", "low") + set(`"model":"gpt-a"`), resume},
+		"never on it":     {turn("gpt-a", "low") + long, resume},
+		"nothing else":    {turn("gpt-reserve", "low"), resume},
+		"no model at all": {"{}\n", resume},
+	} {
+		path := filepath.Join(t.TempDir(), "rollout.jsonl")
+		testutil.Write(t, path, c.rollout)
+		if got, _ := New().ResumeArgs("", []string{"-m", "gpt-a", "--search"}, tool.Resume{ID: "S", Transcript: path}); !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
+		}
+	}
+}
+
 func TestTurn(t *testing.T) {
 	cases := []struct {
 		line string

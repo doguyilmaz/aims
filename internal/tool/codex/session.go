@@ -82,9 +82,9 @@ var resumeFlags = []string{"--last", "--all", "--include-non-interactive"}
 // options take a value comes from the installed codex's help, and from
 // valueFlags when that cannot be read. A resumed conversation also drops the
 // options that pick its model and effort (setupFlags): codex restores the
-// ones it had at its last turn, which the options would override. Sandbox
-// and approvals stay as the session started. --worktree makes a new one, for
-// new conversations only.
+// ones it had at its last turn, which the options would override. The reserve
+// model is the exception, see offReserve. Sandbox and approvals stay as the
+// session started. --worktree makes a new one, for new conversations only.
 func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, error) {
 	arity := optionArity(bin)
 	var out []string
@@ -122,11 +122,61 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 	if r.ID == "" {
 		return out, nil
 	}
+	out = append(out, offReserve(r.Transcript)...)
 	out = append(out, "resume", r.ID)
 	if r.Prompt != "" {
 		out = append(out, "--", r.Prompt)
 	}
 	return out, nil
+}
+
+// reserveModel is the model codex puts a conversation on when its account has
+// used up the ordinary limits.
+const reserveModel = "gpt-reserve"
+
+// offReserve are the options that put a conversation codex left on its reserve
+// model back on the model it had before. Codex does that itself only on the
+// account that ran into the limit.
+func offReserve(transcript string) []string {
+	var last, model, effort string
+	read := func(line []byte) {
+		m, e := setup(line)
+		if m == "" {
+			return
+		}
+		if last = m; m != reserveModel {
+			model, effort = m, e
+		}
+	}
+	for _, l := range tool.TailLines(transcript, tailRead) {
+		read(l)
+	}
+	if model == "" {
+		tool.EachLine(transcript, lineLimit, read)
+	}
+	if last != reserveModel || model == "" {
+		return nil
+	}
+	args := []string{"-m", model}
+	if effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+effort)
+	}
+	return args
+}
+
+// setup is the model and effort the conversation goes on with after a line of
+// its rollout, "" when the line does not set them.
+func setup(line []byte) (model, effort string) {
+	get := func(path string) string { return gjson.GetBytes(line, path).Str }
+	switch get("type") {
+	case "turn_context":
+		return get("payload.model"), get("payload.effort")
+	case "event_msg":
+		if get("payload.type") == "thread_settings_applied" {
+			return get("payload.thread_settings.model"), get("payload.thread_settings.reasoning_effort")
+		}
+	}
+	return "", ""
 }
 
 // isImage reports whether an option attaches images to the prompt: -i FILE,
