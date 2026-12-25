@@ -159,7 +159,7 @@ aims bridge t3 codex@personal --json
 aims bridge t3 --output ./t3-settings.aims.json
 ```
 
-The preview maps each aims profile to its T3 instance and shows the binary and home paths for that account. Select one profile to inspect or export it independently. T3's **Configure manually** flow uses the fields of the selected instance. Finding the native CLI on PATH does not enumerate the accounts registered in aims. The generated entries include the environment required to route each login. See [T3's existing Codex login setup](https://github.com/pingdotgg/t3code/blob/0353e276be35d8ab1a84d0d009db8c5bb7388cdd/docs/user/providers-codex.md).
+The preview maps each aims profile to its T3 instance and shows the binary and home paths for that account. Select one profile to inspect or export it independently. T3's **Configure manually** flow uses the fields of the selected instance; T3 calls the home field **CLAUDE_CONFIG_DIR path** or **CODEX_HOME path**. Finding the native CLI on PATH does not enumerate the accounts registered in aims. The generated entries include the environment required to route each login. See [T3's existing Codex login setup](https://github.com/pingdotgg/t3code/blob/0353e276be35d8ab1a84d0d009db8c5bb7388cdd/docs/user/providers-codex.md).
 
 `--json` prints new provider entries and diagnostics, without disclosing existing settings. `--output` creates a **new**, owner-readable file containing the original settings plus those entries. It refuses existing files, symlinks and the live settings path. The live application and its settings stay untouched.
 
@@ -172,7 +172,7 @@ The exporter:
 - When a profile expects a shared database or memory directory and its T3 instance inherits the corresponding variable, `--check` shows the expected path so you can verify the T3 server's environment.
 - Preserves all existing provider instances, model selections and unknown settings. An existing aims instance can retain its label, MCP environment and launch arguments. Conflicting login or aims routing on its reserved ID stops the export.
 - Sets database and memory routing consistently with aims. Profiles with their own history stay private; independent databases are retained.
-- For an adopted default Claude login, leave **Home path** blank, remove any `CLAUDE_CONFIG_DIR` environment row and start the T3 server with that variable unset. An empty row can hide installed plugins. Setting it to `~/.claude` selects a different macOS keychain entry and account file. The preview flags the empty row in an older connection.
+- For an adopted default Claude login, leave **CLAUDE_CONFIG_DIR path** blank, remove any `CLAUDE_CONFIG_DIR` environment row and start the T3 server with that variable unset. An empty row can hide installed plugins. Setting it to `~/.claude` selects a different macOS keychain entry and account file. The preview flags the empty row in an older connection.
 - Refuses profiles with custom `env`, rather than exporting API keys or silently dropping account settings. Use `aims exec` for those profiles, or configure the connection manually. Relative or tilde Claude homes are also refused because T3 expands them and could change their keychain identity.
 
 T3 server settings normally live at `~/.t3/userdata/settings.json`, or `$T3CODE_HOME/userdata/settings.json`. For another installation:
@@ -191,9 +191,9 @@ After reopening T3, select the desired existing-CLI connection for new threads. 
 
 ### Antigravity
 
-For Antigravity sessions, use [T3's Antigravity provider](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md). It runs Google's official ACP agent. In T3 Settings → Providers, leave **Binary path** blank to use the T3-managed runtime, or set it to an installed `agy` for a manual setup. Update the managed runtime with **Update Antigravity** in the provider settings. The T3 instance has its own sign-in.
+For Antigravity sessions, use [T3's Antigravity provider](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md). It runs Google's official ACP agent. With a blank **Binary path** in T3 Settings → Providers, T3 uses a compatible `agy` on PATH, otherwise the runtime it manages. Set the path to use one executable. The **Update** button in T3's sidebar updates the managed runtime and a standalone `agy`; update other installs yourself. The T3 instance has its own sign-in.
 
-`aims usage agy` shows the account's quotas through [`agy usage`](https://antigravity.google/docs/cli/commands/usage). T3's Antigravity Usage view reports tokens and cost from local conversation history.
+`aims usage agy` shows the account's quotas through [`agy usage`](https://antigravity.google/docs/cli/commands/usage/). T3's Antigravity Usage view reports tokens and cost from local conversation history.
 
 ### MCP startup after switching providers
 
@@ -218,14 +218,16 @@ T3 also derives continuation groups from configured home paths. Distinct aims pr
 
 ### Bring CLI conversations into T3
 
-Shared files make conversations available to T3's scanner. They do **not** automatically create entries in T3's own thread database. Use T3's session/project import flow, select the existing project and conversations, then resume the imported thread. The location and labels of that flow depend on the T3 version.
+Shared files make conversations available to T3's scanner. They do **not** automatically create entries in T3's own thread database. Open **Settings → Projects → Import projects and their threads**, select the project, then resume the imported thread.
+
+**Import with one connection per tool enabled.** T3 0.1.17 scans the home of every enabled connection and keeps one thread per connection and conversation. aims profiles share their history, so with `personal` and `work` enabled the same conversation can appear twice. Finish running work, disable the extra connections in Settings → Providers, import, then enable them again. This comes from T3's source; an import with several profiles is untested.
 
 If a conversation is missing:
 
 1. Run `aims bridge` from the affected environment and compare the actual transcript paths.
 2. Check that the selected T3 connection scans the intended CLI home and is enabled.
 3. Check the profile's sharing mode. `settings`, `none`, and excluded history intentionally keep conversations apart.
-4. Refresh T3's import scan. Its scanner has file/size/time budgets and may omit worktree projects, archived sessions or large transcripts. An app's import limits cannot be fixed by copying logins or redirecting all its state.
+4. Check [T3's import limits](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/welcome-page.md#import-limits). T3 0.1.17 imports conversations of the last 30 days, up to 100 per project at a time, with at most 200 messages each. Import again for the next 100. Archived Codex sessions are left out. An app's import limits cannot be fixed by copying logins or redirecting all its state.
 5. Finish and close the conversation in the other app before resuming it; keep writer locks intact.
 
 Do not copy `auth.json`, `.credentials.json`, keychain entries, or managed T3 tokens between homes. Refresh tokens rotate; duplicated credentials can invalidate each other. Share the **same login home** when both applications should use a CLI account, or use separate independently authenticated logins. Do not link a managed shadow's auth or daemon sockets into an aims profile.
