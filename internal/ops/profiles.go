@@ -192,8 +192,10 @@ func checkCustomDir(c *config.Config, a tool.Adapter, dir string) (string, error
 // Removed describes a removed profile. LogoutErr is set when logging out
 // before a purge failed; registration and files are kept for retry.
 type Removed struct {
-	Dir       string
-	Purged    bool
+	Dir    string
+	Purged bool
+	// Kept are the links a purge left in Dir (tool.Layout.StoredPaths).
+	Kept      []string
 	Reports   []links.Report
 	LogoutErr error
 }
@@ -318,6 +320,11 @@ func removeProfile(ctx context.Context, a tool.Adapter, name string, purge, forc
 				return err
 			}
 			if err := os.RemoveAll(out.Dir); err != nil {
+				return err
+			}
+			layout := a.Layout()
+			shared := slices.DeleteFunc(slices.Clone(layout.StoredPaths), profiles.Private(p, layout))
+			if out.Kept, err = links.LinkOnly(cfg.EnsureHub(a.ID()), out.Dir, shared); err != nil {
 				return err
 			}
 		}

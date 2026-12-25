@@ -54,6 +54,7 @@ func (*Adapter) Layout() tool.Layout {
 		SharedDirs:      []string{"sessions", "archived_sessions", "prompts", "skills", "thread-writer-locks", ".hook-trust", "plugins", "memories"},
 		SharedFiles:     []string{"history.jsonl", "session_index.jsonl"},
 		LockDirs:        []string{"thread-writer-locks"},
+		StoredPaths:     []string{"archived_sessions", "sessions"},
 		StateEnv:        "CODEX_SQLITE_HOME",
 		Disposable:      []tool.Entry{{Pattern: regexp.MustCompile(`^(thread_history|turn_metadata|logs)_\d+\.sqlite$`)}},
 		History:         append(tool.Names("sessions", "archived_sessions", "history.jsonl", "memories", "session_index.jsonl", "thread-writer-locks"), tool.Entry{Pattern: regexp.MustCompile(`\.sqlite$`)}),

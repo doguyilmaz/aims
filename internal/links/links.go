@@ -993,6 +993,27 @@ func sameEntryTarget(path, expected string) bool {
 	return false
 }
 
+// LinkOnly makes dir a folder that holds nothing but links to the hub's
+// folders among names, and returns the ones it linked. dir is not created
+// when there are none.
+func LinkOnly(hub, dir string, names []string) ([]string, error) {
+	var out []string
+	for _, name := range names {
+		target := filepath.Join(hub, name)
+		if fi := fsx.Stat(target); fi == nil || !fi.IsDir() {
+			continue
+		}
+		if err := fsx.MkdirAllPrivate(dir); err != nil {
+			return out, err
+		}
+		if err := makeLink(target, filepath.Join(dir, name), true); err != nil {
+			return out, err
+		}
+		out = append(out, name)
+	}
+	return out, nil
+}
+
 // RemoveLinks deletes the links in dir without following them into the hub.
 func RemoveLinks(dir string) error {
 	var errs []error
