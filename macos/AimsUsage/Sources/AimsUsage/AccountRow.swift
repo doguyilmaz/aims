@@ -16,12 +16,13 @@ struct AccountRow: View {
     private var capabilities: AccountCapabilities { AccountCapabilities(tool) }
     var body: some View {
         let verified = accounts.verification(tool.tool, account)
+        let loginEnd = account.loginEnd(at: .now)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 identity(confirmed: verified?.match == true && verified?.error == nil)
                 Spacer(minLength: 4)
                 AccountStatusLabel(status: status)
-                if status == .needsLogin, capabilities.allows(.login) {
+                if status == .needsLogin || loginEnd != nil, capabilities.allows(.login) {
                     Button("Log in") {
                         Task { _ = await accounts.openLogin(tool.tool, account.name) }
                     }
@@ -32,6 +33,14 @@ struct AccountRow: View {
                 actions
             }
             .disabled(accounts.isBusy(tool.tool, account.name))
+            if let loginEnd {
+                Label(
+                    "Login ends \(loginEnd.formatted(.dateTime.day().month(.abbreviated).hour().minute()))",
+                    systemImage: "key.fill"
+                )
+                .font(.callout).foregroundStyle(.orange)
+                .help("Only a new login extends it.")
+            }
             if let verified, !verified.match || verified.error != nil { verificationWarning(verified) }
             if let error = accounts.changeErrors[key] {
                 Label(error, systemImage: "exclamationmark.triangle")

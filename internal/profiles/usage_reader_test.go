@@ -309,3 +309,23 @@ func TestClaudeUsage429BackoffAndRecovery(t *testing.T) {
 		t.Fatalf("backoff did not restart at five minutes: %+v", ps)
 	}
 }
+
+// The end of a login comes with each usage read, a failed one too, and goes
+// with the registration it was read for.
+func TestUsageReadKeepsTheLoginsEnd(t *testing.T) {
+	cfg, adapter := setup(t)
+	ends := now.Add(24 * time.Hour).UTC()
+	a := &passiveUsageReader{Adapter: adapter, result: tool.Probe{Status: tool.ProbeError, UsageError: "expired", LoginEnds: ends}}
+	if _, err := ReadUsage(t.Context(), cfg, a, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.LoadStateFor(cfg).Get(a.ID(), "a").LoginEnds; !got.Equal(ends) {
+		t.Fatalf("login ends %v, want %v", got, ends)
+	}
+	if err := RecordLogin(a.ID(), "a", tool.Account{Email: "new@example.test"}, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.LoadStateFor(cfg).Get(a.ID(), "a").LoginEnds; !got.IsZero() {
+		t.Fatalf("a new login kept the old one's end: %v", got)
+	}
+}

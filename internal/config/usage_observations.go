@@ -35,6 +35,7 @@ type usageObservation struct {
 	AttemptedAt     time.Time `json:"attemptedAt"`
 	RestUntil       time.Time `json:"restUntil,omitzero"`
 	RateLimits      int       `json:"rateLimits,omitempty"`
+	LoginEnds       time.Time `json:"loginEnds,omitzero"`
 }
 
 // CaptureUsageAccount captures both negative identity fences from one raw state
@@ -160,7 +161,7 @@ func CommitUsageObservation(before *Config, id tool.ID, name string, account *Ac
 				Generation: now.Generation, CreatedAt: now.CreatedAt, Account: state.Account,
 				BindingSet: true, Binding: binding, BindingRevision: bindingRevision,
 				Usage: state.Usage, Error: state.UsageError, AttemptedAt: state.UsageAttemptedAt,
-				RestUntil: state.UsageRestUntil, RateLimits: state.UsageRateLimits,
+				RestUntil: state.UsageRestUntil, RateLimits: state.UsageRateLimits, LoginEnds: state.LoginEnds,
 			}
 			for toolID, entries := range cache.Profiles {
 				for label, entry := range entries {
@@ -202,7 +203,7 @@ func overlayUsageObservations(cfg *Config, state, raw State) error {
 			ps := state.Get(id, name)
 			ps.Generation = p.Generation
 			state[id][name] = ps
-			ps.UsageReadAt = entry.AttemptedAt
+			ps.UsageReadAt, ps.LoginEnds = entry.AttemptedAt, entry.LoginEnds
 			if id == "claude" {
 				ps.UsageRestUntil = entry.RestUntil
 				ps.UsageRateLimits = entry.RateLimits

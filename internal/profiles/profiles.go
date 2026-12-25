@@ -959,6 +959,7 @@ func readUsage(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 	if err := config.CommitUsageObservation(cfg, id, name, binding, revision, func(ps *config.ProfileState) {
 		before := ps.Usage
 		applyObservation(ps, p)
+		ps.LoginEnds = p.LoginEnds
 		if id == "claude" {
 			if p.UsageRateLimited {
 				ps.UsageRateLimits = min(3, max(0, ps.UsageRateLimits)) + 1

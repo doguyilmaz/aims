@@ -250,6 +250,12 @@ Codex renews without a request to the model (its app server reads the account wi
 
 It records your `PATH` so the background run finds `claude` and `codex`. `aims setup --keepalive` and `aims init --integrations keepalive` do the same as `on`, `aims doctor` reports whether it is on, and `aims clean` removes it. A login that has lapsed needs `aims login <tool> <profile>`.
 
+A Claude Code login also has an end date that no renewal moves; only a new login does. Three days before it, `aims status`, `aims doctor --logins`, `aims keepalive` and the macOS app say when it ends:
+
+```text
+→ claude/work's login ends by Sat 08:59  aims login claude work
+```
+
 ## Holding an account
 
 To keep an account out of rotation without logging it out, for example a work login you only want to use on purpose:

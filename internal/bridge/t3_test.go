@@ -225,7 +225,8 @@ func TestT3DefaultClaudeDistinguishesInheritedAndLegacyEmptyHomes(t *testing.T) 
 }
 
 // A connection an older aims wrote lacks the answer to Claude's question about
-// another account's conversation: it stays valid, and the check points it out.
+// another account's conversation. It stays valid, and the check says nothing:
+// Claude Code never asks an app that drives it through stream-json.
 func TestT3AnswersOtherAccountQuestion(t *testing.T) {
 	const key = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
 	cfg := setup(t)
@@ -248,7 +249,7 @@ func TestT3AnswersOtherAccountQuestion(t *testing.T) {
 		t.Fatalf("older connection refused: %+v %v", p, err)
 	}
 	p.CheckIntegrations(cfg)
-	if !strings.Contains(strings.Join(p.Warnings, " "), "inherits "+key) {
+	if strings.Contains(strings.Join(p.Warnings, " "), key) {
 		t.Fatalf("warnings = %v", p.Warnings)
 	}
 

@@ -139,6 +139,8 @@ type KeepAliveResult struct {
 	// Expires is when the access token runs out (zero when unknown or when
 	// the profile is not logged in).
 	Expires time.Time
+	// Ends is when the login itself ends; the keepalive cannot move it.
+	Ends time.Time
 	// LoggedIn is nil when it cannot be told offline.
 	LoggedIn *bool
 }
@@ -157,7 +159,7 @@ func KeepAlive(ctx context.Context) ([]KeepAliveResult, error) {
 		}
 		for _, n := range cfg.Tools[a.ID()].Order {
 			p, acct, renewed := profiles.KeepAlive(ctx, cfg, a, n)
-			out = append(out, KeepAliveResult{Tool: a.ID(), Profile: n, Renewed: renewed, Probe: p, Expires: acct.Expires, LoggedIn: acct.LoggedIn})
+			out = append(out, KeepAliveResult{Tool: a.ID(), Profile: n, Renewed: renewed, Probe: p, Expires: acct.Expires, Ends: acct.Ends, LoggedIn: acct.LoggedIn})
 		}
 	}
 	_, err = meter.Refresh(ctx)

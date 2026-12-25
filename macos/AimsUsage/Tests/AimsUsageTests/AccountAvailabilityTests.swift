@@ -13,6 +13,19 @@ import UsageCore
     #expect(try availability(["usable": false]).text == "Not checked yet")
 }
 
+@Test @MainActor func accountTellsAboutASignInThatEndsSoonWhileItStillWorks() throws {
+    let now = Date(timeIntervalSince1970: 0)
+    func end(_ days: Double, _ values: [String: Any] = [:]) throws -> Date? {
+        let date = now.addingTimeInterval(days * 86_400)
+        return try account(["loginEndsAt": date.ISO8601Format()].merging(values) { _, new in new }).loginEnd(at: now)
+    }
+    #expect(try end(2) == now.addingTimeInterval(2 * 86_400))
+    #expect(try end(2, ["held": true, "usable": false]) != nil)
+    #expect(try end(4) == nil && end(-1) == nil)
+    #expect(try end(2, ["needsLogin": true]) == nil && end(2, ["loggedIn": false]) == nil)
+    #expect(try account([:]).loginEnd(at: now) == nil)
+}
+
 @Test @MainActor func limitedAccountShowsAFutureResetAndKeepsTheReason() throws {
     let now = Date(timeIntervalSince1970: 0)
     let reset = now.addingTimeInterval(3600)
@@ -43,9 +56,13 @@ import UsageCore
 @MainActor private func availability(
     _ values: [String: Any] = [:], now: Date = .now
 ) throws -> AccountAvailability {
+    try AccountAvailability(account(values), now: now)
+}
+
+private func account(_ values: [String: Any]) throws -> AccountStatus {
     var fields: [String: Any] = ["name": "work", "active": false, "pinned": false, "dir": "/tmp", "usable": true]
     fields.merge(values) { _, new in new }
     let tool: [String: Any] = ["tool": "claude", "title": "Claude", "installed": true, "profiles": [fields]]
     let data = try JSONSerialization.data(withJSONObject: [tool])
-    return try AccountAvailability(#require(ToolAccounts.decode(data).first?.profiles.first), now: now)
+    return try #require(ToolAccounts.decode(data).first?.profiles.first)
 }

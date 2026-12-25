@@ -1,5 +1,5 @@
 enum UsageControlIcon {
-    case close, pin, pinned, refresh, settings, overview, more, usage, info, warning, bankedReset, reminder, trash
+    case close, pin, pinned, refresh, settings, overview, more, usage, info, warning, signIn, bankedReset, reminder, trash
 
     var symbol: String {
         switch self {
@@ -13,6 +13,7 @@ enum UsageControlIcon {
         case .usage: "chart.bar"
         case .info: "info.circle"
         case .warning: "exclamationmark.circle"
+        case .signIn: "key.fill"
         case .bankedReset: "arrow.counterclockwise.circle"
         case .reminder: "bell.fill"
         case .trash: "trash"

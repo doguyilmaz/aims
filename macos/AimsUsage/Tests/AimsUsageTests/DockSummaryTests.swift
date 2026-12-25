@@ -179,7 +179,7 @@ private let codexAtWeeklyLimit = #"""
             deadlines: [
                 ResetDeadline(
                     id: "x", providerID: "codex", rowID: "work", title: "Full reset",
-                    date: now.addingTimeInterval(seconds), banked: true)
+                    date: now.addingTimeInterval(seconds), kind: .banked)
             ], providerID: "codex", account: .all, now: now, thresholds: thresholds)?.tone
     }
     #expect(tone(7 * 86_400) == nil)
@@ -251,12 +251,34 @@ private let codexAtWeeklyLimit = #"""
     #expect(summary.resetAlert == nil && summary.deadlineNote == nil && summary.badge == nil)
 }
 
+@Test @MainActor func aSignInEndHasItsOwnThresholdsAndHidesNoOtherDeadline() throws {
+    let snapshot = try UsageSnapshot.decode(Data(codexAtWeeklyLimit.utf8))
+    let now = snapshot.generatedAt
+    func summary(_ days: Double, _ others: [ResetDeadline] = []) -> DockSummary {
+        let end = ResetDeadline(
+            id: "login:codex/personal", providerID: "codex", rowID: "personal", title: "Sign-in ends",
+            date: now.addingTimeInterval(days * 86_400), kind: .signIn)
+        return DockSummary(
+            provider: snapshot.providers[0], now: now, account: .account("personal"), deadlines: [end] + others,
+            resetThresholds: DockResetThresholds(yellowDays: 30, redDays: 20))
+    }
+    #expect(summary(3).resetAlert == nil)
+    #expect(summary(5, snapshot.resetDeadlines).resetAlert?.deadline.kind == .banked)
+    let soon = try #require(summary(2, snapshot.resetDeadlines).resetAlert)
+    #expect(soon.deadline.kind == .signIn && soon.tone == .warning)
+    #expect(DockResetBadge(alert: soon, mini: false).symbol == "key.fill")
+    #expect(soon.note(now: now).hasPrefix("Sign-in ends ") && soon.note(now: now).hasSuffix(" (2d 0h)"))
+    #expect(summary(0.5).resetAlert?.tone == .critical)
+    let text = ResetReminderNotifier.text(soon.deadline, provider: "Codex", left: "in 2 days")
+    #expect(text.title == "Codex sign-in ends in 2 days" && text.body.hasPrefix("personal · "))
+}
+
 @Test @MainActor func remindersUseABellAndTheSameThresholds() throws {
     let snapshot = try UsageSnapshot.decode(Data(codexAtWeeklyLimit.utf8))
     let now = snapshot.generatedAt
     let reminder = ResetDeadline(
         id: "custom:r", providerID: "codex", rowID: "work", title: "Switch plan",
-        date: now.addingTimeInterval(86_400), banked: false)
+        date: now.addingTimeInterval(86_400), kind: .reminder)
     let summary = DockSummary(
         provider: snapshot.providers[0], now: now, account: .account("work"),
         deadlines: [reminder] + snapshot.resetDeadlines)
@@ -267,7 +289,7 @@ private let codexAtWeeklyLimit = #"""
     #expect(alert.note(now: now).hasSuffix(" (1d 0h)"))
     let far = ResetDeadline(
         id: "custom:f", providerID: "codex", rowID: "work", title: "Switch plan",
-        date: now.addingTimeInterval(8 * 86_400), banked: false)
+        date: now.addingTimeInterval(8 * 86_400), kind: .reminder)
     #expect(
         DockSummary(provider: snapshot.providers[0], now: now, account: .account("work"), deadlines: [far]).resetAlert
             == nil)

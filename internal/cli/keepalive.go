@@ -105,4 +105,8 @@ func reportKeepAlive(r ops.KeepAliveResult) {
 	default:
 		ui.Info("%s: fresh for %s", who, profiles.Duration(time.Until(r.Expires)))
 	}
+	if (r.LoggedIn == nil || *r.LoggedIn) && r.Probe.Status != tool.ProbeLogin && tool.LoginEndsSoon(r.Ends, time.Now()) {
+		ui.Warn("%s: the login ends %s and cannot be renewed in the background", who, ops.LoginEnd(r.Ends))
+		ui.Hint("aims login %s %s", r.Tool, r.Profile)
+	}
 }

@@ -18,6 +18,8 @@ public struct UsageRow: Decodable, Identifiable, Sendable {
     /// The named account of a meter reading, when the CLI reports one.
     public let profile: String?
     public let orderBlocked: Bool?
+    /// When the sign-in ends for good, when the CLI knows it.
+    public let loginEndsAt: Date?
     /// The models that share these windows, when the CLI names them.
     public let models: [String]?
 

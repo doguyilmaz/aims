@@ -95,7 +95,7 @@ In **Providers → Order**, choose **Least remaining**, **Most remaining** or **
 
 ## Accounts
 
-In **Settings → Accounts → Profiles**, search by provider, name or email. **Needs attention** filters for sign-in, identity, verification and update issues.
+In **Settings → Accounts → Profiles**, search by provider, name or email. **Needs attention** filters for sign-in, identity, verification and update issues, and for logins that end within 3 days.
 
 | Task | Control |
 | --- | --- |
@@ -131,12 +131,12 @@ The app reads `aims sessions --json` locally on open and every 15 seconds while 
 See the [overview and provider panels](#menu-bar-and-provider-details) for examples.
 
 - **Refresh** reads quotas without a model prompt. In provider details it refreshes that provider only.
-- **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset or reminder that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
+- **Badges** on a Dock indicator say what it needs: sign in, update the provider CLI, a failed read, an older cached reading, or a banked reset, reminder or login end that is close. A letter marks the account it shows. See [Dock badges](#dock-badges).
 - **12 min ago** beside a provider in the Overview, and at the bottom of its Dock panel, is the age of its oldest reading. It turns orange when a check is overdue.
 - **Shared limits**: hover over an Antigravity group's name, or select its ⓘ, to see which models draw from it.
 - **Reset passed** means the period ended. The old percentage is replaced by “—” until a new reading arrives; the app does not assume zero.
 - **Banked resets** are reported inventory. The app does not redeem them or buy credits.
-- **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due. The Dock flags them on the indicator once they are close.
+- **Reminders** arrive 7, 3 and 1 days before a banked reset expires or a custom reminder (added from More) is due, and 3 days and 1 day before a Claude login ends. The Dock flags them on the indicator once they are close.
 - **Trend lines** show the last 14 days once a window has two readings in the [local usage history](../usage-data#usage-history). Pin a provider in the Standard Dock to see trends beside the percentage when space allows. Move the pointer along a line to see a recorded date, time and percentage in the footer. Move away to see the data age again. Mini and unpinned panels keep the simpler layout.
 
 With automatic refresh on, the app reloads the local cache every minute and asks aims to check providers that are due. Aims checks Codex, Kiro, Grok and OpenCode at most every 2 minutes, each Claude account every 5 minutes, and Antigravity every 15 minutes. Live Claude sessions also update the cache as you work. Failed bulk refreshes back off up to 10 minutes. Settings shows the intervals for installed providers and lets you switch to manual refresh only.
@@ -156,6 +156,8 @@ In the Orbit layout, a reset icon sits at the top left of an indicator, the acco
 | {{< dock-badge reset-credit-red "Red banked reset icon at the top left" >}} | Red | A banked reset credit expires in less than the red threshold (3 days by default). | Use it soon or it is lost. |
 | {{< dock-badge reminder-yellow "Yellow bell at the top left" >}} | Yellow | A custom reset reminder is due in less than the yellow threshold. | Check the reminder in More. |
 | {{< dock-badge reminder-red "Red bell at the top left" >}} | Red | A custom reset reminder is due in less than the red threshold. | Act on it or remove it in More. |
+| {{< dock-badge sign-in-ends-yellow "Yellow key at the top left" >}} | Yellow | An account's login ends in less than 3 days. | Log in again in **Settings → Accounts**. |
+| {{< dock-badge sign-in-ends-red "Red key at the top left" >}} | Red | An account's login ends in less than a day. | Log in again now to keep using the account. |
 | {{< dock-badge account "Letter W at the top right" >}} | Provider colour ring | The letter identifies the account or pool shown, including one Aims picks under **All**. | Right-click to choose another account or All. |
 | {{< dock-badge sign-in "Red person badge at the bottom right" >}} | Red | An account's login expired. | Sign in again in the provider's CLI, then Refresh. |
 | {{< dock-badge update "Blue arrow badge at the bottom right" >}} | Blue | The provider CLI is too old to report usage. | Update the provider CLI. |

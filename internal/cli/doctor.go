@@ -174,6 +174,9 @@ func newDoctorCmd(version string) *cobra.Command {
 						if strings.Contains(strings.Join(ev.Problems(), ","), "login") {
 							fix1("aims login " + string(id) + " " + name)
 						}
+					case tool.LoginEndsSoon(ev.Account.Ends, config.Now()):
+						bad("%s: the login ends %s", label, ops.LoginEnd(ev.Account.Ends))
+						fix1("aims login " + string(id) + " " + name)
 					case ev.Held:
 						ok("%s %s", label, s.Dim.Render(profiles.OnHold))
 					default:

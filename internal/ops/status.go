@@ -51,6 +51,8 @@ type ProfileStatus struct {
 	SameAs string `json:"sameAs,omitempty"`
 	// Relogin is NeedsLogin for JSON readers: the profile has to log in again.
 	Relogin bool `json:"needsLogin,omitempty"`
+	// LoginEnds is when the login ends unless the account logs in again.
+	LoginEnds time.Time `json:"loginEndsAt,omitzero"`
 	// Verified is what the provider said about the login (aims status --verify).
 	Verified *Verified `json:"verified,omitempty"`
 	// Thresholds are the usage percentages at which aims treats the
@@ -187,7 +189,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 			Email: ev.Account.Email, Plan: ev.Account.Plan, Method: ev.Account.Method,
 			LoggedIn: ev.Account.LoggedIn, Stale: ev.Account.Stale, Usable: ev.Usable, Reasons: ev.Reasons,
 			ReadyAt: ev.ReadyAt, LastUsed: ps.LastUsedAt, Thresholds: cfg.Thresholds(id, ev.Name), Held: ev.Held,
-			OwnThresholds: config.Thresholds{Short: p.Threshold, Weekly: p.WeeklyThreshold},
+			OwnThresholds: config.Thresholds{Short: p.Threshold, Weekly: p.WeeklyThreshold}, LoginEnds: ev.Account.Ends,
 		}
 		if ps.Account != nil {
 			if row.Email == "" {

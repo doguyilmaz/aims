@@ -31,10 +31,10 @@ import Testing
     let current = #""observedAt":"2026-12-03T00:00:00Z""#
     let stale = #""observedAt":"2026-12-02T20:00:00Z""#
     let usage = #"{"id":"work","name":"work",\#(current),"windows":[{"label":"7d","pct":42}]}"#
-    func deadline(days: Double, banked: Bool) -> ResetDeadline {
+    func deadline(days: Double, kind: ResetDeadline.Kind) -> ResetDeadline {
         ResetDeadline(
             id: "x", providerID: "codex", rowID: "work", title: "Full reset",
-            date: now.addingTimeInterval(days * 86_400), banked: banked)
+            date: now.addingTimeInterval(days * 86_400), kind: kind)
     }
 
     let renders:
@@ -43,10 +43,12 @@ import Testing
             deadlines: [ResetDeadline]
         )] = [
             ("normal", try provider(usage), .all, .standard, []),
-            ("reset-credit-yellow", try provider(usage), .all, .standard, [deadline(days: 5, banked: true)]),
-            ("reset-credit-red", try provider(usage), .all, .standard, [deadline(days: 1, banked: true)]),
-            ("reminder-yellow", try provider(usage), .all, .standard, [deadline(days: 5, banked: false)]),
-            ("reminder-red", try provider(usage), .all, .standard, [deadline(days: 1, banked: false)]),
+            ("reset-credit-yellow", try provider(usage), .all, .standard, [deadline(days: 5, kind: .banked)]),
+            ("reset-credit-red", try provider(usage), .all, .standard, [deadline(days: 1, kind: .banked)]),
+            ("reminder-yellow", try provider(usage), .all, .standard, [deadline(days: 5, kind: .reminder)]),
+            ("reminder-red", try provider(usage), .all, .standard, [deadline(days: 1, kind: .reminder)]),
+            ("sign-in-ends-yellow", try provider(usage), .all, .standard, [deadline(days: 2, kind: .signIn)]),
+            ("sign-in-ends-red", try provider(usage), .all, .standard, [deadline(days: 0.5, kind: .signIn)]),
             (
                 "sign-in",
                 try provider(

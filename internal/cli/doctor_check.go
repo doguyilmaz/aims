@@ -403,6 +403,10 @@ func doctorLoginChecks(ctx context.Context, cfg *config.Config, a tool.Adapter) 
 			check.Command = "aims login " + id + " " + ev.Name
 		}
 		checks = append(checks, check)
+		if check.Status != "fail" && tool.LoginEndsSoon(ev.Account.Ends, config.Now()) {
+			checks = append(checks, doctorCheck{ID: key + "/login-end", Status: "warn",
+				Message: key + ": login ends " + ops.LoginEnd(ev.Account.Ends), Command: "aims login " + id + " " + ev.Name})
+		}
 	}
 	for _, names := range duplicateAccounts(evaluations) {
 		var accounts []string

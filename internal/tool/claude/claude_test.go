@@ -3,9 +3,11 @@ package claude
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tidwall/gjson"
 
@@ -194,5 +196,37 @@ func TestTextAnswerIsNotAnError(t *testing.T) {
 	feed(an, "A 429 means you hit a rate limit.", "Back off and retry.", "Or ask for a higher quota exceeded threshold.")
 	if an.ErrorText() != "" {
 		t.Fatalf("answer read as an error: %q", an.ErrorText())
+	}
+}
+
+// The login itself ends at refreshTokenExpiresAt. It still works until the
+// access token it last gave out has run out too.
+func TestAccountLoginEnd(t *testing.T) {
+	home := testutil.Sandbox(t)
+	dir := filepath.Join(home, "p")
+	h := tool.Home{Dir: dir, EnvValue: dir}
+	now := time.Now()
+	for _, c := range []struct {
+		name            string
+		access, refresh time.Duration
+		loggedIn        bool
+		usage           tool.ProbeStatus
+	}{
+		{"renewable", -time.Hour, 24 * time.Hour, true, tool.ProbeError},
+		{"last access token", time.Hour, -time.Minute, true, ""},
+		{"over", -time.Minute, -time.Minute, false, tool.ProbeLogin},
+	} {
+		ends := now.Add(c.refresh).Truncate(time.Millisecond)
+		testutil.Write(t, filepath.Join(dir, ".credentials.json"), fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%d,"refreshTokenExpiresAt":%d}}`,
+			now.Add(c.access).UnixMilli(), ends.UnixMilli()))
+		if acct := New().Account(t.Context(), h); acct.LoggedIn == nil || *acct.LoggedIn != c.loggedIn || !acct.Ends.Equal(ends) {
+			t.Errorf("%s: %+v", c.name, acct)
+		}
+		if c.usage == "" {
+			continue // would ask the network
+		}
+		if p := New().Usage(t.Context(), h); p.Status != c.usage || !p.LoginEnds.Equal(ends) {
+			t.Errorf("%s: usage %+v", c.name, p)
+		}
 	}
 }

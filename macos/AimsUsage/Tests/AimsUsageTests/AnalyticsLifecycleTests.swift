@@ -160,7 +160,7 @@ import Testing
     let delivery = ResetDelivery()
     let day: TimeInterval = 86_400
     let deadline = ResetDeadline(id: "credit", providerID: "codex", rowID: "fixture", title: "Test",
-                                 date: now.addingTimeInterval(2 * day), banked: true)
+                                 date: now.addingTimeInterval(2 * day), kind: .banked)
     var sent: Set<String> = []
     var permission = false
     var accepted: [String] = []
@@ -200,7 +200,7 @@ import Testing
     let now = Date()
     let delivery = ResetDelivery()
     let deadline = ResetDeadline(id: "custom", providerID: "claude", rowID: "fixture", title: "Test",
-                                 date: now.addingTimeInterval(3600), banked: false)
+                                 date: now.addingTimeInterval(3600), kind: .reminder)
     var sent: Set<String> = []
     var attempts = 0
     for _ in 0..<3 {

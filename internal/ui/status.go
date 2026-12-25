@@ -195,7 +195,7 @@ func Verified(s *Styles, provider string, p ops.ProfileStatus) string {
 
 // Next is the command that fixes a profile's problem, or "".
 func Next(id tool.ID, p ops.ProfileStatus) string {
-	if p.NeedsLogin() {
+	if p.NeedsLogin() || p.LoginEndsSoon() {
 		return "aims login " + string(id) + " " + p.Name
 	}
 	return ""
@@ -461,6 +461,9 @@ func PlainStatus(report []ops.ToolStatus) string {
 				if !slices.ContainsFunc(p.Reasons, func(r string) bool { return strings.HasPrefix(r, w.Label+" at ") }) {
 					fmt.Fprintf(&b, ", %s %.0f%%", w.Label, w.Percent)
 				}
+			}
+			if p.LoginEndsSoon() {
+				fmt.Fprintf(&b, "; its login ends %s, then it needs: aims login %s %s", ops.LoginEnd(p.LoginEnds), t.ID, p.Name)
 			}
 			if p.StandsIn != "" {
 				fmt.Fprintf(&b, "; new sessions use it while %s cannot be used", p.StandsIn)

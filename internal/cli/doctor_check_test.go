@@ -3,12 +3,14 @@ package cli
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
@@ -313,5 +315,48 @@ func TestDoctorReportsCachedNativeSignIn(t *testing.T) {
 				t.Error("doctor check wrote to the filesystem")
 			}
 		})
+	}
+}
+
+// A login that still works but ends soon is its own check, next to the one
+// that says the profile is logged in.
+func TestDoctorWarnsBeforeALoginEnds(t *testing.T) {
+	home := testutil.Sandbox(t)
+	testutil.Fakes(t)
+	if _, err := config.Update(func(c *config.Config) error {
+		c.Tools["claude"].Profiles["work"] = &config.Profile{Share: config.ShareNone}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, c := range []struct {
+		left time.Duration
+		want bool
+	}{{24 * time.Hour, true}, {30 * 24 * time.Hour, false}} {
+		testutil.Write(t, filepath.Join(home, ".aims", "profiles", "claude", "work", ".credentials.json"),
+			fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%d,"refreshTokenExpiresAt":%d}}`,
+				now.Add(time.Hour).UnixMilli(), now.Add(c.left).UnixMilli()))
+		cmd := newRoot("1.2.3")
+		var out strings.Builder
+		cmd.SetOut(&out)
+		cmd.SetArgs([]string{"doctor", "--json", "--logins"})
+		_ = cmd.Execute()
+		var report doctorReport
+		if err := json.Unmarshal([]byte(out.String()), &report); err != nil {
+			t.Fatalf("decode report: %v", err)
+		}
+		found := false
+		for _, check := range report.Checks {
+			if check.ID == "claude/work/login" && check.Status != "ok" {
+				t.Errorf("login check: %+v", check)
+			}
+			if check.ID == "claude/work/login-end" {
+				found = check.Status == "warn" && check.Command == "aims login claude work"
+			}
+		}
+		if found != c.want {
+			t.Errorf("%s left: warned = %t\n%s", c.left, found, out.String())
+		}
 	}
 }

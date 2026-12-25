@@ -49,9 +49,11 @@ type ProfileState struct {
 	UsageReadAt      time.Time `json:"-"`
 	UsageRateLimits  int       `json:"-"`
 	UsageRateLimited bool      `json:"-"`
-	Account          *Account  `json:"account,omitempty"`
-	AccountRevision  string    `json:"accountRevision,omitempty"`
-	LastUsedAt       time.Time `json:"lastUsedAt,omitzero"`
+	// LoginEnds is when the login ended or will end, as the last usage read saw it.
+	LoginEnds       time.Time `json:"-"`
+	Account         *Account  `json:"account,omitempty"`
+	AccountRevision string    `json:"accountRevision,omitempty"`
+	LastUsedAt      time.Time `json:"lastUsedAt,omitzero"`
 }
 
 // State is ~/.aims/state.json.

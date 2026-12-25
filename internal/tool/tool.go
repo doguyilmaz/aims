@@ -421,6 +421,18 @@ type Account struct {
 	// Expires is when the login's access token runs out; the tool renews it
 	// on its next request after that. Zero when unknown.
 	Expires time.Time
+	// Ends is when the login itself ends at the latest. Renewing the access
+	// token does not move it; only a new login does. Zero when unknown.
+	Ends time.Time
+}
+
+// LoginNotice is how long before a login ends aims says so, as Claude Code does.
+const LoginNotice = 3 * 24 * time.Hour
+
+// LoginEndsSoon reports whether a login ending at ends has to be renewed by
+// hand now. A zero time is an unknown end.
+func LoginEndsSoon(ends, now time.Time) bool {
+	return !ends.IsZero() && ends.Sub(now) < LoginNotice
 }
 
 // Known reports a definite login state.
@@ -502,6 +514,8 @@ type Probe struct {
 	UsageRateLimited bool
 	// UsageRest is how long the provider asked not to be asked again.
 	UsageRest time.Duration
+	// LoginEnds is Account.Ends, when the reader saw the login.
+	LoginEnds time.Time
 }
 
 // Identity is the account a provider says a login belongs to.
