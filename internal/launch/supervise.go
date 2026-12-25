@@ -422,6 +422,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					why += "; continuing this conversation on " + next
 				case pick.Soonest != "" && !halted.waitsFor(pick):
 					halted.wake, halted.told = &pick, false
+				case pick.Soonest == "" && len(pick.Skipped) > 0 && halted.wake != nil:
+					// The awaited account is out: on hold, or its login died.
+					halted.wake, halted.told = nil, false
 				}
 				checked = time.Now()
 			}
@@ -531,7 +534,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				moveWhy = profiles.MoveAsked
 				delete(avoid, asked)
 				held, asked, chosen = asked, "", ""
-			case wake != nil && !config.Now().Before(wake.ReadyAt.Add(wakeAfter)):
+			case wake != nil && !halted.retry && !config.Now().Before(wake.ReadyAt.Add(wakeAfter)):
 				next, prompt = wake.Soonest, handoff.ContinuePrompt
 				moveWhy = profiles.MoveLimit
 				why = wake.Soonest + "'s limit has reset; continuing this conversation"
