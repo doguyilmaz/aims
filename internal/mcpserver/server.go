@@ -405,7 +405,35 @@ func (l *limited) Write(p []byte) (int, error) {
 
 func (l *limited) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.buf.String() }
 
-func runTool(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, any, error) {
+// progressEvery is far below the 30 minutes after which Claude Code gives up
+// on a call that says nothing.
+var progressEvery = time.Minute
+
+// progress tells the client that the call still runs, if it asked to be told,
+// until stop. No notification may follow the call's result.
+func progress(ctx context.Context, req *mcp.CallToolRequest) (stop func()) {
+	token := req.Params.GetProgressToken()
+	if token == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		tick := time.NewTicker(progressEvery)
+		defer tick.Stop()
+		for n := 1; ; n++ {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				_ = req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: token, Progress: float64(n), Message: "still running"})
+			}
+		}
+	})
+	return func() { cancel(); wg.Wait() }
+}
+
+func runTool(ctx context.Context, req *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, any, error) {
 	a, err := adapter(in.Tool, true)
 	if err != nil {
 		return fail(err)
@@ -422,6 +450,7 @@ func runTool(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallTo
 	}
 	timeout = min(timeout, ops.MaxRun)
 	out, errOut := &limited{n: 64 << 10}, &limited{n: 16 << 10}
+	defer progress(ctx, req)()
 	res, err := launch.Run(ctx, launch.Options{
 		Tool:     a,
 		Profile:  in.Profile,
