@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/doguyilmaz/aims/internal/config"
 )
 
 func TestParseAgy(t *testing.T) {
@@ -63,6 +65,25 @@ func TestParseOpenCode(t *testing.T) {
 	}
 	if !row.Windows[0].ResetsAt.Equal(time.Unix(1793491200, 0)) {
 		t.Errorf("resets %v", row.Windows[0].ResetsAt)
+	}
+}
+
+// The window ID keys the usage history, so it stays "rolling".
+func TestOpenCodeGoCallsItsRollingWindowFiveHours(t *testing.T) {
+	r := parseOpenCode([]byte(`{"data":{"workspace":{"name":"Acme"},"budgets":[],"go":{
+		"rolling":{"percent":60,"limited":false,"resetsAt":4070908800000},
+		"weekly":{"percent":12,"limited":false,"resetsAt":4070908800000},
+		"monthly":{"percent":5,"limited":false,"resetsAt":4070908800000}}}}`))
+	if len(r.Rows) != 1 || len(r.Rows[0].Windows) != 3 {
+		t.Fatalf("%+v", r)
+	}
+	for i, want := range [][2]string{{"rolling", "5h"}, {"7d", "7d"}, {"month", "month"}} {
+		if w := r.Rows[0].Windows[i]; w.ID != want[0] || w.Label != want[1] {
+			t.Errorf("window %d = %q %q, want %q", i, w.ID, w.Label, want)
+		}
+	}
+	if full := r.Rows[0].Spent(config.Thresholds{Short: 50, Weekly: 95}); len(full) != 1 || full[0].Label != "5h" {
+		t.Errorf("the short threshold does not apply to the five-hour window: %+v", full)
 	}
 }
 

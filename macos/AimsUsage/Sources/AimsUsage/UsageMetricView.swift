@@ -98,7 +98,7 @@ enum WindowText {
         switch window.label {
         case "month": "Monthly"
         case "budget": "Budget"
-        case "rolling": "Rolling"
+        case "rolling": "5h"
         default: window.label
         }
     }

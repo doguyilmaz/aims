@@ -81,14 +81,15 @@ func parseOpenCode(raw []byte) Reading {
 	}
 	if g := doc.Data.Go; g != nil {
 		row := Row{ID: "go", LimitKind: "go", Name: doc.Data.Workspace.Name + " · Go"}
+		// The IDs key the usage history.
 		for _, p := range []struct {
-			label string
-			m     *openCodeMeter
-		}{{"rolling", g.Rolling}, {"7d", g.Weekly}, {"month", g.Monthly}} {
+			id, label string
+			m         *openCodeMeter
+		}{{"rolling", "5h", g.Rolling}, {"7d", "7d", g.Weekly}, {"month", "month", g.Monthly}} {
 			if p.m == nil {
 				continue
 			}
-			w := tool.Window{ID: p.label, Label: p.label, PercentUnknown: p.m.Percent == nil, Limited: p.m.Limited}
+			w := tool.Window{ID: p.id, Label: p.label, PercentUnknown: p.m.Percent == nil, Limited: p.m.Limited}
 			if p.m.Percent != nil {
 				w.Percent = *p.m.Percent
 			}

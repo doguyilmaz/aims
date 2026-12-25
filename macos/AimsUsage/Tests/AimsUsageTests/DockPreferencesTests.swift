@@ -73,6 +73,7 @@ import UsageCore
         #expect(DockWindowFocus(savedValue: focus.id) == focus)
     }
     #expect(DockWindowFocus(savedValue: "window: ") == .automatic)
+    #expect(DockWindowFocus(savedValue: "window:rolling") == .window("5h"))
 }
 
 @Test @MainActor func liveMetricsFollowTheDisplayModeWhileHistoryAndWarningsUseConsumption() throws {

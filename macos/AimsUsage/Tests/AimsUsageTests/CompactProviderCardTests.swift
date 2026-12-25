@@ -72,7 +72,7 @@ import UsageCore
     }
     let go = #"""
         {"id":"personal/go","name":"personal · Example · Go","profile":"personal","limitKind":"go",
-         "observedAt":1900,"windows":[{"label":"rolling","pct":12},{"label":"7d","pct":18},{"label":"month","pct":35}]}
+         "observedAt":1900,"windows":[{"id":"rolling","label":"5h","pct":12},{"label":"7d","pct":18},{"label":"month","pct":35}]}
         """#
     let budget = #"""
         {"id":"personal/b1","name":"personal · Example","profile":"personal","limitKind":"console",
@@ -88,6 +88,11 @@ import UsageCore
     #expect(card.row.name == "personal · Example")
     #expect(card.sources.map(\.id) == ["personal/go", "personal/b1"])
     #expect(card.windows.map(\.source) == ["personal/go", "personal/go", "personal/go", "personal/b1"])
+    #expect(card.windows.map(\.label) == ["Go 5h", "Go 7d", "Go 1mo", nil])
+    let older = try provider(budget, go.replacingOccurrences(of: #""label":"5h""#, with: #""label":"rolling""#))
+    let olderCard = try #require(ProviderCardEntry.entries(for: older).first)
+    #expect(olderCard.windows.map(\.label) == card.windows.map(\.label))
+    #expect(olderCard.windows.first.map { WindowText.label($0.window) } == "5h")
     #expect(!DockAccountFocus.all.canChoose(in: combined))
     #expect(DockAccountFocus.account("personal").title(in: combined) == "Personal")
     #expect(CompactProviderCard(provider: combined).headingAmount(at: now)?.limit == 50)

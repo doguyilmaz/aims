@@ -61,7 +61,8 @@ enum DockWindowFocus: Hashable, Identifiable {
         case "weekly", "week", "7d": "7d"
         case "monthly", "month": "month"
         case "daily", "day", "1d": "1d"
-        case "5 hours", "5-hour", "5h": "5h"
+        // Saved choices and older readings call OpenCode Go's five hours "rolling".
+        case "5 hours", "5-hour", "5h", "rolling": "5h"
         default: label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }
     }
