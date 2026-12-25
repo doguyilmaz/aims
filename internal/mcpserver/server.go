@@ -127,6 +127,9 @@ func Serve(ctx context.Context, version string) error {
 	return err
 }
 
+// text is an answer in words. Claude Code shows the model only the
+// StructuredContent of a result that has one, so set it only when it says
+// everything the text does.
 func text(s string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
 }
@@ -200,7 +203,11 @@ func statusTool(ctx context.Context, _ *mcp.CallToolRequest, in statusIn) (*mcp.
 		b.WriteString("\nLive check:\n" + strings.Join(live, "\n") + "\n")
 	}
 	r := text(b.String())
-	r.StructuredContent = map[string]any{"session": os.Getenv(profiles.SessionVar), "tools": report}
+	data := map[string]any{"session": os.Getenv(profiles.SessionVar), "tools": report}
+	if len(live) > 0 {
+		data["live"] = live
+	}
+	r.StructuredContent = data
 	return r, nil, nil
 }
 
@@ -327,9 +334,7 @@ func failoverTool(ctx context.Context, _ *mcp.CallToolRequest, in failoverIn) (*
 	default:
 		msg += fmt.Sprintf("\nThis terminal is pinned to %q (%s) and keeps using it.", res.Pinned, config.PinVar(a.ID()))
 	}
-	r := text(msg)
-	r.StructuredContent = res
-	return r, nil, nil
+	return text(msg), nil, nil
 }
 
 type moveIn struct {
@@ -351,12 +356,10 @@ func moveTool(ctx context.Context, _ *mcp.CallToolRequest, in moveIn) (*mcp.Call
 	if err != nil {
 		return fail(err)
 	}
-	r := text(fmt.Sprintf("%s: this conversation moves from %q to %q once the current turn ends. End your turn now; the user sees aims restart the session.", res.Tool, res.From, res.To))
 	if res.Into != nil {
-		r = text(fmt.Sprintf("%s: this conversation goes on in %s once the current turn ends. End your turn now; the user sees aims start it there.", res.Tool, res.Into))
+		return text(fmt.Sprintf("%s: this conversation goes on in %s once the current turn ends. End your turn now; the user sees aims start it there.", res.Tool, res.Into)), nil, nil
 	}
-	r.StructuredContent = res
-	return r, nil, nil
+	return text(fmt.Sprintf("%s: this conversation moves from %q to %q once the current turn ends. End your turn now; the user sees aims restart the session.", res.Tool, res.From, res.To)), nil, nil
 }
 
 type clearIn struct {
@@ -502,7 +505,6 @@ func runTool(ctx context.Context, req *mcp.CallToolRequest, in runIn) (*mcp.Call
 	}
 	r := text(strings.Join(parts, "\n"))
 	r.IsError = res.Code != 0
-	r.StructuredContent = map[string]any{"profile": res.Profile, "exitCode": res.Code, "failure": string(res.Failure)}
 	return r, nil, nil
 }
 

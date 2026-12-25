@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +46,9 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
+	}
+	if res.StructuredContent != nil && slices.Contains([]string{"aims_run", "aims_move", "aims_failover"}, name) {
+		t.Errorf("%s: Claude Code would show the model %v instead of the text", name, res.StructuredContent)
 	}
 	var b strings.Builder
 	for _, c := range res.Content {
