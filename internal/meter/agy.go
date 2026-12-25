@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -33,6 +34,8 @@ const (
 	AgyTooOld    = "Update Antigravity (agy update) to 1.5.22 or newer to show its limits."
 	AgyVerify    = "Google asks you to verify this account for Antigravity. Open agy to verify it."
 	AgyNoQuota   = "agy did not report its quota"
+
+	agyUnmetered = "No metered limit"
 )
 
 func (agy) Read(ctx context.Context, bin string, env []string) Reading {
@@ -88,16 +91,10 @@ func parseAgy(raw []byte) Reading {
 		Command struct {
 			Data struct {
 				Groups []struct {
-					ID          string `json:"id"`
-					Name        string `json:"name"`
-					Description string `json:"description"`
-					Buckets     []struct {
-						ID        string    `json:"id"`
-						Window    string    `json:"window"`
-						Remaining *float64  `json:"remaining_fraction"`
-						ResetTime time.Time `json:"reset_time"`
-						Disabled  bool      `json:"disabled"`
-					} `json:"buckets"`
+					ID          string      `json:"id"`
+					Name        string      `json:"name"`
+					Description string      `json:"description"`
+					Buckets     []agyBucket `json:"buckets"`
 				} `json:"groups"`
 			} `json:"data"`
 		} `json:"command"`
@@ -106,14 +103,20 @@ func parseAgy(raw []byte) Reading {
 		return Reading{Error: AgyNoQuota}
 	}
 	var r Reading
-	buckets, enabled, measured := 0, 0, 0
+	enabled, measured := 0, 0
 	for _, g := range doc.Command.Data.Groups {
 		row := Row{ID: g.ID, Name: g.Name, Models: agyModels(g.Description)}
 		if row.ID == "" {
 			row.ID = g.Name
 		}
+		if len(g.Buckets) == 0 {
+			row.Detail = agyUnmetered
+		}
+		slices.SortStableFunc(g.Buckets, func(a, b agyBucket) int {
+			return cmp.Compare(agyWindowRank(label(a.Window)), agyWindowRank(label(b.Window)))
+		})
+		var counts []string
 		for _, b := range g.Buckets {
-			buckets++
 			// agy turns a window off for a plan without it: no limit to show.
 			if b.Disabled {
 				continue
@@ -127,21 +130,34 @@ func parseAgy(raw []byte) Reading {
 			if b.ResetTime.Unix() > 0 {
 				w.ResetsAt = b.ResetTime
 			}
-			if !w.PercentUnknown || !w.ResetsAt.IsZero() {
+			counted := w.PercentUnknown && b.Count != ""
+			if counted {
+				counts = append(counts, fmt.Sprintf("%s: %s left", w.Label, b.Count))
+			}
+			if !w.PercentUnknown || !w.ResetsAt.IsZero() || counted {
 				measured++
 			}
 			row.Windows = append(row.Windows, w)
 		}
-		slices.SortStableFunc(row.Windows, func(a, b tool.Window) int {
-			return cmp.Compare(agyWindowRank(a.Label), agyWindowRank(b.Label))
-		})
+		if len(counts) > 0 {
+			row.Detail = strings.Join(counts, " · ")
+		}
 		r.Rows = append(r.Rows, row)
 	}
 	// A reading that measured nothing would replace the last good numbers.
-	if buckets == 0 || enabled > 0 && measured == 0 {
+	if enabled > 0 && measured == 0 {
 		return Reading{Error: AgyNoQuota}
 	}
 	return r
+}
+
+type agyBucket struct {
+	ID        string      `json:"id"`
+	Window    string      `json:"window"`
+	Remaining *float64    `json:"remaining_fraction"`
+	Count     json.Number `json:"remaining_amount"` // instead of the fraction, without the total
+	ResetTime time.Time   `json:"reset_time"`
+	Disabled  bool        `json:"disabled"`
 }
 
 // agyModels reads the models of a group from its description, "Models within

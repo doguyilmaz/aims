@@ -193,8 +193,42 @@ func TestAgyKeepsAWindowWithoutAFraction(t *testing.T) {
 	}
 }
 
+func TestAgyGroupsWithoutBucketsHaveNoMeteredLimit(t *testing.T) {
+	r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Workspace pool"},{"name":"Gemini","buckets":[]}]}}}`))
+	if r.Error != "" || len(r.Rows) != 2 {
+		t.Fatalf("%+v", r)
+	}
+	for _, row := range r.Rows {
+		if len(row.Windows) != 0 || row.Detail != "No metered limit" {
+			t.Errorf("%+v", row)
+		}
+	}
+}
+
+func TestAgyShowsACountInsteadOfAFraction(t *testing.T) {
+	r := parseAgy([]byte(`{"command":{"data":{"groups":[
+		{"name":"Gemini","buckets":[
+			{"id":"g-7d","window":"weekly","remaining_amount":140},
+			{"id":"g-5h","window":"5h","remaining_amount":12,"reset_time":"2026-12-03T02:38:41Z"}]},
+		{"name":"Other","buckets":[
+			{"id":"o-7d","window":"weekly","remaining_amount":0},
+			{"id":"o-5h","window":"5h","remaining_fraction":0.5,"remaining_amount":0}]}]}}}`))
+	if r.Error != "" || len(r.Rows) != 2 {
+		t.Fatalf("%+v", r)
+	}
+	for i, want := range []string{"5h: 12 left · 7d: 140 left", "7d: 0 left"} {
+		if r.Rows[i].Detail != want {
+			t.Errorf("detail %q, want %q", r.Rows[i].Detail, want)
+		}
+	}
+	w := r.Rows[0].Windows
+	if len(w) != 2 || !w[0].PercentUnknown || !w[1].PercentUnknown || w[0].ResetsAt.IsZero() {
+		t.Errorf("a count was turned into a percentage: %+v", w)
+	}
+}
+
 func TestAgyWithoutBucketsIsNotAFreshReading(t *testing.T) {
-	if r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Gemini","buckets":[]}]}}}`)); r.Error != AgyNoQuota || len(r.Rows) != 0 {
+	if r := parseAgy([]byte(`{"command":{"data":{"groups":[]}}}`)); r.Error != AgyNoQuota || len(r.Rows) != 0 {
 		t.Fatalf("an empty report would replace the last good numbers: %+v", r)
 	}
 	if r := parseAgy([]byte(`{"command":{"data":{"groups":[{"name":"Gemini","buckets":[{"id":"x","window":"5h"},{"id":"y","window":"weekly","disabled":true}]}]}}}`)); r.Error != AgyNoQuota || len(r.Rows) != 0 {
