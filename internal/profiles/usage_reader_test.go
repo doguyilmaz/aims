@@ -63,13 +63,13 @@ func TestNativeNoQuotaKeepsPassiveMeasurementAndNewFailure(t *testing.T) {
 	}
 	old := now
 	config.Now = func() time.Time { return old.Add(time.Minute) }
-	record(cfg, adapter, "a", tool.Probe{Status: tool.ProbeOK, Email: "same@example.test", Plan: "plus"})
+	record(cfg, adapter, "a", config.LoadState().Get(adapter.ID(), "a"), tool.Probe{Status: tool.ProbeOK, Email: "same@example.test", Plan: "plus"})
 	ps := config.LoadStateFor(cfg).Get(adapter.ID(), "a")
 	if ps.Usage == nil || ps.Usage.Windows[0].Percent != 80 || !ps.Usage.At.Equal(old) {
 		t.Fatalf("native no-quota result hid passive measurement: %+v", ps)
 	}
 	config.Now = func() time.Time { return old.Add(2 * time.Minute) }
-	record(cfg, adapter, "a", tool.Probe{Status: tool.ProbeError, UsageError: "new native failure"})
+	record(cfg, adapter, "a", config.LoadState().Get(adapter.ID(), "a"), tool.Probe{Status: tool.ProbeError, UsageError: "new native failure"})
 	ps = config.LoadStateFor(cfg).Get(adapter.ID(), "a")
 	if ps.Usage == nil || ps.UsageError != "new native failure" || !ps.UsageAttemptedAt.Equal(config.Now()) {
 		t.Fatalf("old success masked/rewound native failure: %+v", ps)
@@ -156,7 +156,7 @@ func TestNativeProbeCanCorrectCachedIdentityBackToRawIdentity(t *testing.T) {
 	if ps := config.LoadStateFor(cfg).Get(adapter.ID(), "a"); ps.Account.Email != a.result.Email {
 		t.Fatalf("fixture cache not visible: %+v", ps)
 	}
-	record(cfg, adapter, "a", tool.Probe{Status: tool.ProbeOK, Email: "native@example.test", Plan: "plus"})
+	record(cfg, adapter, "a", config.LoadState().Get(adapter.ID(), "a"), tool.Probe{Status: tool.ProbeOK, Email: "native@example.test", Plan: "plus"})
 	if ps := config.LoadStateFor(cfg).Get(adapter.ID(), "a"); ps.Account.Email != "native@example.test" || ps.Usage != nil {
 		t.Fatalf("cached identity undid native reversion: %+v", ps)
 	}

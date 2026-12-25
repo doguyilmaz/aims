@@ -44,8 +44,11 @@ func Run(ctx context.Context, w io.Writer) error {
 		}
 	}
 	windows := claude.ParseStatusLine(raw)
-	if name != "" && len(windows) > 0 && changed(config.LoadStateFor(cfg).Get(claude.ID, name).Usage, windows) {
-		_ = profiles.RecordUsage(claude.ID, name, windows, "statusline", cfg)
+	if name != "" && len(windows) > 0 {
+		stored := config.LoadStateFor(cfg).Get(claude.ID, name).Usage
+		if windows = profiles.Latest(stored, windows); changed(stored, windows) {
+			_ = profiles.RecordUsage(claude.ID, name, windows, "statusline", cfg)
+		}
 	}
 
 	var parts []string

@@ -133,8 +133,7 @@ func HealKeepAlive() error {
 type KeepAliveResult struct {
 	Tool    tool.ID
 	Profile string
-	// Renewed: the access token had run out and the tool renewed it.
-	Renewed bool
+	Renewal profiles.Renewal
 	Probe   tool.Probe
 	// Expires is when the access token runs out (zero when unknown or when
 	// the profile is not logged in).
@@ -158,8 +157,8 @@ func KeepAlive(ctx context.Context) ([]KeepAliveResult, error) {
 			continue
 		}
 		for _, n := range cfg.Tools[a.ID()].Order {
-			p, acct, renewed := profiles.KeepAlive(ctx, cfg, a, n)
-			out = append(out, KeepAliveResult{Tool: a.ID(), Profile: n, Renewed: renewed, Probe: p, Expires: acct.Expires, Ends: acct.Ends, LoggedIn: acct.LoggedIn})
+			p, acct, renewal := profiles.KeepAlive(ctx, cfg, a, n)
+			out = append(out, KeepAliveResult{Tool: a.ID(), Profile: n, Renewal: renewal, Probe: p, Expires: acct.Expires, Ends: acct.Ends, LoggedIn: acct.LoggedIn})
 		}
 	}
 	_, err = meter.Refresh(ctx)

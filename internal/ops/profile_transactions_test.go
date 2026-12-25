@@ -255,7 +255,7 @@ func TestCompletedLogoutPurgeResumesWithoutProviderAndNeverRepairsItsHome(t *tes
 	if probe, _ := profiles.ReadUsage(t.Context(), cfg, probeAdapter, "work"); probe.Status != tool.ProbeError {
 		t.Fatal("pending purge returned a fresh usage reading")
 	}
-	if _, _, renewed := profiles.KeepAlive(t.Context(), cfg, probeAdapter, "work"); renewed {
+	if _, _, renewal := profiles.KeepAlive(t.Context(), cfg, probeAdapter, "work"); renewal != profiles.NotDue {
 		t.Fatal("keepalive renewed a pending purge")
 	}
 	for _, home := range IntegrationHomes(cfg, a, a.Layout().SkillsDir) {

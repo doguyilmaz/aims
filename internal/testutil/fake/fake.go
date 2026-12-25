@@ -228,6 +228,9 @@ func Claude() int {
 	case has("BUSY"):
 		fail = `API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}`
 	}
+	if !has("EXPIRED") && !has("NO_RENEWAL") {
+		renew(creds)
+	}
 	if fail != "" && has("TOOL_FIRST") {
 		if format == "stream-json" {
 			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "name": "Bash"}}}})
@@ -252,6 +255,16 @@ func Claude() int {
 		return 1
 	}
 	return 0
+}
+
+// renew gives a login whose access token has run out a new one.
+func renew(creds string) {
+	j := readJSON(creds)
+	oauth, _ := j["claudeAiOauth"].(map[string]any)
+	if ends, ok := oauth["expiresAt"].(float64); ok && time.UnixMilli(int64(ends)).Before(time.Now()) {
+		oauth["expiresAt"] = time.Now().Add(8 * time.Hour).UnixMilli()
+		writeJSON(creds, j)
+	}
 }
 
 // untrusted lists the folders given with --add-dir that config does not

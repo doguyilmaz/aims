@@ -19,6 +19,15 @@ exec aims keepalive
 stderr 'claude/personal: fresh for'
 stderr 'claude/work: renewed'
 grep -count=1 'claude -p' $WORK/side-effects
+exec aims keepalive
+stderr 'claude/work: fresh for'
+
+# A tool that answers but keeps the old token has not renewed it.
+cp EXPIRED_TOKEN $HOME/.aims/profiles/claude/work/.credentials.json
+cp LIMITED $HOME/.aims/profiles/claude/work/NO_RENEWAL
+exec aims keepalive
+stderr 'claude/work: not renewed; claude still has its old token'
+rm $HOME/.aims/profiles/claude/work/NO_RENEWAL
 
 # A lapsed login is reported and marked.
 cp LIMITED $HOME/.aims/profiles/claude/work/EXPIRED

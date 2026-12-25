@@ -49,6 +49,8 @@ type halt struct {
 	winding bool
 	// told: the user knows what happens next.
 	told bool
+	// retry: the move failed on something that may pass.
+	retry bool
 	// looked is when aims last looked for another tool. refused are the ones
 	// that could not take the conversation then, failed those it could not be
 	// handed to, by ID.
@@ -68,6 +70,16 @@ func (h *halt) due() bool {
 // waitsFor reports whether h waits for the reset in pick.
 func (h *halt) waitsFor(pick profiles.Pick) bool {
 	return h.wake != nil && pick.Soonest == h.wake.Soonest && waitAt(pick) == waitAt(*h.wake)
+}
+
+// resets reports whether h waits for name and its limit has only just reset:
+// for a minute, the tool's own way to go on comes first.
+func (h *halt) resets(name string) bool {
+	if h.wake == nil || h.wake.Soonest != name {
+		return false
+	}
+	now := config.Now()
+	return !now.Before(h.wake.ReadyAt) && now.Before(h.wake.ReadyAt.Add(wakeAfter))
 }
 
 // tell says when the conversation goes on, and what keeps the user's other
