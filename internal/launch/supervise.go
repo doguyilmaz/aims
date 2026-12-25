@@ -422,7 +422,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					why += "; continuing this conversation on " + next
 				case pick.Soonest != "" && !halted.waitsFor(pick):
 					halted.wake, halted.told = &pick, false
-				case pick.Soonest == "" && len(pick.Skipped) > 0 && halted.wake != nil:
+				case pick.Soonest == "" && len(pick.Skipped) > 0 && halted.wake != nil && !slices.Contains(avoid.names(), halted.wake.Soonest):
 					// The awaited account is out: on hold, or its login died.
 					halted.wake, halted.told = nil, false
 				}

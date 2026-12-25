@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/handoff"
 	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/testutil"
@@ -643,6 +644,33 @@ func TestHoldTheAwaitedAccount(t *testing.T) {
 	res, err := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: events}, profiles.Bin(o.Tool), "a")
 	if !waited || res.Profile != "a" {
 		t.Fatalf("waited %v, ended on %q (%v)", waited, res.Profile, err)
+	}
+}
+
+// The session waits for its own account when the mark could not be saved.
+func TestWaitWithAnUnsavedMark(t *testing.T) {
+	o, cfg := relaySetup(t, "claude")
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "1s")
+	_, _ = config.Update(func(c *config.Config) error {
+		c.Tools["codex"].Profiles["b"].Held, c.Tools["codex"].Profiles["c"].Held = true, true
+		return nil
+	})
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	path := spoke(t, cfg, "codex", "a", id, now, "fix the bug", "looking")
+	state := filepath.Join(fsx.Home(), ".aims", "state.json")
+	_ = os.Remove(state)
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	res, err := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: id, Transcript: path, Started: true},
+		{Session: id, Failure: tool.FailBusy, Text: "429 rate limited"},
+	}}, profiles.Bin(o.Tool), "a")
+	if res.next != nil {
+		t.Errorf("left for another tool (%v): %q", err, said)
 	}
 }
 
