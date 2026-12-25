@@ -77,15 +77,15 @@ func Apart(cfg *config.Config, id tool.ID, name string) []string {
 		env, _ := Env(cfg, a, n, os.Environ())
 		m := envMap(env)
 		var out []string
-		for _, key := range []string{layout.StateEnv, layout.MemoryEnv} {
-			if key == "" {
+		for _, v := range []struct{ key, in string }{{layout.StateEnv, ""}, {layout.MemoryEnv, layout.MemoryDir}} {
+			if v.key == "" {
 				continue
 			}
-			dir := m[key]
+			dir := m[v.key]
 			if dir == "" {
 				dir = cfg.Dir(id, n)
 			}
-			out = append(out, fsx.Real(dir))
+			out = append(out, fsx.Real(filepath.Join(dir, v.in)))
 		}
 		return out
 	}
@@ -365,11 +365,13 @@ func StateHome(cfg *config.Config, a tool.Adapter, name, inherited string) (valu
 }
 
 // MemoryHome is what a profile's MemoryEnv should be: the hub when the
-// profile shares MemoryDir, "" (unset) otherwise.
+// profile shares all that the tool keeps there, MemoryDir and the notes, ""
+// (unset) otherwise.
 func MemoryHome(cfg *config.Config, a tool.Adapter, name string) string {
 	l := a.Layout()
 	p := cfg.Tools[a.ID()].Profiles[name]
-	if l.MemoryEnv == "" || p == nil || cfg.HomeEnv(a.ID(), name) == "" || Private(p, l)(l.MemoryDir) {
+	if l.MemoryEnv == "" || p == nil || cfg.HomeEnv(a.ID(), name) == "" ||
+		Private(p, l)(l.MemoryDir) || slices.ContainsFunc(p.Exclude, l.IsNote) {
 		return ""
 	}
 	return cfg.EnsureHub(a.ID())

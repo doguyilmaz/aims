@@ -779,5 +779,9 @@ func TestSubagentNotes(t *testing.T) {
 		if apart := Apart(cfg, "claude", "home"); len(apart) != 0 {
 			t.Errorf("conversations can't move to %v", apart)
 		}
+		// Claude Code would look for them in the folder this names.
+		if v := MemoryHome(cfg, tools.Get("claude"), "client"); v != "" {
+			t.Errorf("client uses the notes in %s", v)
+		}
 	})
 }
