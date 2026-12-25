@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/config"
+	"github.com/doguyilmaz/aims/internal/fsx"
 	"github.com/doguyilmaz/aims/internal/links"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/testutil"
@@ -727,5 +728,33 @@ func TestBackendWarningRedactsEffectiveOverrides(t *testing.T) {
 	p.Env["OPENAI_BASE_URL"] = "hidden"
 	if v := BackendWarning("codex", p); !strings.Contains(v, "OPENAI_BASE_URL") || strings.Contains(v, "hidden") {
 		t.Fatal(v)
+	}
+}
+
+// What subagents remember comes from conversations: an account that shares
+// only its settings keeps it.
+func TestAgentMemoryIsHistory(t *testing.T) {
+	testutil.Sandbox(t)
+	cfg, err := config.Update(func(c *config.Config) error {
+		for _, n := range []string{"home", "client"} {
+			c.Tools["claude"].Profiles[n] = &config.Profile{}
+			c.Tools["claude"].Order = append(c.Tools["claude"].Order, n)
+		}
+		c.Tools["claude"].Profiles["client"].Share = config.ShareSettings
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const note = "agent-memory/reviewer/MEMORY.md"
+	testutil.Write(t, filepath.Join(cfg.Dir("claude", "client"), note), "client notes\n")
+	for _, n := range []string{"client", "home"} {
+		Sync(cfg, tools.Get("claude"), n, false)
+	}
+	if fsx.Stat(filepath.Join(cfg.Dir("claude", "home"), note)) != nil {
+		t.Error("another account reads it")
+	}
+	if fsx.Stat(filepath.Join(cfg.Dir("claude", "client"), note)) == nil {
+		t.Error("the account lost it")
 	}
 }
