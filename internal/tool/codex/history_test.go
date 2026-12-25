@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -50,6 +51,29 @@ echo '{"id":1,"result":{"data":[{"id":"recorded","name":"Shared title","updatedA
 		}
 		if req.Method != "thread/list" || req.Params.Cwd != dir || req.Params.SearchTerm != "meeting" || req.Params.CurrentAccountOnly == nil || *req.Params.CurrentAccountOnly != accountOnly {
 			t.Fatalf("unexpected request: %s", b)
+		}
+	}
+}
+
+func TestElsewhere(t *testing.T) {
+	for args, want := range map[string]bool{
+		"resume|--last":                                 false,
+		"resume|--last|-c|model=gpt":                    false,
+		"resume|--last|--profile-dir":                   false,
+		"resume|--last|--|--oss":                        false,
+		"resume|--last|--oss":                           true,
+		"-plocal|resume|--last":                         true,
+		"-p|local|resume|--last":                        true,
+		"--profile=local|resume|--last":                 true,
+		"resume|--last|-c|model_provider = \"ollama\"":  true,
+		"resume|--last|-cmodel_provider=ollama":         true,
+		"resume|--last|--config=model_provider=\"x\"":   true,
+		"resume|--last|--config|profile=\"local\"":      true,
+		"resume|--last|-c|model_providers.x.name=\"x\"": false,
+		"--remote|ws://host|resume|--last":              true,
+	} {
+		if got := elsewhere(strings.Split(args, "|")); got != want {
+			t.Errorf("%s: %v", args, got)
 		}
 	}
 }
