@@ -737,7 +737,8 @@ func turn(line []byte) (tool.SessionEvent, time.Time, bool) {
 	}
 	ev := tool.SessionEvent{Text: e.Get("message").String()}
 	switch e.Get("codex_error_info").String() {
-	case "usage_limit_exceeded":
+	case "usage_limit_exceeded", "api_key_spend_limit_exceeded", "project_spend_limit_exceeded",
+		"organization_spend_limit_exceeded", "gateway_spend_limit_exceeded":
 		ev.Failure = tool.FailLimit
 	case "unauthorized":
 		ev.Failure = tool.FailLogin

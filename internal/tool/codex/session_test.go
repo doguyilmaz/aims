@@ -96,6 +96,10 @@ func TestTurn(t *testing.T) {
 	}{
 		{`{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"done"}}`, true, tool.FailNone},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"You've hit your usage limit.","codex_error_info":"usage_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"api_key_spend_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"project_spend_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"organization_spend_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"gateway_spend_limit_exceeded"}}}`, true, tool.FailLimit},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"unauthorized"}}}`, true, tool.FailLogin},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"Your refresh token was already used","codex_error_info":"other"}}}`, true, tool.FailLogin},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"overloaded","codex_error_info":"server_overloaded"}}}`, false, ""},
