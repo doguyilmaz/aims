@@ -143,8 +143,11 @@ func wipe(ctx context.Context, force bool) ([]Step, error) {
 			purge := p.Dir == ""
 			res, err := removeProfile(ctx, a, n, purge, force)
 			what := n + " logged out and deleted"
-			if !purge {
+			switch {
+			case !purge:
 				what = n + " forgotten, its folder kept"
+			case len(res.Kept) > 0:
+				what += ", links to its conversations kept"
 			}
 			if err != nil {
 				what = n + " removal did not complete"

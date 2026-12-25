@@ -1,0 +1,28 @@
+# Codex's --last only sees what the signed-in account began, so aims names the
+# folder's newest conversation of any account that shares its history.
+env FAKE_EMAIL=me@gmail.com
+exec aims init --yes --tools codex --integrations none
+exec aims login codex personal
+env FAKE_EMAIL=work@corp.com
+exec aims login codex work
+
+# None saved yet: Codex gets the words as they are.
+exec aims codex@work resume --last
+stdout 'codex interactive as work args=\["resume" "--last"\]'
+
+cp thread $HOME/.codex/THREAD
+exec aims codex@work resume --last
+stdout 'codex interactive as work args=\["resume" "c-saved"\]'
+
+# The same after a failover.
+exec aims failover codex --from personal --resume
+stdout 'codex interactive as work args=\["resume" "c-saved"\]'
+
+# Naming one, or asking for the picker, stays the user's choice.
+exec aims codex@work resume c-other
+stdout 'args=\["resume" "c-other"\]'
+exec aims codex@work resume
+stdout 'args=\["resume"\]'
+
+-- thread --
+c-saved

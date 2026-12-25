@@ -21,7 +21,7 @@ func TestSupervises(t *testing.T) {
 			t.Errorf("%q is a conversation", args)
 		}
 	}
-	for _, args := range [][]string{{"exec", "hi"}, {"-m", "o5", "mcp", "list"}, {"login", "status"}, {"--version"}, {"--cloud", "fix it"}} {
+	for _, args := range [][]string{{"exec", "hi"}, {"-m", "o5", "mcp", "list"}, {"login", "status"}, {"migrate-nfs-db"}, {"--version"}, {"--cloud", "fix it"}} {
 		if a.Supervises(args) {
 			t.Errorf("%q is not a conversation", args)
 		}
@@ -56,6 +56,70 @@ func TestResumeArgs(t *testing.T) {
 	}
 }
 
+// Codex puts a conversation on its reserve model at a limit, and only the
+// account that hit the limit puts it back.
+func TestResumeLeavesTheReserveModel(t *testing.T) {
+	turn := func(model, effort string) string {
+		return `{"type":"turn_context","payload":{"cwd":"/work","model":"` + model + `","effort":"` + effort + `"}}` + "\n"
+	}
+	set := func(settings string) string {
+		return `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{` + settings + `}}}` + "\n"
+	}
+	long := strings.Repeat(`{"type":"response_item","payload":{"type":"message","text":"`+strings.Repeat("x", 1000)+`"}}`+"\n", 1100)
+	resume := []string{"--search", "resume", "S"}
+	for name, c := range map[string]struct {
+		rollout string
+		want    []string
+	}{
+		"switched after a turn": {turn("gpt-a", "low") + turn("gpt-b", "high") + set(`"model":"gpt-reserve","reasoning_effort":"medium"`),
+			[]string{"--search", "-m", "gpt-b", "-c", "model_reasoning_effort=high", "resume", "S"}},
+		"turns on it": {turn("gpt-a", "low") + set(`"model":"gpt-b"`) + set(`"model":"gpt-reserve"`) + turn("gpt-reserve", "low") + long + turn("gpt-reserve", "low"),
+			[]string{"--search", "-m", "gpt-b", "resume", "S"}},
+		"switched back":   {turn("gpt-reserve", "low") + set(`"model":"gpt-a"`), resume},
+		"never on it":     {turn("gpt-a", "low") + long, resume},
+		"nothing else":    {turn("gpt-reserve", "low"), resume},
+		"no model at all": {"{}\n", resume},
+	} {
+		path := filepath.Join(t.TempDir(), "rollout.jsonl")
+		testutil.Write(t, path, c.rollout)
+		if got, _ := New().ResumeArgs("", []string{"-m", "gpt-a", "--search"}, tool.Resume{ID: "S", Transcript: path}); !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
+		}
+	}
+}
+
+// A codex that can refuse a conversation another account began is told not
+// to; one that does not know the feature would refuse the option.
+func TestResumeOpensAnotherAccountsConversation(t *testing.T) {
+	testutil.Fakes(t)
+	bin, a := os.Getenv("AIMS_CODEX_BIN"), New()
+	resume := func(args ...string) []string {
+		t.Helper()
+		clear(helpCache)
+		got, err := a.ResumeArgs(bin, args, tool.Resume{ID: "S"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := resume("--search"); !slices.Equal(got, []string{"--search", "resume", "S"}) {
+		t.Errorf("without the feature: %q", got)
+	}
+	t.Setenv("FAKE_FEATURES", "cli_resume_account_check   under development  false")
+	off := []string{"--disable", "cli_resume_account_check", "resume", "S"}
+	if got := resume(); !slices.Equal(got, off) {
+		t.Errorf("with it: %q", got)
+	}
+	if got := resume(off[:2]...); !slices.Equal(got, off) {
+		t.Errorf("off already: %q", got)
+	}
+	clear(helpCache)
+	if got, _ := a.ResumeArgs(bin, nil, tool.Resume{}); len(got) != 0 {
+		t.Errorf("a new conversation: %q", got)
+	}
+	clear(helpCache)
+}
+
 func TestTurn(t *testing.T) {
 	cases := []struct {
 		line string
@@ -64,6 +128,10 @@ func TestTurn(t *testing.T) {
 	}{
 		{`{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"done"}}`, true, tool.FailNone},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"You've hit your usage limit.","codex_error_info":"usage_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"api_key_spend_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"project_spend_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"organization_spend_limit_exceeded"}}}`, true, tool.FailLimit},
+		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"gateway_spend_limit_exceeded"}}}`, true, tool.FailLimit},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"unauthorized"}}}`, true, tool.FailLogin},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"Your refresh token was already used","codex_error_info":"other"}}}`, true, tool.FailLogin},
 		{`{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"overloaded","codex_error_info":"server_overloaded"}}}`, false, ""},
@@ -182,6 +250,36 @@ func TestFollowOnly(t *testing.T) {
 	}
 	if evs := poll(); len(evs) != 0 {
 		t.Fatalf("lost told twice: %+v", evs)
+	}
+}
+
+// A conversation codex has compressed is followed once codex unpacks it to
+// write to it. Until then no other one is taken for it.
+func TestFollowCompressed(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	limit := func(at time.Time) string {
+		return `{"type":"event_msg","payload":{"type":"task_complete","completed_at":` + strconv.FormatInt(at.Unix(), 10) + `,"error":{"message":"x","codex_error_info":"usage_limit_exceeded"}}}` + "\n"
+	}
+	conversation := func(id string, at time.Time) (string, string) {
+		p := filepath.Join(home, "sessions", at.Format("2006/01/02"), "rollout-x-"+id+".jsonl")
+		content := `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"/work","originator":"codex-tui","thread_source":"user","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `"}}` + "\n" + limit(at)
+		testutil.Write(t, p, content)
+		return p, content
+	}
+	path, content := conversation("old", now.AddDate(0, 0, -30))
+	packed := testutil.Compress(t, path)
+	_, poll, _ := New().Watch(tool.Watch{Args: []string{"resume", "old"}, Home: tool.Home{Dir: home}, Dir: "/work", Since: now})
+	conversation("another", now)
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("another conversation: %+v", evs)
+	}
+	testutil.Write(t, path, content+limit(now.Add(time.Second)))
+	if err := os.Remove(packed); err != nil {
+		t.Fatal(err)
+	}
+	if evs := poll(); len(evs) != 1 || evs[0].Session != "old" || filepath.Base(evs[0].Transcript) != filepath.Base(path) || evs[0].Failure != tool.FailLimit {
+		t.Fatalf("unpacked: %+v", evs)
 	}
 }
 

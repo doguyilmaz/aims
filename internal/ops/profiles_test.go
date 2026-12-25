@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -173,5 +174,76 @@ func TestPurgeRefusesRedirectedProfileRoot(t *testing.T) {
 	}
 	if fi := fsx.Lstat(dir); fi == nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("refusal changed the root link")
+	}
+}
+
+// Codex names a conversation's file by the path it had when it was written,
+// which goes through the profile that began it.
+func TestPurgeKeepsTheWayToSharedConversations(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		profile config.Profile
+		want    []string
+	}{
+		{"shared", config.Profile{}, []string{"archived_sessions", "sessions"}},
+		{"one private", config.Profile{Exclude: []string{"archived_sessions"}}, []string{"sessions"}},
+		{"own history", config.Profile{Share: config.ShareSettings}, nil},
+		{"nothing shared", config.Profile{Share: config.ShareNone}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			testutil.Sandbox(t)
+			self, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("AIMS_TEST_LOGOUT_BIN", self)
+			a := logoutAdapter{tools.Get("codex")}
+			added, err := AddProfile(a, "work", AddOptions{Share: c.profile.Share, Exclude: c.profile.Exclude})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Update(func(cfg *config.Config) error {
+				cfg.Tools["codex"].Profiles["work"].Env = map[string]string{
+					"AIMS_TEST_LOGOUT_MODE": "success", "AIMS_TEST_LOGOUT_MARKER": filepath.Join(t.TempDir(), "marker"),
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			hub, rollout := cfg.EnsureHub("codex"), filepath.Join("sessions", "2026", "12", "01", "rollout-x.jsonl")
+			testutil.Write(t, filepath.Join(added.Dir, "auth.json"), "{}")
+			testutil.Write(t, filepath.Join(added.Dir, rollout), "conversation")
+			if res, err := RemoveProfile(t.Context(), a, "work", true, true); err != nil || !res.Purged || !slices.Equal(res.Kept, c.want) {
+				t.Fatalf("purge: %+v %v", res, err)
+			}
+			entries, _ := os.ReadDir(added.Dir)
+			var got []string
+			for _, e := range entries {
+				got = append(got, e.Name())
+				if fsx.Real(filepath.Join(added.Dir, e.Name())) != fsx.Real(filepath.Join(hub, e.Name())) {
+					t.Errorf("%s does not lead to the shared folder", e.Name())
+				}
+			}
+			if !slices.Equal(got, c.want) || (c.want == nil) != (fsx.Lstat(added.Dir) == nil) {
+				t.Fatalf("left %q, want %q", got, c.want)
+			}
+			if fsx.Stat(filepath.Join(added.Dir, rollout)) == nil && c.want != nil {
+				t.Fatal("the conversation's path is gone")
+			}
+			if cfg, err := config.Load(); err != nil || len(cfg.Tools["codex"].Profiles) != 0 {
+				t.Fatalf("still a profile: %v", err)
+			}
+			// A new profile of that name decides anew what it shares.
+			if _, err := AddProfile(a, "work", AddOptions{Share: config.ShareSettings}); err != nil {
+				t.Fatal(err)
+			}
+			if fi := fsx.Lstat(filepath.Join(added.Dir, "sessions")); fi != nil && !fi.IsDir() || fsx.Stat(filepath.Join(added.Dir, rollout)) != nil {
+				t.Fatal("a profile with its own history sees the shared one")
+			}
+			if c.want != nil && testutil.Read(t, filepath.Join(hub, rollout)) != "conversation" {
+				t.Fatal("the shared conversation changed")
+			}
+		})
 	}
 }

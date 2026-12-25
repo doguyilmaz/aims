@@ -27,7 +27,7 @@ var _ tool.Supervisor = (*Adapter)(nil)
 var subcommands = []string{
 	"exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server",
 	"remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "apply", "a",
-	"queue", "archive", "delete", "migrate-rollouts", "unarchive", "cloud", "exec-server",
+	"queue", "archive", "delete", "migrate-rollouts", "migrate-nfs-db", "unarchive", "cloud", "exec-server",
 	"features", "help", "agents",
 }
 
@@ -82,9 +82,9 @@ var resumeFlags = []string{"--last", "--all", "--include-non-interactive"}
 // options take a value comes from the installed codex's help, and from
 // valueFlags when that cannot be read. A resumed conversation also drops the
 // options that pick its model and effort (setupFlags): codex restores the
-// ones it had at its last turn, which the options would override. Sandbox
-// and approvals stay as the session started. --worktree makes a new one, for
-// new conversations only.
+// ones it had at its last turn, which the options would override. The reserve
+// model is the exception, see offReserve. Sandbox and approvals stay as the
+// session started. --worktree makes a new one, for new conversations only.
 func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, error) {
 	arity := optionArity(bin)
 	var out []string
@@ -122,11 +122,76 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 	if r.ID == "" {
 		return out, nil
 	}
+	out = append(out, offReserve(r.Transcript)...)
+	out = append(out, anyAccount(bin, out)...)
 	out = append(out, "resume", r.ID)
 	if r.Prompt != "" {
 		out = append(out, "--", r.Prompt)
 	}
 	return out, nil
+}
+
+// accountCheck is a feature of codex, off by default so far, that refuses to
+// open a conversation another account began.
+const accountCheck = "cli_resume_account_check"
+
+// anyAccount is the option that keeps accountCheck off. A codex that does not
+// know the feature refuses the option.
+func anyAccount(bin string, args []string) []string {
+	if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, accountCheck) }) ||
+		!strings.Contains(helpOf(bin, "features", "list"), accountCheck) {
+		return nil
+	}
+	return []string{"--disable", accountCheck}
+}
+
+// reserveModel is the model codex puts a conversation on when its account has
+// used up the ordinary limits.
+const reserveModel = "gpt-reserve"
+
+// offReserve are the options that put a conversation codex left on its reserve
+// model back on the model it had before. Codex does that itself only on the
+// account that ran into the limit.
+func offReserve(transcript string) []string {
+	var last, model, effort string
+	read := func(line []byte) {
+		m, e := setup(line)
+		if m == "" {
+			return
+		}
+		if last = m; m != reserveModel {
+			model, effort = m, e
+		}
+	}
+	for _, l := range tool.TailLines(transcript, tailRead) {
+		read(l)
+	}
+	if model == "" {
+		tool.EachLine(transcript, lineLimit, read)
+	}
+	if last != reserveModel || model == "" {
+		return nil
+	}
+	args := []string{"-m", model}
+	if effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+effort)
+	}
+	return args
+}
+
+// setup is the model and effort the conversation goes on with after a line of
+// its rollout, "" when the line does not set them.
+func setup(line []byte) (model, effort string) {
+	get := func(path string) string { return gjson.GetBytes(line, path).Str }
+	switch get("type") {
+	case "turn_context":
+		return get("payload.model"), get("payload.effort")
+	case "event_msg":
+		if get("payload.type") == "thread_settings_applied" {
+			return get("payload.thread_settings.model"), get("payload.thread_settings.reasoning_effort")
+		}
+	}
+	return "", ""
 }
 
 // isImage reports whether an option attaches images to the prompt: -i FILE,
@@ -272,6 +337,9 @@ type follower struct {
 	path string
 	id   string
 	at   tool.Cursor
+	// packed is where codex unpacks that file if it is compressed, which it
+	// does before it writes to it.
+	packed string
 	// dir is the folder the conversation works in, "" until the run shows
 	// it; ours: the turn read last began in this run.
 	dir    string
@@ -338,11 +406,16 @@ type rollout struct {
 
 // Rollout resolves an explicit resume ID only when a single user rollout
 // agrees with it. Treat the home as a literal path, even if it contains '['.
+// It is the compressed file when codex has no other of the conversation.
 func Rollout(root, id string) string {
 	if !tool.ValidSessionID(id) {
 		return ""
 	}
-	matches, err := fs.Glob(os.DirFS(root), "*/*/*/rollout-*-"+id+".jsonl")
+	name := "*/*/*/rollout-*-" + id + ".jsonl"
+	matches, err := fs.Glob(os.DirFS(root), name)
+	if err == nil && len(matches) == 0 {
+		matches, err = fs.Glob(os.DirFS(root), name+tool.PackedExt)
+	}
 	if err != nil || len(matches) != 1 {
 		return ""
 	}
@@ -358,17 +431,28 @@ func Rollout(root, id string) string {
 
 // find follows the rollout of conversation id, from its current end.
 func (f *follower) find(id string) {
-	if path := Rollout(f.sessions, id); path != "" {
-		f.path, f.id, f.byID = path, id, true
-		if fi, err := os.Stat(f.path); err == nil {
-			f.at = tool.Cursor{Offset: fi.Size()}
-		}
+	path := Rollout(f.sessions, id)
+	if path == "" {
+		return
+	}
+	f.id, f.byID = id, true
+	if tool.Packed(path) {
+		f.packed = strings.TrimSuffix(path, tool.PackedExt)
+		return
+	}
+	f.path = path
+	if fi, err := os.Stat(f.path); err == nil {
+		f.at = tool.Cursor{Offset: fi.Size()}
 	}
 }
 
 func (f *follower) poll() []tool.SessionEvent {
 	out := f.track()
-	if f.path == "" && !f.exact {
+	if f.path == "" && f.packed != "" {
+		if fsx.Stat(f.packed) != nil {
+			f.path, f.at, f.strict = f.packed, tool.Cursor{Offset: tail(f.packed)}, true
+		}
+	} else if f.path == "" && !f.exact {
 		f.discover()
 		// Where the open rollouts can be read, track settles it instead.
 		if f.lost && f.path == "" && !f.told && !f.tracks {
@@ -606,7 +690,7 @@ func (f *follower) discover() {
 
 // readMeta reads a rollout's first line, its session_meta.
 func readMeta(path string) rollout {
-	file, err := os.Open(path)
+	file, err := tool.OpenLog(path)
 	if err != nil {
 		return rollout{}
 	}
@@ -668,7 +752,8 @@ func turn(line []byte) (tool.SessionEvent, time.Time, bool) {
 	}
 	ev := tool.SessionEvent{Text: e.Get("message").String()}
 	switch e.Get("codex_error_info").String() {
-	case "usage_limit_exceeded":
+	case "usage_limit_exceeded", "api_key_spend_limit_exceeded", "project_spend_limit_exceeded",
+		"organization_spend_limit_exceeded", "gateway_spend_limit_exceeded":
 		ev.Failure = tool.FailLimit
 	case "unauthorized":
 		ev.Failure = tool.FailLogin

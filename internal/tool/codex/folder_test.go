@@ -21,6 +21,39 @@ func TestFolder(t *testing.T) {
 		if got := New().Folder(path); got != want {
 			t.Errorf("%q: %q, want %q", content, got, want)
 		}
+		packed := testutil.Compress(t, path)
+		if got := New().Folder(packed); got != want {
+			t.Errorf("compressed %q: %q, want %q", content, got, want)
+		}
+	}
+}
+
+// Codex compresses older conversations, and leaves the compressed file next
+// to the plain one for a moment.
+func TestRollout(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "2026", "01", "02", "rollout-2026-01-02T03-04-05-one.jsonl")
+	meta := func(id string) string {
+		return `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"/work","originator":"codex-tui","thread_source":"user"}}` + "\n"
+	}
+	testutil.Write(t, path, meta("one"))
+	packed := testutil.Compress(t, path)
+	if got := Rollout(root, "one"); got != packed {
+		t.Errorf("compressed: %q", got)
+	}
+	testutil.Write(t, path, meta("one"))
+	if got := Rollout(root, "one"); got != path {
+		t.Errorf("both: %q", got)
+	}
+	testutil.Write(t, filepath.Join(root, "2026", "01", "03", filepath.Base(path)), meta("one"))
+	if got := Rollout(root, "one"); got != "" {
+		t.Errorf("two conversations with one id: %q", got)
+	}
+	other := filepath.Join(root, "2026", "01", "02", "rollout-2026-01-02T03-04-05-two.jsonl")
+	testutil.Write(t, other, meta("not-two"))
+	testutil.Compress(t, other)
+	if got := Rollout(root, "two"); got != "" {
+		t.Errorf("another conversation's file: %q", got)
 	}
 }
 

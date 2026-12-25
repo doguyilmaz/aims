@@ -55,6 +55,8 @@ aims claude@work --continue     # Claude Code: the latest conversation here
 aims codex@work resume --last   # Codex
 ```
 
+Codex's own `--last` only finds conversations the signed-in account began. aims looks up the latest one of every account that shares the history, and passes its id.
+
 `aims failover claude --resume` combines the switch and the continue.
 
 ## Continuing in another folder

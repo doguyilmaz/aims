@@ -67,7 +67,13 @@ func ReadLinesFrom(path string, c Cursor, limit int) ([][]byte, Cursor) {
 	if _, err := f.Seek(c.Offset, io.SeekStart); err != nil {
 		return nil, c
 	}
-	r := bufio.NewReaderSize(f, 64<<10)
+	lines, c, _ := readLines(bufio.NewReaderSize(f, 64<<10), c, limit)
+	return lines, c
+}
+
+// readLines reads the next batch of lines from r, which is at c, and tells
+// whether r has ended.
+func readLines(r *bufio.Reader, c Cursor, limit int) ([][]byte, Cursor, bool) {
 	var out [][]byte
 	var line []byte
 	read, n := 0, int64(0)
@@ -94,26 +100,35 @@ func ReadLinesFrom(path string, c Cursor, limit int) ([][]byte, Cursor) {
 			if c.Skip {
 				c.Offset += n
 			}
-			return out, c
+			return out, c, true
 		}
 	}
-	return out, c
+	return out, c, false
 }
 
-// EachLine calls do with every complete line of path, except those longer
-// than limit bytes.
+// EachLine calls do with every complete line of the log at path, except those
+// longer than limit bytes.
 func EachLine(path string, limit int, do func(line []byte)) {
+	f, err := OpenLog(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 64<<10)
 	for at, end := (Cursor{}), false; !end; {
-		lines, next := ReadLinesFrom(path, at, limit)
-		at, end = next, next == at
+		var lines [][]byte
+		lines, at, end = readLines(r, at, limit)
 		for _, l := range lines {
 			do(l)
 		}
 	}
 }
 
-// TailLines returns the whole lines in the last n bytes of path.
+// TailLines returns the whole lines in the last n bytes of the log at path.
 func TailLines(path string, n int64) [][]byte {
+	if Packed(path) {
+		return packedTail(path, n)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -129,7 +144,39 @@ func TailLines(path string, n int64) [][]byte {
 		return nil
 	}
 	b, _ := io.ReadAll(f)
-	if start > 0 {
+	return wholeLines(b, start > 0)
+}
+
+// packedTail has to read the whole log for its end. It keeps at most twice
+// what it returns.
+func packedTail(path string, n int64) [][]byte {
+	f, err := OpenLog(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var b []byte
+	cut := false
+	for chunk := make([]byte, 64<<10); ; {
+		read, err := f.Read(chunk)
+		b = append(b, chunk[:read]...)
+		// One byte before the window tells whether it starts a line.
+		if over := int64(len(b)) - n - 1; over > 0 && (over > n || err == io.EOF) {
+			b, cut = append(b[:0], b[over:]...), true
+		}
+		if err == io.EOF {
+			return wholeLines(b, cut)
+		}
+		if err != nil {
+			return nil
+		}
+	}
+}
+
+// wholeLines are the lines in b, without a first one that is cut and a last
+// one that is not finished.
+func wholeLines(b []byte, cut bool) [][]byte {
+	if cut {
 		i := bytes.IndexByte(b, '\n')
 		if i < 0 {
 			return nil

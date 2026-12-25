@@ -353,7 +353,7 @@ func followMoves(sources []source, idx index, present map[string]bool) bool {
 		}
 		for _, id := range gone[src.provider+identity(src.info)] {
 			s := idx[id]
-			if s == nil || s.Offset > src.info.Size() || !guarded(src.name, s) {
+			if s == nil || s.guarded(src.name) > src.info.Size() || !guarded(src.name, s) {
 				continue
 			}
 			idx[src.id] = s
@@ -371,7 +371,7 @@ func guarded(name string, s *stream) bool {
 		return false
 	}
 	defer f.Close()
-	return guard(f, s.Offset) == s.Guard
+	return guard(f, s.guarded(name)) == s.Guard
 }
 
 // Persist progress after complete sources or guarded JSONL record boundaries.

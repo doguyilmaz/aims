@@ -97,3 +97,44 @@ func TestInteractiveResumeSkipsPrivateHistory(t *testing.T) {
 		t.Fatalf("resumed on %q: %v", res.Profile, err)
 	}
 }
+
+// Codex's --last passes over what another account began, so aims names the
+// conversation, but only on a profile that shares its history.
+func TestResumeLastAcrossAccounts(t *testing.T) {
+	const id, check = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000", "cli_resume_account_check"
+	for _, c := range []struct {
+		name, profile, saved, features, want string
+		mcp                                  bool
+	}{
+		{"shared", "a", id, "", "a args exec resume " + id + " --json", false},
+		{"with a check of the account", "a", id, check, "a args exec resume " + id + " --disable " + check + " --json", false},
+		{"own history", "b", id, check, "b args exec resume --last --json", false},
+		{"none saved", "a", "", check, "a args exec resume --last --json", false},
+		{"for aims_run", "a", id, "", "a args exec resume --last --json", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := setup(t)
+			testutil.Fakes(t)
+			t.Setenv("FAKE_FEATURES", c.features)
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			testutil.Write(t, filepath.Join(cfg.EnsureHub("codex"), "THREAD"), c.saved)
+			testutil.Write(t, filepath.Join(cfg.Dir("codex", "b"), "sessions", "x"), "")
+			testutil.Write(t, filepath.Join(cfg.Dir("codex", "b"), "THREAD"), c.saved)
+			effects := filepath.Join(t.TempDir(), "effects")
+			t.Setenv("FAKE_SIDE_EFFECTS", effects)
+			t.Setenv("FAKE_RECORD_ARGS", "1")
+			o.Profile = c.profile
+			o.Args = o.Tool.HeadlessArgs(tool.HeadlessOptions{Prompt: "go on", Continue: true})
+			o.Headless, o.NoStdin, o.Stdout, o.Stderr = c.mcp, true, &bytes.Buffer{}, &bytes.Buffer{}
+			if _, err := Run(t.Context(), o); err != nil {
+				t.Fatal(err)
+			}
+			if got := testutil.Read(t, effects); !strings.HasPrefix(got, c.want) {
+				t.Fatalf("ran %q, want %q", got, c.want)
+			}
+		})
+	}
+}

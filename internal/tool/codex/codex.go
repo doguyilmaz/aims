@@ -54,6 +54,7 @@ func (*Adapter) Layout() tool.Layout {
 		SharedDirs:      []string{"sessions", "archived_sessions", "prompts", "skills", "thread-writer-locks", ".hook-trust", "plugins", "memories"},
 		SharedFiles:     []string{"history.jsonl", "session_index.jsonl"},
 		LockDirs:        []string{"thread-writer-locks"},
+		StoredPaths:     []string{"archived_sessions", "sessions"},
 		StateEnv:        "CODEX_SQLITE_HOME",
 		Disposable:      []tool.Entry{{Pattern: regexp.MustCompile(`^(thread_history|turn_metadata|logs)_\d+\.sqlite$`)}},
 		History:         append(tool.Names("sessions", "archived_sessions", "history.jsonl", "memories", "session_index.jsonl", "thread-writer-locks"), tool.Entry{Pattern: regexp.MustCompile(`\.sqlite$`)}),
@@ -130,17 +131,26 @@ func (*Adapter) Account(ctx context.Context, h tool.Home) tool.Account {
 			AccessToken  string `json:"access_token"`
 			RefreshToken string `json:"refresh_token"`
 		} `json:"tokens"`
+		// A login with an access token has one of these instead: a string, or
+		// for an agent also an object.
+		PersonalToken any `json:"personal_access_token"`
+		AgentToken    any `json:"agent_identity"`
 	}
+	present := func(v any) bool { return v != nil && v != "" }
+	method := "keyring"
 	if fsx.ReadJSONLenient(filepath.Join(h.Dir, "auth.json"), &auth) {
 		if auth.APIKey != nil && *auth.APIKey != "" {
 			return tool.Account{LoggedIn: tool.Known(true), Method: "api-key"}
 		}
-		if auth.Tokens == nil {
+		if auth.Tokens != nil {
+			email, plan, workspace := claims(auth.Tokens.IDToken)
+			ok := auth.Tokens.RefreshToken != "" || auth.Tokens.AccessToken != ""
+			return tool.Account{LoggedIn: tool.Known(ok), Method: "chatgpt", Email: email, Plan: plan, Tenant: workspace, Expires: expiry(auth.Tokens.AccessToken)}
+		}
+		if !present(auth.PersonalToken) && !present(auth.AgentToken) {
 			return tool.Account{LoggedIn: tool.Known(false)}
 		}
-		email, plan, workspace := claims(auth.Tokens.IDToken)
-		ok := auth.Tokens.RefreshToken != "" || auth.Tokens.AccessToken != ""
-		return tool.Account{LoggedIn: tool.Known(ok), Method: "chatgpt", Email: email, Plan: plan, Tenant: workspace, Expires: expiry(auth.Tokens.AccessToken)}
+		method = "access-token"
 	}
 	// The login may live in the OS keyring (cli_auth_credentials_store).
 	if h.Bin == "" {
@@ -151,7 +161,7 @@ func (*Adapter) Account(ctx context.Context, h tool.Home) tool.Account {
 	case err != nil:
 		return tool.Account{}
 	case code == 0:
-		return tool.Account{LoggedIn: tool.Known(true), Method: "keyring"}
+		return tool.Account{LoggedIn: tool.Known(true), Method: method}
 	case code == 1:
 		return tool.Account{LoggedIn: tool.Known(false)}
 	}

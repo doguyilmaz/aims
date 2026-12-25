@@ -180,6 +180,32 @@ func TestAccount(t *testing.T) {
 	}
 }
 
+// The file of a login with an access token has no tokens; codex says whether
+// it is one.
+func TestAccountWithAnAccessToken(t *testing.T) {
+	home := testutil.Sandbox(t)
+	testutil.Fakes(t)
+	dir := filepath.Join(home, "p")
+	h := tool.Home{Dir: dir, Env: []string{"HOME=" + home, "CODEX_HOME=" + dir}, Bin: os.Getenv("AIMS_CODEX_BIN")}
+	for _, auth := range []string{
+		`{"OPENAI_API_KEY":null,"personal_access_token":"invented"}`,
+		`{"OPENAI_API_KEY":null,"agent_identity":"invented"}`,
+		`{"OPENAI_API_KEY":null,"agent_identity":{"agent_runtime_id":"invented"}}`,
+	} {
+		testutil.Write(t, filepath.Join(dir, "auth.json"), auth)
+		if acct := New().Account(t.Context(), h); acct.LoggedIn == nil || !*acct.LoggedIn || acct.Method != "access-token" {
+			t.Errorf("%s: %+v", auth, acct)
+		}
+		if acct := New().Account(t.Context(), tool.Home{Dir: dir}); acct.LoggedIn != nil {
+			t.Errorf("%s without codex to ask: %+v", auth, acct)
+		}
+	}
+	testutil.Write(t, filepath.Join(dir, "auth.json"), `{"OPENAI_API_KEY":null,"personal_access_token":""}`)
+	if acct := New().Account(t.Context(), h); acct.LoggedIn == nil || *acct.LoggedIn {
+		t.Errorf("no token: %+v", acct)
+	}
+}
+
 func TestInterpret(t *testing.T) {
 	raw := func(s string) *reply { return &reply{Result: json.RawMessage(s)} }
 	p := interpret(raw(`{"account":{"type":"chatgpt","email":"w@x.com","planType":"plus"}}`),
@@ -190,6 +216,20 @@ func TestInterpret(t *testing.T) {
 	p = interpret(raw(`{"account":{"type":"chatgpt"}}`), raw(`{"rateLimits":{"primary":{"usedPercent":100},"rateLimitReachedType":"usage_limit_reached"}}`))
 	if p.Status != tool.ProbeLimit || p.Detail != "usage limit reached" || p.Plan != "chatgpt" {
 		t.Fatalf("limit: %+v", p)
+	}
+	for _, c := range []struct {
+		limits string
+		status tool.ProbeStatus
+		detail string
+	}{
+		{`"ordinaryUsageAllowed":true,"rateLimits":{"primary":{"usedPercent":20},"spendControlReached":true}`, tool.ProbeLimit, "spend limit reached"},
+		{`"rateLimits":{"spendControlReached":true,"rateLimitReachedType":"rate_limit_reached"}`, tool.ProbeLimit, "rate limit reached"},
+		{`"rateLimits":{"primary":{"usedPercent":20},"spendControlReached":false}`, tool.ProbeOK, ""},
+		{`"rateLimits":{"primary":{"usedPercent":20},"spendControlReached":null}`, tool.ProbeOK, ""},
+	} {
+		if p := interpret(raw(`{"account":{"type":"chatgpt"}}`), raw("{"+c.limits+"}")); p.Status != c.status || p.Detail != c.detail {
+			t.Errorf("%s: %q %q", c.limits, p.Status, p.Detail)
+		}
 	}
 	if p := interpret(raw(`{"account":null,"requiresOpenaiAuth":true}`), nil); p.Status != tool.ProbeLogin {
 		t.Fatalf("login: %+v", p)
@@ -377,6 +417,7 @@ func TestAnalyzerActivity(t *testing.T) {
 		`{"type":"item.completed","item":{"id":"2","type":"reasoning","text":"plan"}}`,
 		`{"type":"item.completed","item":{"id":"3","type":"error","message":"warn"}}`,
 		`{"type":"item.completed","item":{"id":"4","type":"agent_message","text":"hi"}}`,
+		`{"type":"item.completed","item":{"id":"5","type":"hook_prompt","fragments":[]}}`,
 		`{"type":"error","message":"You've hit your usage limit."}`)
 	if quiet.Activity() != tool.ActivityNone || tool.Classify(quiet.ErrorText()) != tool.FailLimit {
 		t.Fatalf("a first-request limit must stay retryable: %v %q", quiet.Activity(), quiet.ErrorText())

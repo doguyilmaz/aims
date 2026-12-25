@@ -16,9 +16,10 @@
 //	             reports, reset in Unix seconds
 //	GOAL         the status of the codex conversation's goal, in the
 //	             database folder ($CODEX_SQLITE_HOME) when it is set
+//	THREAD       the id of the newest codex conversation, in the same folder
 //
 // $FAKE_SIDE_EFFECTS names a file that collects what they did, and with
-// $FAKE_RECORD_ARGS set, the arguments of each headless claude run.
+// $FAKE_RECORD_ARGS set, the arguments of each headless run.
 package fake
 
 import (
@@ -539,9 +540,15 @@ func Codex() int {
 		_ = os.MkdirAll(dir, 0o755)
 		_ = os.WriteFile(toml, b, 0o644)
 		return 0
+	case "features":
+		fmt.Println(os.Getenv("FAKE_FEATURES"))
+		return 0
 	case "app-server":
 		return appServer(loggedIn && !has("EXPIRED"), has("LIMITED"), dir, label)
 	case "exec", "e":
+		if os.Getenv("FAKE_RECORD_ARGS") != "" {
+			record(label + " args " + strings.Join(args, " "))
+		}
 		jsonOut := slices.Contains(args, "--json")
 		fail := ""
 		switch {
@@ -593,7 +600,7 @@ func codexTurn(dir, label string, args []string, has func(string) bool) {
 	if c := os.Getenv("FAKE_BEFORE_TURN"); c != "" {
 		_ = exec.Command("sh", "-c", c).Run()
 	}
-	goal := goalFile(dir)
+	goal := sharedFile(dir, "GOAL")
 	if b, err := os.ReadFile(goal); err == nil {
 		fmt.Printf("codex goal %s as %s\n", strings.TrimSpace(string(b)), label)
 	}
@@ -675,13 +682,9 @@ func linger(message string) bool {
 	}
 }
 
-// goalFile holds the status of the conversation's goal, in the database
-// folder profiles share.
-func goalFile(dir string) string {
-	if d := os.Getenv("CODEX_SQLITE_HOME"); d != "" {
-		dir = d
-	}
-	return filepath.Join(dir, "GOAL")
+// sharedFile is a file in the database folder profiles share.
+func sharedFile(dir, name string) string {
+	return filepath.Join(cmp.Or(os.Getenv("CODEX_SQLITE_HOME"), dir), name)
 }
 
 // appServer answers the JSON-RPC calls aims makes.
@@ -720,13 +723,19 @@ func appServer(loggedIn, limited bool, dir, label string) int {
 				limits["rateLimitReachedType"] = "usage_limit_reached"
 			}
 			reply["result"] = map[string]any{"rateLimits": limits}
+		case "thread/list":
+			data := []any{}
+			if id := textIn(sharedFile(dir, "THREAD"), ""); id != "" {
+				data = append(data, map[string]any{"id": id, "updatedAt": time.Now().Unix()})
+			}
+			reply["result"] = map[string]any{"data": data}
 		case "thread/goal/get":
 			reply["result"] = map[string]any{"goal": nil}
-			if b, err := os.ReadFile(goalFile(dir)); err == nil {
+			if b, err := os.ReadFile(sharedFile(dir, "GOAL")); err == nil {
 				reply["result"] = map[string]any{"goal": map[string]any{"status": strings.TrimSpace(string(b))}}
 			}
 		case "thread/goal/set":
-			_ = os.WriteFile(goalFile(dir), []byte(req.Params.Status+"\n"), 0o644)
+			_ = os.WriteFile(sharedFile(dir, "GOAL"), []byte(req.Params.Status+"\n"), 0o644)
 			reply["result"] = map[string]any{"goal": map[string]any{"status": req.Params.Status}}
 		default:
 			reply["error"] = map[string]any{"code": -32601, "message": "unknown method"}

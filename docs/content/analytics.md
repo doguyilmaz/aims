@@ -123,7 +123,7 @@ Input includes cache reads and writes once. Reasoning is a subset of output. The
 
 | Provider | Local source and limits |
 | --- | --- |
-| Claude Code and Codex | Session logs with token counters. |
+| Claude Code and Codex | Session logs with token counters, including older Codex conversations that Codex has compressed (`.jsonl.zst`). |
 | Grok | Completed turns with counters, in `sessions` and, since Grok 2, `agent-host/sessions` below `~/.grok` or `GROK_HOME`. Turns without an ID are skipped, because an older log can have them too. |
 | Kiro | Measured CLI turns in `~/.kiro/sessions`, and in `KIRO_HOME` when it is set. Sessions of Kiro CLI 3 record credits without tokens. `KiroCredits` sums explicit credits in total, daily and monthly reports. Aims never converts credits to tokens or API cost. Empty counters appear under `Stats.UnmeasuredKiro`. |
 | OpenCode | Legacy JSON and databases, also while OpenCode is running. Aims opens a database read-only and changes none of its files. Database reads require the system SQLite client. |

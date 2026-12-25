@@ -21,7 +21,7 @@ func (*Adapter) NewAnalyzer(args []string) tool.Analyzer {
 
 // infoItems only report: every other item, including ones a newer codex
 // adds (collab_tool_call starts a subagent), may have done something.
-var infoItems = map[string]bool{"agent_message": true, "reasoning": true, "todo_list": true, "error": true}
+var infoItems = map[string]bool{"agent_message": true, "reasoning": true, "todo_list": true, "error": true, "hook_prompt": true}
 
 // events are the --json event types that carry no work of their own.
 var events = map[string]bool{"thread.started": true, "turn.started": true, "turn.completed": true, "turn.failed": true, "error": true}

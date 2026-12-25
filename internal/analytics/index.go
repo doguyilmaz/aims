@@ -272,7 +272,21 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	// Kiro session headers and OpenCode messages are JSON documents. Splitting
 	// a pretty-printed header at newlines manufactures one failure per line.
 	document := filepath.Ext(f.Name()) == ".json"
-	if prev != nil && prev.Parser == s.Parser && prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && !document {
+	// The offsets of a compressed file are those of the log in it.
+	packed := tool.Packed(f.Name())
+	switch {
+	case prev == nil || prev.Parser != s.Parser:
+	case packed:
+		if !prev.Incomplete && prev.Modified == fi.ModTime().UnixNano() && prev.Size == tool.UnpackedSize(f) {
+			// It was read before Codex compressed it, which keeps its time.
+			*s = *prev
+			s.Identity, s.Size, s.Guard = identity(fi), size, guard(f, size)
+			return s, nil
+		}
+		if prev.Incomplete && unchanged(prev, fi, fi.ModTime().UnixNano()) {
+			*s = *prev
+		}
+	case prev.Identity == identity(fi) && prev.Size < size && prev.Offset <= size && prev.Guard != "" && guard(f, prev.Offset) == prev.Guard && !document:
 		*s = *prev
 	}
 	switch provider + "/" + filepath.Base(f.Name()) {
@@ -281,10 +295,25 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	case "grok/usage.json":
 		s.describe(filepath.Dir(f.Name()), "meta.json", hide)
 	}
-	if _, err := f.Seek(s.Offset, 0); err != nil {
-		return nil, err
+	end := size
+	var rd *bufio.Reader
+	if packed {
+		log, err := tool.Unpack(f)
+		if err != nil {
+			return nil, err
+		}
+		defer log.Close()
+		end = unpacked(size)
+		rd = bufio.NewReaderSize(io.LimitReader(log, end), 64<<10)
+		if err := discard(ctx, rd, s.Offset); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := f.Seek(s.Offset, 0); err != nil {
+			return nil, err
+		}
+		rd = bufio.NewReaderSize(io.LimitReader(f, size-s.Offset), 64<<10)
 	}
-	rd := bufio.NewReaderSize(io.LimitReader(f, size-s.Offset), 64<<10)
 	var line []byte
 	oversize := false
 	pos := s.Offset
@@ -293,12 +322,12 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	s.Incomplete = false
 	for {
 		if err := ctx.Err(); err != nil {
-			if !chunked || s.Offset <= start || s.Offset >= size {
+			if !chunked || s.Offset <= start || s.Offset >= end {
 				return nil, err
 			}
 			// Discard only the unfinished line. The cursor and guard are
 			// valid through the last complete record.
-			size = s.Offset
+			end = s.Offset
 			s.Incomplete = true
 			break
 		}
@@ -326,8 +355,9 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			s.parse(line, provider, hide)
 		}
 		s.Offset = pos
-		if chunked && pos-start >= 32<<20 && pos < size {
-			size = pos
+		// Going on in a compressed file means unpacking it from its start.
+		if chunked && !packed && pos-start >= 32<<20 && pos < end {
+			end = pos
 			s.Incomplete = true
 			break
 		}
@@ -337,16 +367,52 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			break
 		}
 	}
+	if packed && pos >= end && !s.Incomplete {
+		s.skip(0)
+	}
 	if !s.Incomplete {
 		s.Prior = nil
 	} else if prev != nil && start == 0 && !prev.reading().Incomplete {
 		s.Prior = prev.reading()
 	}
 	s.Identity = identity(fi)
-	s.Size = size
+	s.Size = end
+	if packed {
+		s.Size = size
+	}
 	s.Modified = fi.ModTime().UnixNano()
-	s.Guard = guard(f, s.Offset)
+	s.Guard = guard(f, s.guarded(f.Name()))
 	return s, nil
+}
+
+// unpacked is how much of a compressed log of size bytes is read at most. No
+// real log unpacks to more, but a file made to do so would fill the time and
+// the memory of every import.
+func unpacked(size int64) int64 { return 64<<20 + 200*size }
+
+// guarded is how much of the file name the guard of s covers.
+func (s *stream) guarded(name string) int64 {
+	if tool.Packed(name) {
+		return s.Size
+	}
+	return s.Offset
+}
+
+// unchanged: the file is the one s was read from.
+func unchanged(s *stream, fi fs.FileInfo, modified int64) bool {
+	return s.Identity == identity(fi) && s.Size == fi.Size() && s.Modified == modified
+}
+
+// discard skips n bytes of r.
+func discard(ctx context.Context, r *bufio.Reader, n int64) error {
+	for n > 0 && ctx.Err() == nil {
+		skipped, err := r.Discard(int(min(n, 4<<20)))
+		if err != nil {
+			return err
+		}
+		n -= int64(skipped)
+	}
+	return ctx.Err()
 }
 
 type source struct {
@@ -374,7 +440,8 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 			stats.unavailable(provider)
 			return
 		}
-		id := hash(strings.TrimSuffix(provider, "-db") + "|" + name)
+		// Compressing a log does not make it another one.
+		id := hash(strings.TrimSuffix(provider, "-db") + "|" + strings.TrimSuffix(name, tool.PackedExt))
 		src = append(src, source{provider: provider, name: name, id: id, info: fi,
 			pending: provider == "agy-db" && pendingJournal(name) || provider == "opencode-db" && pending(name, "-journal")})
 	}
@@ -452,6 +519,11 @@ func inventory(ctx context.Context, dirs []root, stats *Stats) ([]source, error)
 				if d.Name() != "updates.jsonl" {
 					return nil
 				}
+			case "codex":
+				// Codex has both files for a moment when it unpacks one.
+				if plain, ok := strings.CutSuffix(name, tool.PackedExt); !strings.HasSuffix(plain, ".jsonl") || ok && fsx.Lstat(plain) != nil {
+					return nil
+				}
 			default:
 				if !strings.HasSuffix(name, ".jsonl") {
 					return nil
@@ -505,7 +577,7 @@ func refresh(ctx context.Context, sources []source, idx index, hide bool, st *St
 			continue
 		}
 		prev := idx[src.id]
-		if prev != nil && !prev.Incomplete && prev.Parser == parserRevision(src.provider) && prev.Identity == identity(src.info) && prev.Size == src.info.Size() && prev.Modified == src.modified() {
+		if prev != nil && !prev.Incomplete && prev.Parser == parserRevision(src.provider) && unchanged(prev, src.info, src.modified()) {
 			continue
 		}
 		if src.provider == "agy-db" {

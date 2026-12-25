@@ -970,6 +970,9 @@ aims rm codex client-a --purge`,
 				msg += " and deleted " + fsx.Tildify(res.Dir)
 			}
 			ui.Done("%s", msg)
+			if len(res.Kept) > 0 {
+				ui.Hint("kept there: the links %s needs to open the conversations %s began", t.a.Title(), t.name)
+			}
 			return nil
 		},
 	}

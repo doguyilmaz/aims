@@ -29,6 +29,39 @@ exists $HOME/.claude/.credentials.json
 exec aims status claude
 stdout 'no accounts yet'
 
+# Codex finds a conversation by the path it was written to, so a purge leaves
+# the links on that path. What is left is not a profile.
+exec aims init --yes --tools codex --integrations none
+exec aims login codex work
+mkdir $HOME/.aims/profiles/codex/work/sessions/2026/12/01
+cp transcript.jsonl $HOME/.aims/profiles/codex/work/sessions/2026/12/01/rollout-t.jsonl
+exec aims rm codex work --purge -y
+stderr 'removed codex profile work and deleted ~/.aims/profiles/codex/work'
+stderr 'kept there: the links Codex needs'
+exists $HOME/.codex/sessions/2026/12/01/rollout-t.jsonl
+exists $HOME/.aims/profiles/codex/work/sessions/2026/12/01/rollout-t.jsonl
+! exists $HOME/.aims/profiles/codex/work/auth.json
+! exists $HOME/.aims/profiles/codex/work/config.toml
+exec aims status codex
+! stdout 'work +(not|plus|ready)'
+! exec aims codex@work
+stderr 'no codex profile "work"'
+exec aims doctor --check --json
+! stdout codex/work
+exec aims add codex work
+exists $HOME/.aims/profiles/codex/work/config.toml
+exec aims status codex
+stdout 'work +not logged in'
+exec aims login codex work
+
+# wipe leaves them too: the conversations stay, so they must still open.
+exec aims wipe -y
+stderr 'work logged out and deleted, links to its conversations kept'
+exists $HOME/.aims/profiles/codex/work/sessions/2026/12/01/rollout-t.jsonl
+! exists $HOME/.aims/config.json
+exec aims wipe -y
+stderr 'nothing to wipe'
+
 # Custom folders must not overlap the tool's own folder, aims' or the home folder.
 ! exec aims add claude bad --dir $HOME/.claude/sub
 stderr 'is inside ~/.claude'

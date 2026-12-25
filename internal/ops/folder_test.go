@@ -143,6 +143,31 @@ func TestFolderMoveClosedConversation(t *testing.T) {
 	}
 }
 
+// Codex compresses older conversations; it unpacks one when it opens it.
+func TestFolderMoveCompressedConversation(t *testing.T) {
+	_, api, web := folderSetup(t)
+	if _, err := config.Update(func(c *config.Config) error {
+		c.EnsureHub("codex")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	line, _ := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]string{"id": "c-1", "cwd": api, "originator": "codex-tui", "thread_source": "user"}})
+	path := filepath.Join(fsx.Home(), ".codex", "sessions", "2026", "01", "02", "rollout-2026-01-02T03-04-05-c-1.jsonl")
+	testutil.Write(t, path, string(line)+"\n")
+	packed := testutil.Compress(t, path)
+	m, err := PlanFolderMove("c-1", web)
+	if err != nil || m.Tool != "codex" || m.From != api {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if err := m.Apply(); err != nil || fsx.Stat(packed) == nil {
+		t.Fatal(err)
+	}
+	if o := m.Launch(); o.Dir != web || !slices.Equal(o.Args, []string{"-C", web, "resume", "c-1"}) {
+		t.Errorf("opens with %+v", o)
+	}
+}
+
 func TestCopyNotes(t *testing.T) {
 	_, api, web := folderSetup(t)
 	r, hub := tools.Get("claude").(tool.Relocator), filepath.Join(fsx.Home(), ".claude")

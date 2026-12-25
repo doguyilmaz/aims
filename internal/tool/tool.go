@@ -195,6 +195,15 @@ type Continuer interface {
 	Continues(args []string) bool
 }
 
+// LastResumer is a tool whose own "most recent conversation" leaves out the
+// ones another account began.
+type LastResumer interface {
+	// ResumeLast rewrites args that open the most recent conversation in dir
+	// to name it, whichever account began it. Other args, and those with no
+	// conversation to open, come back as they are.
+	ResumeLast(ctx context.Context, h Home, dir string, args []string) []string
+}
+
 // FolderTruster is a tool that asks at start whether to trust a folder, which
 // nobody is there to answer when aims restarts a session.
 type FolderTruster interface {
@@ -302,6 +311,10 @@ type Layout struct {
 	// LockDirs coordinate writers to shared history. Existing private lock
 	// directories must never be merged or replaced while a tool may use them.
 	LockDirs []string
+	// StoredPaths are shared folders whose files the tool finds again by the
+	// path they were written to, through the profile's link. Deleting a
+	// profile leaves its links to them.
+	StoredPaths []string
 	// StateEnv points the tool's databases (its *.sqlite entries) at another
 	// folder; profiles that share history get the hub.
 	StateEnv string
