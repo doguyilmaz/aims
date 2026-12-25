@@ -240,6 +240,7 @@ func interpret(acct, limits *reply) tool.Probe {
 			Primary              *window `json:"primary"`
 			Secondary            *window `json:"secondary"`
 			RateLimitReachedType *string `json:"rateLimitReachedType"`
+			SpendControlReached  bool    `json:"spendControlReached"`
 		} `json:"rateLimits"`
 	}
 	if json.Unmarshal(limits.Result, &l) != nil {
@@ -267,6 +268,9 @@ func interpret(acct, limits *reply) tool.Probe {
 		}
 		win := w.w.usageWindow(w.fallback)
 		p.Windows = append(p.Windows, win)
+	}
+	if l.RateLimits.SpendControlReached {
+		p.Status, p.Detail = tool.ProbeLimit, "spend limit reached"
 	}
 	if l.RateLimits.RateLimitReachedType != nil {
 		p.Status = tool.ProbeLimit

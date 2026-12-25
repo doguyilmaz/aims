@@ -217,6 +217,20 @@ func TestInterpret(t *testing.T) {
 	if p.Status != tool.ProbeLimit || p.Detail != "usage limit reached" || p.Plan != "chatgpt" {
 		t.Fatalf("limit: %+v", p)
 	}
+	for _, c := range []struct {
+		limits string
+		status tool.ProbeStatus
+		detail string
+	}{
+		{`"ordinaryUsageAllowed":true,"rateLimits":{"primary":{"usedPercent":20},"spendControlReached":true}`, tool.ProbeLimit, "spend limit reached"},
+		{`"rateLimits":{"spendControlReached":true,"rateLimitReachedType":"rate_limit_reached"}`, tool.ProbeLimit, "rate limit reached"},
+		{`"rateLimits":{"primary":{"usedPercent":20},"spendControlReached":false}`, tool.ProbeOK, ""},
+		{`"rateLimits":{"primary":{"usedPercent":20},"spendControlReached":null}`, tool.ProbeOK, ""},
+	} {
+		if p := interpret(raw(`{"account":{"type":"chatgpt"}}`), raw("{"+c.limits+"}")); p.Status != c.status || p.Detail != c.detail {
+			t.Errorf("%s: %q %q", c.limits, p.Status, p.Detail)
+		}
+	}
 	if p := interpret(raw(`{"account":null,"requiresOpenaiAuth":true}`), nil); p.Status != tool.ProbeLogin {
 		t.Fatalf("login: %+v", p)
 	}
