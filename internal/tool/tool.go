@@ -319,8 +319,8 @@ type Layout struct {
 	// History is conversation data: a profile that stops sharing starts with
 	// it empty rather than with a copy.
 	History []Entry
-	// Notes come from conversations, which go on without them. A profile that
-	// shares only its settings keeps its own.
+	// Notes come from conversations, so they stop being shared like History,
+	// but conversations go on without them.
 	Notes []Entry
 	// ConflictingEnv overrides a profile's login; aims drops it from the child.
 	ConflictingEnv []string

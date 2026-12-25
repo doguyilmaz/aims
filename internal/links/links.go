@@ -942,7 +942,7 @@ func Detach(hub, dir string, private func(string) bool, layout tool.Layout) []Re
 			continue
 		}
 		detail := "now private and empty"
-		if !layout.IsHistory(name) && fsx.Stat(raw) != nil {
+		if !layout.IsHistory(name) && !layout.IsNote(name) && fsx.Stat(raw) != nil {
 			// Stage the complete private copy before removing the shared link.
 			// A failed copy must leave access to the user's settings intact.
 			stage, err := os.MkdirTemp(dir, ".aims-detach-")

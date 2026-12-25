@@ -769,9 +769,8 @@ func TestSubagentNotes(t *testing.T) {
 		sync(cfg)
 		cfg.Tools["claude"].Profiles["client"].Share = config.ShareSettings
 		sync(cfg)
-		own := filepath.Join(cfg.Dir("claude", "client"), "agent-memory")
-		if !has(cfg, "client") || fsx.Real(own) == fsx.Real(filepath.Join(cfg.EnsureHub("claude"), "agent-memory")) {
-			t.Errorf("client has them: %v, at %s", has(cfg, "client"), fsx.Real(own))
+		if has(cfg, "client") || !has(cfg, "home") {
+			t.Errorf("client got a copy: %v, home has them: %v", has(cfg, "client"), has(cfg, "home"))
 		}
 	})
 	t.Run("excluded", func(t *testing.T) {

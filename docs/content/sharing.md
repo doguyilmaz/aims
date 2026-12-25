@@ -80,7 +80,7 @@ Tools often save a file by writing a new one and renaming it over the old, which
 
 ## Changing the mode later
 
-Edit `share` in the config file. On the next launch, entries the profile should no longer share are replaced: settings with a private copy, history with an empty folder, so work conversations never copy into another account's folder. Going back to `all` merges history folders, but existing databases and writer lock directories may require the steps above. Close the tools before changing sharing modes.
+Edit `share` in the config file. On the next launch, entries the profile should no longer share are replaced: settings with a private copy, history and `agent-memory/` with an empty folder, so work conversations and what subagents noted from them never copy into another account's folder. What was there stays in the shared folder. Going back to `all` merges history folders, but existing databases and writer lock directories may require the steps above. Close the tools before changing sharing modes.
 
 If detachment is incomplete, including when another aims process holds the repair lock, aims refuses to start that profile until its privacy policy is effective. Bridge launches and T3 exports check this too; they never repair files. Close affected tools, then run `aims doctor --fix`. An adopted login lives in the hub itself: it cannot keep an entry private from another profile that still shares that hub entry. Use a separate private profile or stop sharing the entry in its peers.
 
