@@ -93,13 +93,15 @@ func reportKeepAlive(r ops.KeepAliveResult) {
 	case r.LoggedIn != nil && !*r.LoggedIn:
 		ui.Warn("%s: not logged in", who)
 		ui.Hint("aims login %s %s", r.Tool, r.Profile)
-	case r.Renewed && r.Probe.Status == tool.ProbeLogin:
+	case r.Renewal != profiles.NotDue && r.Probe.Status == tool.ProbeLogin:
 		ui.Warn("%s: the login has lapsed (%s)", who, r.Probe.Detail)
 		ui.Hint("aims login %s %s", r.Tool, r.Profile)
-	case r.Renewed && r.Probe.Status == tool.ProbeError:
+	case r.Renewal != profiles.NotDue && r.Probe.Status == tool.ProbeError:
 		ui.Warn("%s: could not renew the login (%s)", who, r.Probe.Detail)
-	case r.Renewed:
+	case r.Renewal == profiles.Renewed:
 		ui.Done("%s: renewed", who)
+	case r.Renewal == profiles.NotRenewed:
+		ui.Warn("%s: not renewed; %s still has its old token, and the next run tries again", who, r.Tool)
 	case r.Expires.IsZero():
 		ui.Info("%s: login age unknown, left alone", who)
 	default:

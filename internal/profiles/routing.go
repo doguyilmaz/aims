@@ -10,7 +10,8 @@ import (
 // CooldownActive reports whether a saved mark still blocks routing. A newer
 // successful quota reading can contradict only an automatic plan-limit mark for
 // that exact window. Explicit holds and short request-rate limits remain active.
-// It does not report login validity.
+// A session's own status line can repeat numbers from before the mark, so it
+// only counts for a period that ends after it. It does not report login validity.
 func CooldownActive(cfg *config.Config, id tool.ID, name string, ps *config.ProfileState, now time.Time) bool {
 	if ps == nil || !ps.Until.After(now) {
 		return false
@@ -19,18 +20,27 @@ func CooldownActive(cfg *config.Config, id tool.ID, name string, ps *config.Prof
 		ps.UsageError != "" || !ps.Usage.At.After(ps.MarkedAt) || ps.UsageAttemptedAt.After(ps.Usage.At) {
 		return true
 	}
-	switch ps.MarkedBy {
-	case "a session", "a failed run", "a live check":
-	default:
+	if !automatic(ps.MarkedBy) {
 		return true
 	}
+	repeats := ps.Usage.Source == "statusline" || ps.Usage.Source == "mixed-cache"
 	for _, w := range ps.Usage.Windows {
 		if w.Label == ps.Window && !w.PercentUnknown && !windowLimited(cfg, id, name, w) &&
-			(w.ResetsAt.IsZero() || w.ResetsAt.After(now)) {
+			(w.ResetsAt.IsZero() || w.ResetsAt.After(now)) && (!repeats || w.ResetsAt.After(ps.Until.Add(sameReset))) {
 			return false
 		}
 	}
 	return true
+}
+
+// automatic reports whether aims set a mark itself, from what a tool said.
+// Only the user or time lifts any other.
+func automatic(by string) bool {
+	switch by {
+	case "a session", "a failed run", "a live check":
+		return true
+	}
+	return false
 }
 
 // ClearAfterSuccess invalidates marks seen before this worker started. A success
@@ -41,7 +51,7 @@ func ClearAfterSuccess(cfg *config.Config, id tool.ID, name string, before *conf
 		return nil
 	}
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
-		if ps.Generation != before.Generation || ps.AccountRevision != before.AccountRevision || accountChanged(before.Account, ps.Account) ||
+		if ps.Generation != before.Generation || ps.AccountRevision != before.AccountRevision || ps.Account != nil && accountChanged(before.Account, ps.Account) ||
 			!ps.MarkedAt.Equal(before.MarkedAt) || !ps.Until.Equal(before.Until) ||
 			ps.Reason != before.Reason || ps.Window != before.Window || ps.NeedsLogin != before.NeedsLogin ||
 			ps.MarkedBy != before.MarkedBy || ps.Detail != before.Detail {

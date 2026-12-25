@@ -151,7 +151,7 @@ func moveRun(ctx context.Context, s profiles.OpenSession, to string) (MoveResult
 		return res, fmt.Errorf("%s and %s do not fully share history; check sharing settings and run `aims doctor` before moving this conversation", from, res.To)
 	}
 	ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, res.To)
-	if !ev.Usable && res.To != from && profiles.AskFree(ctx, cfg, a, []string{res.To}) {
+	if !ev.Usable && res.To != from && profiles.AskNamed(ctx, cfg, a, res.To) {
 		ev = profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, res.To)
 	}
 	if !ev.Usable && res.To != from {

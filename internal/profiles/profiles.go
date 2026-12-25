@@ -689,13 +689,15 @@ type Limit struct {
 // MarkLimited records that a profile hit a limit. Without a reset time or
 // duration it uses the soonest reset the provider reported (of the limit's
 // window, when known), and keeps a mark that is already set unless the new
-// one weighs more: see outweighs.
+// one weighs more: see outweighs. With one, it still keeps a mark that lasts
+// longer and that the new limit says nothing about: see lighter.
 func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
 		now := config.Now()
+		live := CooldownActive(cfg, id, name, ps, now)
 		until := l.ResetsAt
 		if until.IsZero() && l.For == 0 {
-			if ps.Until.After(now) && !outweighs(l, ps) {
+			if live && !outweighs(l, ps) {
 				return
 			}
 			if ps.Usage != nil {
@@ -712,6 +714,9 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 				d = time.Duration(cfg.Failover.CooldownMinutes) * time.Minute
 			}
 			until = now.Add(d)
+		}
+		if live && ps.Until.After(until) && lighter(l, ps) {
+			return
 		}
 		reason := l.Reason
 		if reason == "" {
@@ -733,6 +738,16 @@ func outweighs(l Limit, ps *config.ProfileState) bool {
 		return true
 	}
 	return l.Window != "" && !tool.ShortWindow(l.Window) && tool.ShortWindow(ps.Window)
+}
+
+// lighter reports whether a new limit says nothing about the one behind the
+// live mark ps: a short rate limit about a plan limit, a five-hour limit about
+// a weekly one.
+func lighter(l Limit, ps *config.ProfileState) bool {
+	if l.Reason == "busy" {
+		return ps.Reason != "busy"
+	}
+	return tool.ShortWindow(l.Window) && ps.Window != "" && !tool.ShortWindow(ps.Window)
 }
 
 // MarkNeedsLogin records that a profile's login stopped working.
@@ -782,6 +797,44 @@ func firstLine(s string) string {
 	}
 	return s
 }
+
+// Latest completes what one session's status line reports with the stored
+// readings. The numbers are those of the session's last answer, so an idle
+// session repeats old ones: within one period the higher percentage is the
+// later one, an earlier period is over, and a window left out still runs.
+func Latest(stored *config.Usage, reported []tool.Window) []tool.Window {
+	if stored == nil {
+		return reported
+	}
+	now := config.Now()
+	out := slices.Clone(reported)
+	for _, s := range stored.Windows {
+		if s.ModelScoped() || !s.ResetsAt.After(now) {
+			continue
+		}
+		i := slices.IndexFunc(out, func(w tool.Window) bool { return w.Label == s.Label })
+		switch {
+		case i < 0:
+			out = append(out, s)
+		case out[i].ResetsAt.Before(s.ResetsAt.Add(-sameReset)),
+			!out[i].ResetsAt.After(s.ResetsAt.Add(sameReset)) && (s.Limited || s.Percent > out[i].Percent):
+			out[i] = s
+		}
+	}
+	slices.SortStableFunc(out, func(a, b tool.Window) int {
+		switch {
+		case a.Short() == b.Short():
+			return 0
+		case a.Short():
+			return -1
+		}
+		return 1
+	})
+	return out
+}
+
+// sameReset is how far apart two sources may put the same reset.
+const sameReset = time.Minute
 
 // RecordUsage stores a usage report.
 func RecordUsage(id tool.ID, name string, windows []tool.Window, source string, snapshots ...*config.Config) error {
@@ -912,11 +965,12 @@ func Identify(ctx context.Context, cfg *config.Config, a tool.Adapter, name stri
 
 // Live asks the provider and reconciles its usage, limit and login marks.
 func Live(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) tool.Probe {
+	before := config.LoadState().Get(a.ID(), name)
 	p := readProbe(ctx, cfg, a, name, false)
 	if ctx.Err() != nil {
 		return p
 	}
-	return record(cfg, a, name, p)
+	return record(cfg, a, name, before, p)
 }
 
 // ReadUsage updates observation caches without changing manual routing/login
@@ -1013,23 +1067,48 @@ func AskFree(ctx context.Context, cfg *config.Config, a tool.Adapter, names []st
 	return true
 }
 
+// AskNamed is AskFree about the account the user just named: their own mark
+// on it gives way too.
+func AskNamed(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) bool {
+	if _, free := a.(tool.FreeProber); !free {
+		return false
+	}
+	before := config.LoadState().Get(a.ID(), name)
+	if p := Live(ctx, cfg, a, name); p.Status == tool.ProbeOK && proves(a, p) {
+		_ = ClearAfterSuccess(cfg, a.ID(), name, before)
+	}
+	return true
+}
+
 // RefreshDue is how close to running out a login's access token must be for
 // KeepAlive to renew it.
 const RefreshDue = 10 * time.Minute
 
+// Renewal is what KeepAlive did about a login's access token.
+type Renewal int
+
+const (
+	// NotDue: the login is fresh, logged out or of unknown age; no request
+	// was made.
+	NotDue Renewal = iota
+	// Renewed: the token lasts longer than before.
+	Renewed
+	// NotRenewed: the tool was asked, and the token still ends when it did.
+	NotRenewed
+)
+
 // KeepAlive renews a login whose access token has run out or is about to, so
-// a refresh token does not lapse while the account is not used. It makes no
-// request for a login that is fresh, logged out or of unknown age, and
-// reports whether it renewed this one.
-func KeepAlive(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (tool.Probe, tool.Account, bool) {
+// a refresh token does not lapse while the account is not used.
+func KeepAlive(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) (tool.Probe, tool.Account, Renewal) {
 	if p := cfg.Tools[a.ID()].Profiles[name]; p != nil && p.Purge != nil {
-		return tool.Probe{Status: tool.ProbeError, Detail: "profile purge is pending; retry aims rm --purge"}, tool.Account{}, false
+		return tool.Probe{Status: tool.ProbeError, Detail: "profile purge is pending; retry aims rm --purge"}, tool.Account{}, NotDue
 	}
 	h := Home(cfg, a, name)
 	acct := a.Account(ctx, h)
 	if acct.LoggedIn == nil || !*acct.LoggedIn || acct.Expires.IsZero() || acct.Expires.After(config.Now().Add(RefreshDue)) {
-		return tool.Probe{}, acct, false
+		return tool.Probe{}, acct, NotDue
 	}
+	before := config.LoadState().Get(a.ID(), name)
 	var p tool.Probe
 	if r, ok := a.(tool.Refresher); ok {
 		p = r.Refresh(ctx, h)
@@ -1037,8 +1116,12 @@ func KeepAlive(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 		p = a.Probe(ctx, h)
 	}
 	updated := a.Account(ctx, h)
+	renewal := NotRenewed
+	if updated.Expires.After(acct.Expires) {
+		renewal = Renewed
+	}
 	if err := ctx.Err(); err != nil {
-		return tool.Probe{Status: tool.ProbeError, Detail: err.Error()}, updated, true
+		return tool.Probe{Status: tool.ProbeError, Detail: err.Error()}, updated, renewal
 	}
 	if a.ID() == "claude" && p.Email == "" {
 		p.Email = updated.Email
@@ -1050,8 +1133,8 @@ func KeepAlive(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 			p.UsageError = "account identity unavailable"
 		}
 	}
-	record(cfg, a, name, p)
-	return p, updated, true
+	record(cfg, a, name, before, p)
+	return p, updated, renewal
 }
 
 func recordObservation(cfg *config.Config, id tool.ID, name string, p tool.Probe) {
@@ -1100,13 +1183,15 @@ func applyObservation(ps *config.ProfileState, p tool.Probe) {
 	}
 }
 
-// record keeps what a probe found: usage, a limit, a dead login.
-func record(cfg *config.Config, a tool.Adapter, name string, p tool.Probe) tool.Probe {
+// record keeps what a probe found: usage, a limit, a dead login. A probe that
+// went well lifts the marks aims had set itself before it started.
+func record(cfg *config.Config, a tool.Adapter, name string, before *config.ProfileState, p tool.Probe) tool.Probe {
 	id := a.ID()
+	if p.Status == tool.ProbeOK && proves(a, p) && automatic(before.MarkedBy) {
+		_ = ClearAfterSuccess(cfg, id, name, before)
+	}
 	recordObservation(cfg, id, name, p)
 	switch p.Status {
-	case tool.ProbeOK:
-		_ = Clear(id, name, cfg)
 	case tool.ProbeLogin:
 		_ = MarkNeedsLogin(id, name, "a live check", p.Detail, cfg)
 	case tool.ProbeLimit:
@@ -1123,6 +1208,14 @@ func record(cfg *config.Config, a tool.Adapter, name string, p tool.Probe) tool.
 		_ = MarkLimited(cfg, id, name, Limit{ResetsAt: resets, Window: LimitWindow(cfg, id, name, p.Detail, windows), By: "a live check", Detail: p.Detail})
 	}
 	return p
+}
+
+// proves reports whether a probe that went well shows that the account works.
+// A free one answers even when it could not read the limits, which says
+// nothing about a limit or a login. An API key has no limits to read.
+func proves(a tool.Adapter, p tool.Probe) bool {
+	_, free := a.(tool.FreeProber)
+	return !free || p.UsageError == "" || strings.EqualFold(p.Plan, "apiKey")
 }
 
 // Names lists accounts for a sentence, joined by sep; past three, the first
