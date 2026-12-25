@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/tool"
@@ -44,6 +45,24 @@ func threads(ctx context.Context, h tool.Home, params map[string]any) ([]History
 	return page.Data, nil
 }
 
+// elsewhere reports whether args make codex look on another server, or for the
+// conversations of another model provider, than its app-server here does.
+func elsewhere(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		switch name, _, _ := strings.Cut(a, "="); name {
+		case "--remote", "--cloud", "--oss", "--local-provider", "--profile", "-p":
+			return true
+		}
+		if strings.Contains(a, "model_provider=") {
+			return true
+		}
+	}
+	return false
+}
+
 // ResumeLast looks where codex itself does: exec resume also takes headless
 // conversations, and --all those of every folder.
 func (*Adapter) ResumeLast(ctx context.Context, h tool.Home, dir string, args []string) []string {
@@ -53,7 +72,7 @@ func (*Adapter) ResumeLast(ctx context.Context, h tool.Home, dir string, args []
 		next, j := command(args[i+1:])
 		cmd, i = next, i+1+j
 	}
-	if cmd != "resume" && (exec || cmd != "fork") || !tool.HasFlag(args[i:], "--last") || tool.HasFlag(args, "--remote") || tool.HasFlag(args, "--cloud") {
+	if cmd != "resume" && (exec || cmd != "fork") || !tool.HasFlag(args[i:], "--last") || elsewhere(args) {
 		return args
 	}
 	params := map[string]any{"limit": 1, "sortKey": "updated_at", "currentAccountOnly": false}

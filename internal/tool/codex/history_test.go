@@ -95,6 +95,8 @@ printf '{"id":1,"result":{"data":[%s]}}\n' "$ROWS"
 		{"the picker", row, []string{"resume"}, []string{"resume"}, nil, nil},
 		{"a prompt", row, []string{"exec", "--", "resume --last"}, []string{"exec", "--", "resume --last"}, nil, nil},
 		{"another server", row, []string{"--remote", "ws://host", "resume", "--last"}, []string{"--remote", "ws://host", "resume", "--last"}, nil, nil},
+		{"another provider", row, []string{"resume", "--last", "-c", "model_provider=ollama"}, []string{"resume", "--last", "-c", "model_provider=ollama"}, nil, nil},
+		{"a profile", row, []string{"--profile=local", "resume", "--last"}, []string{"--profile=local", "resume", "--last"}, nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_ = os.Remove(request)
