@@ -272,6 +272,9 @@ type follower struct {
 	path string
 	id   string
 	at   tool.Cursor
+	// packed is where codex unpacks that file if it is compressed, which it
+	// does before it writes to it.
+	packed string
 	// dir is the folder the conversation works in, "" until the run shows
 	// it; ours: the turn read last began in this run.
 	dir    string
@@ -338,11 +341,16 @@ type rollout struct {
 
 // Rollout resolves an explicit resume ID only when a single user rollout
 // agrees with it. Treat the home as a literal path, even if it contains '['.
+// It is the compressed file when codex has no other of the conversation.
 func Rollout(root, id string) string {
 	if !tool.ValidSessionID(id) {
 		return ""
 	}
-	matches, err := fs.Glob(os.DirFS(root), "*/*/*/rollout-*-"+id+".jsonl")
+	name := "*/*/*/rollout-*-" + id + ".jsonl"
+	matches, err := fs.Glob(os.DirFS(root), name)
+	if err == nil && len(matches) == 0 {
+		matches, err = fs.Glob(os.DirFS(root), name+tool.PackedExt)
+	}
 	if err != nil || len(matches) != 1 {
 		return ""
 	}
@@ -358,17 +366,28 @@ func Rollout(root, id string) string {
 
 // find follows the rollout of conversation id, from its current end.
 func (f *follower) find(id string) {
-	if path := Rollout(f.sessions, id); path != "" {
-		f.path, f.id, f.byID = path, id, true
-		if fi, err := os.Stat(f.path); err == nil {
-			f.at = tool.Cursor{Offset: fi.Size()}
-		}
+	path := Rollout(f.sessions, id)
+	if path == "" {
+		return
+	}
+	f.id, f.byID = id, true
+	if tool.Packed(path) {
+		f.packed = strings.TrimSuffix(path, tool.PackedExt)
+		return
+	}
+	f.path = path
+	if fi, err := os.Stat(f.path); err == nil {
+		f.at = tool.Cursor{Offset: fi.Size()}
 	}
 }
 
 func (f *follower) poll() []tool.SessionEvent {
 	out := f.track()
-	if f.path == "" && !f.exact {
+	if f.path == "" && f.packed != "" {
+		if fsx.Stat(f.packed) != nil {
+			f.path, f.at, f.strict = f.packed, tool.Cursor{Offset: tail(f.packed)}, true
+		}
+	} else if f.path == "" && !f.exact {
 		f.discover()
 		// Where the open rollouts can be read, track settles it instead.
 		if f.lost && f.path == "" && !f.told && !f.tracks {
@@ -606,7 +625,7 @@ func (f *follower) discover() {
 
 // readMeta reads a rollout's first line, its session_meta.
 func readMeta(path string) rollout {
-	file, err := os.Open(path)
+	file, err := tool.OpenLog(path)
 	if err != nil {
 		return rollout{}
 	}

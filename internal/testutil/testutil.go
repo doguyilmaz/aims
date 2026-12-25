@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/doguyilmaz/aims/internal/testutil/fake"
 )
 
@@ -143,4 +145,30 @@ func Read(t testing.TB, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// Compress packs a file the way Codex does with older conversations: into
+// path.zst, with the time of the original, which goes away.
+func Compress(t testing.TB, path string) string {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil, zstd.WithWindowSize(2<<20), zstd.WithEncoderCRC(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	packed := path + ".zst"
+	if err := os.WriteFile(packed, enc.EncodeAll([]byte(Read(t, path)), nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(packed, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	return packed
 }

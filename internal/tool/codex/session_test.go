@@ -185,6 +185,36 @@ func TestFollowOnly(t *testing.T) {
 	}
 }
 
+// A conversation codex has compressed is followed once codex unpacks it to
+// write to it. Until then no other one is taken for it.
+func TestFollowCompressed(t *testing.T) {
+	home := t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	limit := func(at time.Time) string {
+		return `{"type":"event_msg","payload":{"type":"task_complete","completed_at":` + strconv.FormatInt(at.Unix(), 10) + `,"error":{"message":"x","codex_error_info":"usage_limit_exceeded"}}}` + "\n"
+	}
+	conversation := func(id string, at time.Time) (string, string) {
+		p := filepath.Join(home, "sessions", at.Format("2006/01/02"), "rollout-x-"+id+".jsonl")
+		content := `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"/work","originator":"codex-tui","thread_source":"user","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `"}}` + "\n" + limit(at)
+		testutil.Write(t, p, content)
+		return p, content
+	}
+	path, content := conversation("old", now.AddDate(0, 0, -30))
+	packed := testutil.Compress(t, path)
+	_, poll, _ := New().Watch(tool.Watch{Args: []string{"resume", "old"}, Home: tool.Home{Dir: home}, Dir: "/work", Since: now})
+	conversation("another", now)
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("another conversation: %+v", evs)
+	}
+	testutil.Write(t, path, content+limit(now.Add(time.Second)))
+	if err := os.Remove(packed); err != nil {
+		t.Fatal(err)
+	}
+	if evs := poll(); len(evs) != 1 || evs[0].Session != "old" || filepath.Base(evs[0].Transcript) != filepath.Base(path) || evs[0].Failure != tool.FailLimit {
+		t.Fatalf("unpacked: %+v", evs)
+	}
+}
+
 // resume --last finds an old conversation through a linked sessions folder.
 func TestFollowLinkedSessions(t *testing.T) {
 	hub, home := t.TempDir(), t.TempDir()
