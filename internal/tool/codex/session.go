@@ -27,7 +27,7 @@ var _ tool.Supervisor = (*Adapter)(nil)
 var subcommands = []string{
 	"exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server",
 	"remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "apply", "a",
-	"queue", "archive", "delete", "migrate-rollouts", "unarchive", "cloud", "exec-server",
+	"queue", "archive", "delete", "migrate-rollouts", "migrate-nfs-db", "unarchive", "cloud", "exec-server",
 	"features", "help", "agents",
 }
 

@@ -21,7 +21,7 @@ func TestSupervises(t *testing.T) {
 			t.Errorf("%q is a conversation", args)
 		}
 	}
-	for _, args := range [][]string{{"exec", "hi"}, {"-m", "o5", "mcp", "list"}, {"login", "status"}, {"--version"}, {"--cloud", "fix it"}} {
+	for _, args := range [][]string{{"exec", "hi"}, {"-m", "o5", "mcp", "list"}, {"login", "status"}, {"migrate-nfs-db"}, {"--version"}, {"--cloud", "fix it"}} {
 		if a.Supervises(args) {
 			t.Errorf("%q is not a conversation", args)
 		}
