@@ -334,6 +334,16 @@ CREATE TABLE session_message(id TEXT,session_id TEXT,type TEXT,time_updated INTE
 	must("DELETE FROM session_message WHERE id='three';" + insertReply("three", at.Add(3*time.Second), 20))
 	read(65)
 
+	// A reply that was cut off has no end, and any counter can be its only one.
+	for i, tokens := range []string{
+		`{"input":0,"output":0,"reasoning":0,"cache":{"read":25,"write":0}}`,
+		`{"input":0,"output":0,"reasoning":25,"cache":{"read":0,"write":0}}`,
+		`{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}`,
+	} {
+		must(fmt.Sprintf(`INSERT INTO session_message VALUES('cut-%d','fixture','assistant',%[2]d,'{"time":{"created":%[2]d},"model":{"id":"fixture-model"},"tokens":%s}');`, i, at.UnixMilli()+3500, tokens))
+	}
+	read(115)
+
 	writing := make(chan error, 1)
 	go func() {
 		for i := range 40 {
@@ -358,11 +368,11 @@ CREATE TABLE session_message(id TEXT,session_id TEXT,type TEXT,time_updated INTE
 		default:
 		}
 		r, err := Read(t.Context(), Query{Days: 7, Group: "provider", Provider: "opencode"})
-		if err != nil || r.Stats.Unavailable != 0 || r.Total.Tokens < 65 || r.Total.Tokens%5 != 0 {
+		if err != nil || r.Stats.Unavailable != 0 || r.Total.Tokens < 115 || r.Total.Tokens%5 != 0 {
 			t.Fatal(err, r.Total, r.Stats)
 		}
 	}
-	read(465)
+	read(515)
 
 	// Without the shared memory there is no safe way to see the WAL.
 	unsafe := filepath.Join(home, "copy")
@@ -385,5 +395,5 @@ CREATE TABLE session_message(id TEXT,session_id TEXT,type TEXT,time_updated INTE
 	if pendingJournal(db) {
 		t.Fatal(files(dir))
 	}
-	read(465)
+	read(515)
 }

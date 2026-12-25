@@ -80,7 +80,7 @@ func scanDB(ctx context.Context, db string, idx index, hide bool, st *Stats) {
  'time',json_object('created',json_extract(data,'$.time.created'),'completed',coalesce(json_extract(data,'$.time.completed'),json_extract(data,'$.time.created'))),
  'tokens',json_extract(data,'$.tokens'),'updated',time_updated)
  FROM %s WHERE time_updated >= %d AND %s='assistant' AND json_valid(data)
- AND coalesce(json_extract(data,'$.time.completed'),json_extract(data,'$.tokens.input')+json_extract(data,'$.tokens.output'))>0`, table, s.Offset, role))
+ AND coalesce(json_extract(data,'$.time.completed'),(SELECT total(atom) FROM json_tree(data,'$.tokens')))>0`, table, s.Offset, role))
 	}
 	cmd := command(strings.Join(queries, " UNION ALL "))
 	pipe, err := cmd.StdoutPipe()
