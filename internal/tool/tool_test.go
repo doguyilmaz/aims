@@ -26,16 +26,28 @@ func TestClassify(t *testing.T) {
 		"5-hour limit reached ∙ resets 3pm":                                      FailLimit,
 		"Claude AI usage limit reached|1767225600":                               FailLimit,
 		"You've hit your monthly spend limit":                                    FailLimit,
-		"You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit": FailLimit,
-		"You’ve hit your org’s monthly usage limit":                                                           FailLimit,
-		"You're out of usage credits. Run /usage-credits to keep using Fable":                                 FailLimit,
-		"You're out of extra usage":                            FailLimit,
-		"You've reached your Fable limit for this week.":       FailLimit,
-		"You've hit your Fable 5 limit · resets Dec 25 at 1pm": FailLimit,
-		"You've hit your rate limit":                           FailBusy,
-		"Error: ENOENT: no such file or directory":             FailNone,
-		"connection reset by peer":                             FailNone,
-		"port 14290 in use":                                    FailNone,
+		"You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit":    FailLimit,
+		"You’ve hit your org’s monthly usage limit":                                                              FailLimit,
+		"You're out of usage credits. Run /usage-credits to keep using Fable":                                    FailLimit,
+		"You're out of extra usage":                                                                              FailLimit,
+		"You've reached your Fable limit for this week.":                                                         FailLimit,
+		"You've hit your Fable 5 limit · resets Dec 25 at 1pm":                                                   FailLimit,
+		"You've hit your individual spend limit · ask your admin for a higher limit":                             FailLimit,
+		"You've hit your individual usage limit":                                                                 FailLimit,
+		"You've hit your team's shared budget · ask your admin to raise it":                                      FailLimit,
+		"You've hit your channel's monthly spend limit":                                                          FailLimit,
+		"Fable 5 requires usage credits":                                                                         FailLimit,
+		"Fast mode requires usage credits":                                                                       FailNone,
+		"Your workspace is out of credits. Add credits to continue.":                                             FailLimit,
+		"Your organization has reached its spend limit.":                                                         FailLimit,
+		"To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus":                 FailLimit,
+		"Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login": FailLogin,
+		"Your account is on hold and can't use Claude Code":                                                      FailLogin,
+		"Your organization has disabled Claude subscription access for Claude Code":                              FailLogin,
+		"You've hit your rate limit":                                                                             FailBusy,
+		"Error: ENOENT: no such file or directory":                                                               FailNone,
+		"connection reset by peer":                                                                               FailNone,
+		"port 14290 in use":                                                                                      FailNone,
 	}
 	for in, want := range cases {
 		if got := Classify(in); got != want {
@@ -65,6 +77,7 @@ func TestWindows(t *testing.T) {
 		// One model's limit is not a window of the account.
 		"Opus weekly limit reached ∙ resets Oct 9, 11am":           "",
 		"You've reached your Fable limit for this week.":           "",
+		"Fable 5 requires usage credits · your weekly limit is up": "",
 		"Claude AI usage limit reached|1767225600":                 "",
 		"You've hit your usage limit. Try again in 2 days 3 hours": "",
 		// Only the first line that reports a limit counts.
@@ -163,6 +176,26 @@ func TestResetTime(t *testing.T) {
 	for in, want := range cases {
 		if got := ResetTime(in, now); !got.Equal(want) {
 			t.Errorf("ResetTime(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+// Messages leave out the seconds of a reset: read within its minute, it names
+// a time just past, not tomorrow's or next year's.
+func TestResetTimeJustPassed(t *testing.T) {
+	loc := time.FixedZone("TRT", 3*3600)
+	old := time.Local
+	time.Local = loc
+	defer func() { time.Local = old }()
+	for in, now := range map[string]time.Time{
+		"You've hit your session limit · resets 3pm":              time.Date(2026, 6, 1, 15, 0, 20, 0, loc),
+		"You've hit your usage limit. Try again at 3:00 PM.":      time.Date(2026, 6, 1, 15, 0, 20, 0, loc),
+		"You've hit your weekly limit · resets Jun 1 at 3pm":      time.Date(2026, 6, 1, 15, 0, 20, 0, loc),
+		"You've hit your usage limit. Try again at 11:59 PM.":     time.Date(2026, 6, 2, 0, 0, 5, 0, loc),
+		"You've hit your weekly limit · resets Dec 31 at 11:59pm": time.Date(2027, 1, 1, 0, 0, 5, 0, loc),
+	} {
+		if got := ResetTime(in, now); !got.Equal(now.Add(time.Minute)) {
+			t.Errorf("ResetTime(%q) at %v = %v", in, now, got)
 		}
 	}
 }
