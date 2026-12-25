@@ -122,6 +122,118 @@ func TestAskNamedLiftsTheUsersMark(t *testing.T) {
 	}
 }
 
+// The first check of an account also learns who it is.
+func TestAskNamedLearnsTheAccount(t *testing.T) {
+	cfg, a := setup(t)
+	_ = MarkLimited(cfg, a.ID(), "a", weekly("aims failover"))
+	AskNamed(t.Context(), cfg, answering{Adapter: a, p: tool.Probe{Status: tool.ProbeOK, UsageReported: true, Email: "x@example.test", Plan: "plus"}}, "a")
+	if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.IsZero() || ps.Account == nil {
+		t.Fatalf("still marked: %+v", ps)
+	}
+}
+
+// An account the user rested stays rested, whatever aims finds out meanwhile.
+func TestAutomaticMarksLeaveTheUsersRest(t *testing.T) {
+	good := tool.Probe{Status: tool.ProbeOK, UsageReported: true, Windows: []tool.Window{{Label: "7d", Percent: 5, ResetsAt: now.Add(72 * time.Hour)}}}
+	rest := func(cfg *config.Config, a tool.Adapter, d time.Duration) {
+		_ = MarkLimited(cfg, a.ID(), "a", Limit{For: d, By: "aims failover"})
+	}
+	for _, c := range []struct {
+		name string
+		do   func(cfg *config.Config, a tool.Adapter)
+	}{
+		{"a login error", func(cfg *config.Config, a tool.Adapter) {
+			rest(cfg, a, 48*time.Hour)
+			Live(t.Context(), cfg, answering{Adapter: a, p: tool.Probe{Status: tool.ProbeLogin, Detail: "401"}}, "a")
+			if !config.LoadState().Get(a.ID(), "a").NeedsLogin {
+				t.Error("the login error is not kept")
+			}
+		}},
+		{"a five-hour limit", func(cfg *config.Config, a tool.Adapter) {
+			rest(cfg, a, 48*time.Hour)
+			Live(t.Context(), cfg, answering{Adapter: a, p: tool.Probe{Status: tool.ProbeLimit, UsageReported: true,
+				Windows: []tool.Window{{Label: "5h", Percent: 100, ResetsAt: now.Add(time.Hour)}}}}, "a")
+		}},
+		{"a mark from before", func(cfg *config.Config, a tool.Adapter) {
+			_ = MarkLimited(cfg, a.ID(), "a", weekly("a session"))
+			rest(cfg, a, 0)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, a := setup(t)
+			c.do(cfg, a)
+			Live(t.Context(), cfg, answering{Adapter: a, p: good}, "a")
+			if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.Equal(now.Add(48*time.Hour)) || ps.MarkedBy != "aims failover" || ps.NeedsLogin {
+				t.Fatalf("%+v", ps)
+			}
+		})
+	}
+}
+
+// The login mark aims set is lifted by a check, whoever set the limit.
+func TestLoginMarkHasItsOwnOwner(t *testing.T) {
+	good := answering{p: tool.Probe{Status: tool.ProbeOK, UsageReported: true}}
+	cfg, a := setup(t)
+	good.Adapter = a
+	_ = MarkNeedsLogin(a.ID(), "a", "a session", "401", cfg)
+	_ = MarkLimited(cfg, a.ID(), "a", Limit{For: time.Hour, By: "aims failover"})
+	Live(t.Context(), cfg, good, "a")
+	if ps := config.LoadState().Get(a.ID(), "a"); ps.NeedsLogin || ps.Until.IsZero() {
+		t.Fatalf("%+v", ps)
+	}
+	_ = MarkNeedsLogin(a.ID(), "b", "aims failover", "", cfg)
+	_ = MarkLimited(cfg, a.ID(), "b", weekly("a session"))
+	Live(t.Context(), cfg, good, "b")
+	if ps := config.LoadState().Get(a.ID(), "b"); !ps.NeedsLogin || !ps.Until.IsZero() || ps.MarkedBy != "aims failover" {
+		t.Fatalf("%+v", ps)
+	}
+}
+
+// refreshed stores a reading as aims usage --refresh and the app do.
+func refreshed(t *testing.T, cfg *config.Config, id tool.ID, at time.Time, w tool.Window) {
+	t.Helper()
+	config.Now = func() time.Time { return at }
+	if err := config.UpdateUsageObservationFor(cfg, id, "a", func(ps *config.ProfileState) {
+		ps.Usage = &config.Usage{Windows: []tool.Window{w}, Source: "live", At: at}
+		ps.UsageAttemptedAt, ps.UsageError = at, ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Routing takes the account for usable, so the limit it hits next counts.
+func TestALimitAfterAContradictedMark(t *testing.T) {
+	for name, l := range map[string]Limit{
+		"busy": {Reason: "busy", For: 2 * time.Minute, By: "a session"},
+		"5h":   {ResetsAt: now.Add(time.Hour), Window: "5h", By: "a session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, a := setup(t)
+			_ = MarkLimited(cfg, a.ID(), "a", weekly("a session"))
+			at := now.Add(time.Minute)
+			refreshed(t, cfg, a.ID(), at, tool.Window{Label: "7d", Percent: 3, ResetsAt: now.Add(48 * time.Hour)})
+			at = at.Add(time.Second)
+			config.Now = func() time.Time { return at }
+			_ = MarkLimited(cfg, a.ID(), "a", l)
+			if ps := config.LoadStateFor(cfg).Get(a.ID(), "a"); !CooldownActive(cfg, a.ID(), "a", ps, at) || ps.Window != l.Window {
+				t.Errorf("%+v", ps)
+			}
+		})
+	}
+}
+
+// Without a reset time in the message, the window it names tells, also when
+// the last reading of it was below the limit.
+func TestAMarkLastsAsLongAsItsWindow(t *testing.T) {
+	cfg, a := setup(t)
+	resets := now.Add(72 * time.Hour)
+	_ = RecordUsage(a.ID(), "a", []tool.Window{{Label: "5h", Percent: 30, ResetsAt: now.Add(time.Hour)}, {Label: "7d", Percent: 90, ResetsAt: resets}}, "statusline", cfg)
+	_ = MarkLimited(cfg, a.ID(), "a", Limit{Window: "7d", By: "a session"})
+	if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.Equal(resets) {
+		t.Fatalf("until %v", ps.Until)
+	}
+}
+
 func TestLiveKeepsAMarkSetMeanwhile(t *testing.T) {
 	cfg, a := setup(t)
 	_ = MarkLimited(cfg, a.ID(), "a", Limit{Reason: "busy", For: time.Minute, By: "a session"})
@@ -151,7 +263,7 @@ func TestLatest(t *testing.T) {
 		{"the next period", []tool.Window{w("5h", 1, r5.Add(5*time.Hour)), w("7d", 97, r7)}, []tool.Window{w("5h", 1, r5.Add(5*time.Hour)), w("7d", 97, r7)}},
 		{"one left out", []tool.Window{w("7d", 98, r7)}, []tool.Window{w("5h", 60, r5), w("7d", 98, r7)}},
 	} {
-		got := Latest(&config.Usage{Windows: stored}, c.reported)
+		got := Latest(&config.Usage{Windows: stored, At: now}, c.reported, older)
 		if len(got) != len(c.want) {
 			t.Errorf("%s: %+v", c.name, got)
 			continue
@@ -162,14 +274,20 @@ func TestLatest(t *testing.T) {
 			}
 		}
 	}
-	if got := Latest(nil, stored); len(got) != 2 {
+	if got := Latest(nil, stored, older); len(got) != 2 {
 		t.Errorf("nothing stored: %+v", got)
 	}
 	over := &config.Usage{Windows: []tool.Window{w("5h", 100, now.Add(-time.Minute)), w("Opus 7d", 100, r7)}}
-	if got := Latest(over, []tool.Window{w("7d", 5, r7)}); len(got) != 1 {
+	if got := Latest(over, []tool.Window{w("7d", 5, r7)}, older); len(got) != 1 {
 		t.Errorf("kept an ended window or a model's: %+v", got)
 	}
+	// A bigger plan lowers the percentage within the period.
+	if got := Latest(&config.Usage{Windows: stored, At: now}, []tool.Window{w("7d", 20, r7)}, func() bool { return true }); got[1].Percent != 20 {
+		t.Errorf("a newer answer: %+v", got)
+	}
 }
+
+func older() bool { return false }
 
 // Numbers from before a mark must not lift it; a provider's own reading may,
 // and so may a period that ends after it.

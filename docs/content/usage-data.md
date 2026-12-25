@@ -46,7 +46,7 @@ OpenAI distinguishes [banked, automatic promotional and purchased resets](https:
 
 ## Usage history
 
-Claude Code's status line reports the numbers of its own session's last answer, so an idle session repeats old ones. aims keeps the higher percentage of one period, ignores a period that has ended and keeps a running window the report leaves out. A status line lifts a limit mark only with a period that ends after it.
+Claude Code's status line reports the numbers of its own session's last answer, so an idle session repeats old ones. aims keeps the higher percentage of one period unless the session got an answer after the stored reading, ignores a period that has ended and keeps a running window the report leaves out. A status line lifts a limit mark only with a period that ends after it.
 
 For the app's trend lines, aims keeps the last 14 days of each window's percentage in private, versioned `AIMS_HOME/usage-history.json` (normally `~/.aims/usage-history.json`). Each point is a Unix time and a percent used, at most one per window per hour (the latest time with that hour's peak), plus a new point when the window resets. Rows are keyed by provider and profile label or meter row ID; no e-mail, tenant, credential, prompt or conversation data is stored. Status-line reports, `--refresh`, live checks and meter refreshes add points after their own cache write succeeds. A busy history file skips the point instead of delaying a launch or the status line.
 

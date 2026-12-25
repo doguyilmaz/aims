@@ -45,8 +45,9 @@ func Run(ctx context.Context, w io.Writer) error {
 	}
 	windows := claude.ParseStatusLine(raw)
 	if name != "" && len(windows) > 0 {
-		stored := config.LoadStateFor(cfg).Get(claude.ID, name).Usage
-		if windows = profiles.Latest(stored, windows); changed(stored, windows) {
+		seen := config.LoadStateFor(cfg).Get(claude.ID, name)
+		if windows = profiles.Latest(seen.Usage, windows, func() bool { return answeredSince(raw, name, seen.Usage) }); changed(seen.Usage, windows) {
+			profiles.LiftContradicted(cfg, claude.ID, name, seen)
 			_ = profiles.RecordUsage(claude.ID, name, windows, "statusline", cfg)
 		}
 	}
@@ -71,6 +72,16 @@ func Run(ctx context.Context, w io.Writer) error {
 	}
 	fmt.Fprintln(w, strings.Join(parts, "  "))
 	return nil
+}
+
+// answeredSince reports whether the session behind raw got an answer after
+// the stored reading. A merged one carries the time of its oldest part.
+func answeredSince(raw []byte, name string, stored *config.Usage) bool {
+	at := stored.At
+	if u := config.LoadState().Get(claude.ID, name).Usage; u != nil && u.At.After(at) {
+		at = u.At
+	}
+	return claude.LastAnswer(raw).After(at)
 }
 
 // changed limits writes: the status line refreshes every few seconds.

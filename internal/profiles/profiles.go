@@ -3,6 +3,7 @@
 package profiles
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -690,19 +691,31 @@ type Limit struct {
 // duration it uses the soonest reset the provider reported (of the limit's
 // window, when known), and keeps a mark that is already set unless the new
 // one weighs more: see outweighs. With one, it still keeps a mark that lasts
-// longer and that the new limit says nothing about: see lighter.
+// longer and that the new limit says nothing about: see lighter. While the
+// user's own mark lasts, aims sets none.
 func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
+	// Routing goes by the readings stored apart from the marks too.
+	seen := config.LoadStateFor(cfg).Get(id, name)
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
 		now := config.Now()
-		live := CooldownActive(cfg, id, name, ps, now)
+		view := *ps
+		view.Usage, view.UsageError, view.UsageAttemptedAt = seen.Usage, seen.UsageError, seen.UsageAttemptedAt
+		live := CooldownActive(cfg, id, name, &view, now)
+		if ps.NeedsLogin {
+			ps.LoginBy = loginBy(ps)
+		}
 		until := l.ResetsAt
 		if until.IsZero() && l.For == 0 {
 			if live && !outweighs(l, ps) {
+				if !automatic(l.By) {
+					ps.MarkedBy, ps.MarkedAt = l.By, now.UTC()
+				}
 				return
 			}
-			if ps.Usage != nil {
-				for _, w := range ps.Usage.Windows {
-					if (l.Window == "" || w.Label == l.Window) && accountLimited(cfg, id, name, w) && w.ResetsAt.After(now) && (until.IsZero() || w.ResetsAt.Before(until)) {
+			if view.Usage != nil {
+				for _, w := range view.Usage.Windows {
+					hit := l.Window == "" && accountLimited(cfg, id, name, w) || l.Window == w.Label && !w.ModelScoped()
+					if hit && w.ResetsAt.After(now) && (until.IsZero() || w.ResetsAt.Before(until)) {
 						until = w.ResetsAt
 					}
 				}
@@ -715,7 +728,7 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 			}
 			until = now.Add(d)
 		}
-		if live && ps.Until.After(until) && lighter(l, ps) {
+		if live && (ps.Until.After(until) && lighter(l, ps) || automatic(l.By) && !automatic(ps.MarkedBy)) {
 			return
 		}
 		reason := l.Reason
@@ -750,20 +763,44 @@ func lighter(l Limit, ps *config.ProfileState) bool {
 	return tool.ShortWindow(l.Window) && ps.Window != "" && !tool.ShortWindow(ps.Window)
 }
 
-// MarkNeedsLogin records that a profile's login stopped working.
+// MarkNeedsLogin records that a profile's login stopped working. A limit mark
+// the user set stays theirs.
 func MarkNeedsLogin(id tool.ID, name, by, detail string, snapshots ...*config.Config) error {
 	return updateState(snapshots, id, name, func(ps *config.ProfileState) {
-		ps.NeedsLogin = true
-		ps.MarkedBy, ps.Detail, ps.MarkedAt = by, firstLine(detail), config.Now().UTC()
+		now := config.Now()
+		ps.NeedsLogin, ps.LoginBy = true, by
+		if automatic(by) && !automatic(ps.MarkedBy) && ps.Until.After(now) {
+			return
+		}
+		ps.MarkedBy, ps.Detail, ps.MarkedAt = by, firstLine(detail), now.UTC()
 	})
+}
+
+// loginBy is who set the login mark. Before LoginBy both marks shared MarkedBy.
+func loginBy(ps *config.ProfileState) string {
+	return cmp.Or(ps.LoginBy, ps.MarkedBy)
+}
+
+// lift removes the limit mark, the login mark or both.
+func lift(ps *config.ProfileState, limit, login bool) {
+	by := loginBy(ps)
+	if limit {
+		ps.Until, ps.Reason, ps.Window = time.Time{}, "", ""
+	}
+	if login {
+		ps.NeedsLogin, ps.LoginBy = false, ""
+	}
+	switch {
+	case ps.NeedsLogin && limit:
+		ps.MarkedBy = by
+	case !ps.NeedsLogin && ps.Until.IsZero():
+		ps.MarkedBy, ps.Detail, ps.MarkedAt = "", "", time.Time{}
+	}
 }
 
 // Clear forgets cooldowns and login problems.
 func Clear(id tool.ID, name string, snapshots ...*config.Config) error {
-	return updateState(snapshots, id, name, func(ps *config.ProfileState) {
-		ps.Until, ps.Reason, ps.Window, ps.NeedsLogin = time.Time{}, "", "", false
-		ps.MarkedBy, ps.Detail, ps.MarkedAt = "", "", time.Time{}
-	})
+	return updateState(snapshots, id, name, func(ps *config.ProfileState) { lift(ps, true, true) })
 }
 
 // LimitWindow says which usage window a limit the provider reported is for:
@@ -801,8 +838,9 @@ func firstLine(s string) string {
 // Latest completes what one session's status line reports with the stored
 // readings. The numbers are those of the session's last answer, so an idle
 // session repeats old ones: within one period the higher percentage is the
-// later one, an earlier period is over, and a window left out still runs.
-func Latest(stored *config.Usage, reported []tool.Window) []tool.Window {
+// later one, unless newer says that the answer came after the stored reading.
+// An earlier period is over, and a window left out still runs.
+func Latest(stored *config.Usage, reported []tool.Window, newer func() bool) []tool.Window {
 	if stored == nil {
 		return reported
 	}
@@ -817,7 +855,7 @@ func Latest(stored *config.Usage, reported []tool.Window) []tool.Window {
 		case i < 0:
 			out = append(out, s)
 		case out[i].ResetsAt.Before(s.ResetsAt.Add(-sameReset)),
-			!out[i].ResetsAt.After(s.ResetsAt.Add(sameReset)) && (s.Limited || s.Percent > out[i].Percent):
+			!out[i].ResetsAt.After(s.ResetsAt.Add(sameReset)) && (s.Limited || s.Percent > out[i].Percent) && !newer():
 			out[i] = s
 		}
 	}
@@ -905,8 +943,7 @@ func observeAccount(ps *config.ProfileState, email, plan string) {
 // user-controlled authentication. It never changes native credentials/history.
 func RecordLogin(id tool.ID, name string, acct tool.Account, snapshots ...*config.Config) error {
 	if err := updateState(snapshots, id, name, func(ps *config.ProfileState) {
-		ps.Until, ps.Reason, ps.Window, ps.NeedsLogin = time.Time{}, "", "", false
-		ps.MarkedBy, ps.Detail, ps.MarkedAt = "", "", time.Time{}
+		lift(ps, true, true)
 		ps.Usage, ps.UsageError, ps.UsageAttemptedAt = nil, "", time.Time{}
 		ps.Account = &config.Account{Email: acct.Email, Plan: acct.Plan, Tenant: acct.Tenant}
 		ps.AccountRevision = rand.Text()
@@ -965,12 +1002,18 @@ func Identify(ctx context.Context, cfg *config.Config, a tool.Adapter, name stri
 
 // Live asks the provider and reconciles its usage, limit and login marks.
 func Live(ctx context.Context, cfg *config.Config, a tool.Adapter, name string) tool.Probe {
+	return live(ctx, cfg, a, name, false)
+}
+
+// live is Live; named: the user asked for this account, so their own mark on
+// it gives way too.
+func live(ctx context.Context, cfg *config.Config, a tool.Adapter, name string, named bool) tool.Probe {
 	before := config.LoadState().Get(a.ID(), name)
 	p := readProbe(ctx, cfg, a, name, false)
 	if ctx.Err() != nil {
 		return p
 	}
-	return record(cfg, a, name, before, p)
+	return record(cfg, a, name, before, p, named)
 }
 
 // ReadUsage updates observation caches without changing manual routing/login
@@ -1073,10 +1116,7 @@ func AskNamed(ctx context.Context, cfg *config.Config, a tool.Adapter, name stri
 	if _, free := a.(tool.FreeProber); !free {
 		return false
 	}
-	before := config.LoadState().Get(a.ID(), name)
-	if p := Live(ctx, cfg, a, name); p.Status == tool.ProbeOK && proves(a, p) {
-		_ = ClearAfterSuccess(cfg, a.ID(), name, before)
-	}
+	live(ctx, cfg, a, name, true)
 	return true
 }
 
@@ -1133,7 +1173,7 @@ func KeepAlive(ctx context.Context, cfg *config.Config, a tool.Adapter, name str
 			p.UsageError = "account identity unavailable"
 		}
 	}
-	record(cfg, a, name, before, p)
+	record(cfg, a, name, before, p, false)
 	return p, updated, renewal
 }
 
@@ -1184,11 +1224,12 @@ func applyObservation(ps *config.ProfileState, p tool.Probe) {
 }
 
 // record keeps what a probe found: usage, a limit, a dead login. A probe that
-// went well lifts the marks aims had set itself before it started.
-func record(cfg *config.Config, a tool.Adapter, name string, before *config.ProfileState, p tool.Probe) tool.Probe {
+// went well lifts the marks aims had set itself before it started, and the
+// user's when they named the account.
+func record(cfg *config.Config, a tool.Adapter, name string, before *config.ProfileState, p tool.Probe, named bool) tool.Probe {
 	id := a.ID()
-	if p.Status == tool.ProbeOK && proves(a, p) && automatic(before.MarkedBy) {
-		_ = ClearAfterSuccess(cfg, id, name, before)
+	if p.Status == tool.ProbeOK && proves(a, p) {
+		_ = liftSeen(cfg, id, name, before, named || automatic(before.MarkedBy), named || automatic(loginBy(before)))
 	}
 	recordObservation(cfg, id, name, p)
 	switch p.Status {

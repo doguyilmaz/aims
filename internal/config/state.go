@@ -38,7 +38,9 @@ type ProfileState struct {
 	NeedsLogin bool   `json:"needsLogin,omitempty"`
 	// MarkedBy and Detail say who set the limit or login mark and the
 	// provider's message, so a surprising mark can be explained.
-	MarkedBy         string    `json:"markedBy,omitempty"`
+	MarkedBy string `json:"markedBy,omitempty"`
+	// LoginBy says who set NeedsLogin; the limit mark can be another's.
+	LoginBy          string    `json:"loginBy,omitempty"`
 	Detail           string    `json:"detail,omitempty"`
 	MarkedAt         time.Time `json:"markedAt,omitzero"`
 	Usage            *Usage    `json:"usage,omitempty"`

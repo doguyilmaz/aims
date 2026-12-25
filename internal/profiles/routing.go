@@ -47,17 +47,29 @@ func automatic(by string) bool {
 // from an old worker must not clear a newer failure, manual hold or login change.
 // Usage observations and native credentials are kept.
 func ClearAfterSuccess(cfg *config.Config, id tool.ID, name string, before *config.ProfileState) error {
-	if before == nil || !before.NeedsLogin && before.Until.IsZero() {
+	return liftSeen(cfg, id, name, before, true, true)
+}
+
+// LiftContradicted removes the limit mark of seen when its readings contradict
+// it, before others that may not take their place (see CooldownActive).
+func LiftContradicted(cfg *config.Config, id tool.ID, name string, seen *config.ProfileState) {
+	if now := config.Now(); seen.Until.After(now) && !CooldownActive(cfg, id, name, seen, now) {
+		_ = liftSeen(cfg, id, name, seen, true, false)
+	}
+}
+
+// liftSeen lifts the marks in before, unless they have changed since.
+func liftSeen(cfg *config.Config, id tool.ID, name string, before *config.ProfileState, limit, login bool) error {
+	if before == nil || (!login || !before.NeedsLogin) && (!limit || before.Until.IsZero()) {
 		return nil
 	}
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
 		if ps.Generation != before.Generation || ps.AccountRevision != before.AccountRevision || ps.Account != nil && accountChanged(before.Account, ps.Account) ||
 			!ps.MarkedAt.Equal(before.MarkedAt) || !ps.Until.Equal(before.Until) ||
 			ps.Reason != before.Reason || ps.Window != before.Window || ps.NeedsLogin != before.NeedsLogin ||
-			ps.MarkedBy != before.MarkedBy || ps.Detail != before.Detail {
+			ps.MarkedBy != before.MarkedBy || ps.LoginBy != before.LoginBy || ps.Detail != before.Detail {
 			return
 		}
-		ps.Until, ps.Reason, ps.Window, ps.NeedsLogin = time.Time{}, "", "", false
-		ps.MarkedBy, ps.Detail, ps.MarkedAt = "", "", time.Time{}
+		lift(ps, limit, login)
 	})
 }

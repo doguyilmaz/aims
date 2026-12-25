@@ -51,7 +51,7 @@ func TestCommittedUsageReportsFeedTheHistory(t *testing.T) {
 	}
 
 	// A live probe.
-	record(cfg, adapter, "a", config.LoadState().Get(adapter.ID(), "a"), tool.Probe{Status: tool.ProbeOK, UsageReported: true, Windows: []tool.Window{{Label: "5h", Percent: 30}}})
+	record(cfg, adapter, "a", config.LoadState().Get(adapter.ID(), "a"), tool.Probe{Status: tool.ProbeOK, UsageReported: true, Windows: []tool.Window{{Label: "5h", Percent: 30}}}, false)
 	if got := historyOf(t, "codex/a", "5h"); len(got) != 3 || got[2].Pct != 30 {
 		t.Fatalf("live probe: %+v", got)
 	}
