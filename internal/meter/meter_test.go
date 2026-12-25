@@ -159,6 +159,32 @@ func TestParseKiro(t *testing.T) {
 	}
 }
 
+func TestKiroNamesTrialAndBonusCreditsThatAreLeft(t *testing.T) {
+	r := parseKiro([]byte(`{"subscriptionInfo":{"subscriptionTitle":"KIRO PRO"},"usageBreakdownList":[{"displayNamePlural":"Credits",
+		"currentUsageWithPrecision":1000,"currentOveragesWithPrecision":0,"usageLimitWithPrecision":1000,"nextDateReset":4070908800,
+		"freeTrialInfo":{"freeTrialStatus":"ACTIVE","freeTrialExpiry":4070908800,"currentUsage":119,"currentUsageWithPrecision":119.5,"usageLimit":500,"usageLimitWithPrecision":500},
+		"bonuses":[
+			{"displayName":"Welcome bonus","status":"ACTIVE","expiresAt":4070908800,"currentUsage":20,"usageLimit":100},
+			{"bonusCode":"FIXTURE","status":"ACTIVE","currentUsageWithPrecision":0,"usageLimitWithPrecision":30},
+			{"displayName":"Used up","status":"ACTIVE","currentUsage":50,"usageLimit":50},
+			{"displayName":"Ended","status":"EXPIRED","currentUsage":0,"usageLimit":50},
+			{"displayName":"Past","status":"ACTIVE","expiresAt":1,"currentUsage":0,"usageLimit":50}]}]}`))
+	if len(r.Rows) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	row := r.Rows[0]
+	if want := "1000 of 1000 credits · free trial: 380.5 left · Welcome bonus: 80 left · bonus: 30 left"; row.Detail != want {
+		t.Errorf("detail %q, want %q", row.Detail, want)
+	}
+	if row.Windows[0].Percent != 100 || len(row.Spent(config.Thresholds{Short: 95, Weekly: 95})) != 1 {
+		t.Errorf("extra credits changed the plan's percentage: %+v", row)
+	}
+	r = parseKiro([]byte(`{"usageBreakdownList":[{"currentUsageWithPrecision":1,"usageLimitWithPrecision":50,"freeTrialInfo":{"freeTrialStatus":"EXPIRED","currentUsage":0,"usageLimit":500},"bonuses":null}]}`))
+	if len(r.Rows) != 1 || r.Rows[0].Detail != "1 of 50 credits" {
+		t.Errorf("an ended trial is shown: %+v", r.Rows)
+	}
+}
+
 func TestKiroEndpointsFollowTheProfileRegion(t *testing.T) {
 	const (
 		old  = "https://codewhisperer.us-east-1.amazonaws.com/"

@@ -2,11 +2,13 @@ package meter
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
@@ -311,6 +314,9 @@ func parseKiro(raw []byte) Reading {
 			Over   float64  `json:"currentOveragesWithPrecision"`
 			Limit  float64  `json:"usageLimitWithPrecision"`
 			Resets float64  `json:"nextDateReset"`
+
+			Trial   *kiroGrant  `json:"freeTrialInfo"`
+			Bonuses []kiroGrant `json:"bonuses"`
 		} `json:"usageBreakdownList"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Usage) == 0 {
@@ -345,10 +351,47 @@ func parseKiro(raw []byte) Reading {
 				detail += fmt.Sprintf(", %g over", u.Over)
 			}
 		}
+		if u.Trial != nil {
+			detail += u.Trial.note("free trial")
+		}
+		for _, b := range u.Bonuses {
+			detail += b.note(cmp.Or(b.Name, "bonus"))
+		}
 		r.Rows = append(r.Rows, Row{Name: name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
 	}
 	if len(r.Rows) == 0 {
 		return Reading{Error: "Kiro did not report a usable allowance"}
 	}
 	return r
+}
+
+// kiroGrant is a free trial or a bonus: credits beside the plan's own.
+type kiroGrant struct {
+	Name        string   `json:"displayName"`
+	Status      string   `json:"status"`
+	TrialStatus string   `json:"freeTrialStatus"`
+	Expires     float64  `json:"expiresAt"`
+	TrialExpiry float64  `json:"freeTrialExpiry"`
+	Used        *float64 `json:"currentUsageWithPrecision"`
+	UsedWhole   float64  `json:"currentUsage"`
+	Limit       *float64 `json:"usageLimitWithPrecision"`
+	LimitWhole  float64  `json:"usageLimit"`
+}
+
+// note says how much of the grant is left, "" for one that is used up or over.
+func (g kiroGrant) note(name string) string {
+	used, limit := g.UsedWhole, g.LimitWhole
+	if g.Used != nil {
+		used = *g.Used
+	}
+	if g.Limit != nil {
+		limit = *g.Limit
+	}
+	left := math.Round((limit-used)*100) / 100
+	status := cmp.Or(g.Status, g.TrialStatus, "ACTIVE")
+	ends := tool.ParseTime(cmp.Or(g.Expires, g.TrialExpiry))
+	if left <= 0 || used < 0 || status != "ACTIVE" || !ends.IsZero() && !ends.After(config.Now()) {
+		return ""
+	}
+	return fmt.Sprintf(" · %s: %g left", name, left)
 }
