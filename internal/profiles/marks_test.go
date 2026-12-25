@@ -189,6 +189,35 @@ func TestLoginMarkHasItsOwnOwner(t *testing.T) {
 	}
 }
 
+// A login that fails again while a check runs is not the one the check saw.
+func TestALoginErrorDuringACheck(t *testing.T) {
+	cfg, a := setup(t)
+	at := now
+	config.Now = func() time.Time { return at }
+	_ = MarkLimited(cfg, a.ID(), "a", Limit{For: 5 * time.Hour, By: "aims failover"})
+	fail := func() {
+		at = at.Add(time.Second)
+		_ = MarkNeedsLogin(a.ID(), "a", "a session", "401", cfg)
+	}
+	fail()
+	Live(t.Context(), cfg, answering{Adapter: a, p: tool.Probe{Status: tool.ProbeOK, UsageReported: true}, do: fail}, "a")
+	if ps := config.LoadState().Get(a.ID(), "a"); !ps.NeedsLogin || ps.MarkedBy != "aims failover" {
+		t.Fatalf("%+v", ps)
+	}
+}
+
+// The AI calls aims_failover for a limit a session has already marked. That
+// does not make it a rest of the user's.
+func TestAIFailoverKeepsAnAutomaticMark(t *testing.T) {
+	cfg, a := setup(t)
+	_ = MarkLimited(cfg, a.ID(), "a", weekly("a session"))
+	_ = MarkLimited(cfg, a.ID(), "a", Limit{By: ByAI})
+	Live(t.Context(), cfg, answering{Adapter: a, p: tool.Probe{Status: tool.ProbeOK, UsageReported: true}}, "a")
+	if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.IsZero() {
+		t.Fatalf("%+v", ps)
+	}
+}
+
 // refreshed stores a reading as aims usage --refresh and the app do.
 func refreshed(t *testing.T, cfg *config.Config, id tool.ID, at time.Time, w tool.Window) {
 	t.Helper()

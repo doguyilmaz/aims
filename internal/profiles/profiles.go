@@ -692,7 +692,8 @@ type Limit struct {
 // window, when known), and keeps a mark that is already set unless the new
 // one weighs more: see outweighs. With one, it still keeps a mark that lasts
 // longer and that the new limit says nothing about: see lighter. While the
-// user's own mark lasts, aims sets none.
+// user's own mark lasts, aims sets none. The user takes over a mark aims set;
+// the AI only passes on the limit it is for.
 func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 	// Routing goes by the readings stored apart from the marks too.
 	seen := config.LoadStateFor(cfg).Get(id, name)
@@ -707,7 +708,7 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 		until := l.ResetsAt
 		if until.IsZero() && l.For == 0 {
 			if live && !outweighs(l, ps) {
-				if !automatic(l.By) {
+				if !automatic(l.By) && l.By != ByAI {
 					ps.MarkedBy, ps.MarkedAt = l.By, now.UTC()
 				}
 				return
@@ -768,11 +769,11 @@ func lighter(l Limit, ps *config.ProfileState) bool {
 func MarkNeedsLogin(id tool.ID, name, by, detail string, snapshots ...*config.Config) error {
 	return updateState(snapshots, id, name, func(ps *config.ProfileState) {
 		now := config.Now()
-		ps.NeedsLogin, ps.LoginBy = true, by
+		ps.NeedsLogin, ps.LoginBy, ps.MarkedAt = true, by, now.UTC()
 		if automatic(by) && !automatic(ps.MarkedBy) && ps.Until.After(now) {
 			return
 		}
-		ps.MarkedBy, ps.Detail, ps.MarkedAt = by, firstLine(detail), now.UTC()
+		ps.MarkedBy, ps.Detail = by, firstLine(detail)
 	})
 }
 

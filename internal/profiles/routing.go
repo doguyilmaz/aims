@@ -33,6 +33,9 @@ func CooldownActive(cfg *config.Config, id tool.ID, name string, ps *config.Prof
 	return true
 }
 
+// ByAI marks what the AI reported with aims_failover.
+const ByAI = "the AI (aims_failover)"
+
 // automatic reports whether aims set a mark itself, from what a tool said.
 // Only the user or time lifts any other.
 func automatic(by string) bool {
