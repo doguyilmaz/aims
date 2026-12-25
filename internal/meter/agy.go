@@ -133,6 +133,8 @@ func parseAgy(raw []byte) Reading {
 			counted := w.PercentUnknown && b.Count != ""
 			if counted {
 				counts = append(counts, fmt.Sprintf("%s: %s left", w.Label, b.Count))
+				n, err := b.Count.Float64()
+				w.Limited = err == nil && n <= 0
 			}
 			if !w.PercentUnknown || !w.ResetsAt.IsZero() || counted {
 				measured++
