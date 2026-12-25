@@ -153,7 +153,7 @@ struct CompactProviderCard: View {
                                     }
                                 }.frame(maxWidth: .infinity)
                             } else {
-                                Text("Limits not reported").font(.system(size: isMini ? 11 : 12)).foregroundStyle(
+                                Text(row.detail ?? "Limits not reported").font(.system(size: isMini ? 11 : 12)).foregroundStyle(
                                     .secondary
                                 )
                                 .frame(maxWidth: .infinity, alignment: .leading)
