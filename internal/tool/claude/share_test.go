@@ -114,6 +114,36 @@ func TestShareSettingsSpreadsARemovalButNeverTakesTrustBack(t *testing.T) {
 
 // A changed answer about imports reaches the others. The default of a project
 // Claude Code has not asked about yet does not.
+// A file that was reset lost its settings; nobody removed them.
+func TestShareSettingsRestoresAFileMadeAnew(t *testing.T) {
+	doc := func(started string) string {
+		return `{"firstStartTime":"` + started + `","mcpServers":{"x":{"command":"x"}},"projects":{"/p":{"allowedTools":["Bash(ls)"],"hasTrustDialogAccepted":true}}}`
+	}
+	for name, anew := range map[string]string{
+		"empty":        `{"numStartups":1}`,
+		"used again":   `{"firstStartTime":"2026-06-02","projects":{"/p":{"allowedTools":[],"hasTrustDialogAccepted":true}}}`,
+		"without date": `{"projects":{"/q":{"hasTrustDialogAccepted":true}}}`,
+	} {
+		f := newShare(t, doc("2026-01-01"), doc("2026-01-02"))
+		f.share()
+		f.write(0, anew)
+		f.share()
+		for i := range f.homes {
+			if !f.get(i, "mcpServers.x").Exists() || f.get(i, "projects./p.allowedTools.0").String() != "Bash(ls)" {
+				t.Errorf("%s: home %d lost settings: %s", name, i, f.read(i))
+			}
+		}
+	}
+	// The same file without its only server: the user removed it.
+	f := newShare(t, `{"firstStartTime":"a","mcpServers":{"x":{"command":"x"}}}`, `{"firstStartTime":"b"}`)
+	f.share()
+	f.write(0, `{"firstStartTime":"a"}`)
+	f.share()
+	if f.get(1, "mcpServers.x").Exists() {
+		t.Error("a removal did not spread")
+	}
+}
+
 func TestShareSettingsSpreadsTheAnswerAboutImports(t *testing.T) {
 	project := func(allowed, asked bool) string {
 		return fmt.Sprintf(`{"projects":{"/p":{%q:%t,%q:%t}}}`, importsAllowed, allowed, importsAsked, asked)

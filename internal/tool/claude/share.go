@@ -48,13 +48,16 @@ var configLockWait = time.Second
 type sharedBase struct {
 	Merged flat            `json:"merged"`
 	Homes  map[string]flat `json:"homes"`
+	// Started is when Claude Code created each home's file.
+	Started map[string]string `json:"started,omitempty"`
 }
 
 type home struct {
-	path string
-	doc  []byte
-	keys flat
-	mod  time.Time
+	path    string
+	doc     []byte
+	keys    flat
+	mod     time.Time
+	started string
 	// base is what the home held after the last run; nil when aims has not
 	// shared it before, so it only adds.
 	base flat
@@ -79,16 +82,25 @@ func (*Adapter) ShareSettings(homes []tool.Home, base string) ([]string, error) 
 		if err != nil || fi == nil || !gjson.ValidBytes(doc) {
 			continue // not logged in yet, or being edited by hand
 		}
-		hs = append(hs, &home{path: path, doc: doc, keys: flatten(doc), mod: fi.ModTime(), base: prev.Homes[path]})
+		h := &home{path: path, doc: doc, keys: flatten(doc), mod: fi.ModTime(), started: gjson.GetBytes(doc, "firstStartTime").String()}
+		// A file that was reset or made anew lost its settings; the user did
+		// not remove them, so it takes them back from the others.
+		if was := prev.Started[path]; was == h.started && was != "" || was == "" && len(h.keys) > 0 {
+			h.base = prev.Homes[path]
+		}
+		hs = append(hs, h)
 	}
 	if len(hs) < 2 {
 		return nil, nil
 	}
 	merged := merge(prev.Merged, hs)
-	next := sharedBase{Merged: merged, Homes: map[string]flat{}}
+	next := sharedBase{Merged: merged, Homes: map[string]flat{}, Started: map[string]string{}}
 	changed := map[string]bool{}
 	var errs []error
 	for _, h := range hs {
+		if h.started != "" {
+			next.Started[h.path] = h.started
+		}
 		wrote, err := write(h, merged)
 		if err != nil {
 			errs = append(errs, err)
