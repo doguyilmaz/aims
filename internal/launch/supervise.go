@@ -410,8 +410,12 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					probed = time.Now()
 				}
 				switch pick := onWait(ctx, o, name, live, avoid.names()); {
+				case halted.resets(pick.Name):
 				case pick.Name != "":
-					if why == "" {
+					switch {
+					case halted.retry:
+						why = halted.why
+					case why == "":
 						why = pick.Name + " works again"
 					}
 					next, prompt, sooner = pick.Name, handoff.ContinuePrompt, true
@@ -584,6 +588,19 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				}
 				halted, chosen, held, checked = nil, "", "", time.Now()
 			}
+			// What stopped the move may pass: a turn a limit cut short keeps
+			// waiting, and the next look for an account tries again.
+			postponeMove := func(reason string) {
+				if halted == nil || prompt != handoff.ContinuePrompt || heldFor != "" {
+					cancelMove(reason)
+					return
+				}
+				if !halted.retry {
+					o.tell(Warn, "%s: %s; trying again", a.ID(), reason)
+				}
+				checked = time.Now()
+				halted.retry, halted.looked = true, checked.Add(pollEvery)
+			}
 			if ambiguous || !tool.ValidSessionID(session) {
 				cancelMove("cannot identify the conversation")
 				continue
@@ -598,12 +615,16 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			resuming = tool.Resume{ID: session, Prompt: prompt, Transcript: transcript, Mode: mode, TrustHooks: cfg.Failover.TrustHooks && !entering}
 			resume, err = sv.ResumeArgs(bin, there.Args, resuming)
 			if err != nil {
-				cancelMove("cannot build a resume command")
+				postponeMove("cannot build a resume command")
 				continue
 			}
 			// Recheck after reading the CLI's options, while the owner is still alive.
 			current, err := config.LoadIn(o.project)
-			if err != nil || !handoff.SameProfiles(cfg, current, a.ID(), name, next) {
+			if err != nil {
+				postponeMove("cannot read the aims settings")
+				continue
+			}
+			if !handoff.SameProfiles(cfg, current, a.ID(), name, next) {
 				cancelMove("profile changed during the session")
 				continue
 			}
@@ -736,20 +757,34 @@ func (u unmarked) names() []string {
 }
 
 // onFailure handles a turn that ended on an error: it marks the profile and
-// names the profile to continue on. halted is set when none can go on. A mark
-// that cannot be saved is said, and avoid keeps this session off the profile
-// instead.
+// names the profile to continue on. halted is what is still open: with no
+// profile named, the turn waits. A mark that cannot be saved is said, and
+// avoid keeps this session off the profile instead.
 func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked) (next, prompt, why string, halted *halt) {
-	a := o.Tool
+	a, f := o.Tool, ev.Failure
+	halted = &halt{why: name + " hit " + failureText(f), at: time.Now(), winding: ev.Grace, failed: map[string]Onward{}}
+	pass := func() time.Time {
+		until := tool.ResetTime(ev.Text, config.Now())
+		switch {
+		case f == tool.FailBusy:
+			until = config.Now().Add(busyFor)
+		case until.IsZero():
+			until = config.Now().Add(unmarkedFor)
+		}
+		avoid[name] = until
+		return until
+	}
 	cfg, err := config.LoadIn(o.project)
 	if err != nil {
-		return "", "", "", nil
+		pass()
+		halted.retry = true
+		o.tell(Warn, "%s: %s, and the aims settings cannot be read (%v); trying again", a.ID(), halted.why, err)
+		return "", "", "", halted
 	}
 	old, current := started.Tools[a.ID()].Profiles[name], cfg.Tools[a.ID()].Profiles[name]
 	if old == nil || current == nil || current.Purge != nil || old.Generation != current.Generation || old.CreatedAt != current.CreatedAt {
 		return "", "", "", nil // an event belongs to the child that emitted it
 	}
-	f := ev.Failure
 	const by = "a session"
 	var markErr error
 	switch f {
@@ -777,15 +812,7 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 		return "", "", "", nil
 	}
 	if markErr != nil {
-		until := tool.ResetTime(ev.Text, config.Now())
-		switch {
-		case f == tool.FailBusy:
-			until = config.Now().Add(busyFor)
-		case until.IsZero():
-			until = config.Now().Add(unmarkedFor)
-		}
-		avoid[name] = until
-		o.tell(Warn, "%s: could not save that %s hit %s (%v); other sessions may still pick it; this one passes it over until %s", a.ID(), name, failureText(f), markErr, until.Local().Format("15:04"))
+		o.tell(Warn, "%s: could not save that %s hit %s (%v); other sessions may still pick it; this one passes it over until %s", a.ID(), name, failureText(f), markErr, pass().Local().Format("15:04"))
 	}
 	preferred, _ := cfg.Preferred(a.ID(), "")
 	apart := profiles.Apart(cfg, a.ID(), name)
@@ -793,11 +820,10 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 	if pick.Name == "" && len(apart) > 0 {
 		o.tell(Warn, "%s: %s cannot receive this conversation because history is not fully shared (aims doctor)", a.ID(), profiles.Names(apart, ", "))
 	}
-	why = name + " hit " + failureText(f)
-	halted = &halt{why: why, at: time.Now(), winding: ev.Grace, failed: map[string]Onward{}}
+	why = halted.why
 	switch {
 	case pick.Name != "" && pick.Name != name:
-		return pick.Name, handoff.ContinuePrompt, why + "; continuing this conversation on " + pick.Name, nil
+		return pick.Name, handoff.ContinuePrompt, why + "; continuing this conversation on " + pick.Name, halted
 	case pick.Name == "" && pick.Soonest != "":
 		halted.wake = &pick
 	case markErr != nil:

@@ -2,6 +2,8 @@ package launch
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +101,7 @@ func TestOnFailureSkipsConflictingHistory(t *testing.T) {
 func limit(t *testing.T, name string, d time.Duration) {
 	t.Helper()
 	cfg, _ := config.Load()
-	if err := profiles.MarkLimited(cfg, "codex", name, profiles.Limit{ResetsAt: now.Add(d), Window: "7d"}); err != nil {
+	if err := profiles.MarkLimited(cfg, "codex", name, profiles.Limit{ResetsAt: now.Add(d), Window: "7d", By: "a session"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -461,5 +463,107 @@ func TestOnFailureAvoidsAnAccountItCouldNotMark(t *testing.T) {
 	}
 	if got, _ := onStop(t.Context(), o, next, "", avoid.names()); got == "a" {
 		t.Fatal("an idle recheck moved back to the account it could not mark")
+	}
+}
+
+// The minute after the awaited reset belongs to the tool's own way to go on.
+func TestWaitKeepsTheMinuteAfterTheReset(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	moved := waitQuickly(t)
+	cfg, _ := config.Load()
+	for _, n := range []string{"a", "b", "c"} {
+		profiles.Sync(cfg, o.Tool, n, false)
+	}
+	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
+	reset := now.Add(time.Minute)
+	for n, d := range map[string]time.Duration{"b": time.Minute, "c": 3 * time.Hour} {
+		limit(t, n, d)
+		testutil.Write(t, filepath.Join(cfg.Dir("codex", n), "USAGE"), fmt.Sprintf("100 %d", now.Add(d).Unix()))
+	}
+	// A minute passes in a second.
+	start := time.Now()
+	config.Now = func() time.Time { return now.Add(60 * time.Since(start)) }
+	o.Dir = t.TempDir()
+	var at time.Time
+	o.Notify = func(_ Level, msg string) {
+		if at.IsZero() && strings.Contains(msg, "continuing this conversation on ") {
+			at = config.Now()
+			os.Setenv("FAKE_LINGER", "300ms")
+		}
+		moved(msg)
+	}
+	res, err := supervise(t.Context(), o, o.Tool.(tool.Supervisor), profiles.Bin(o.Tool), "a")
+	if err != nil || res.Profile != "b" || at.IsZero() {
+		t.Fatalf("ended on %q (%v), went on at %v", res.Profile, err, at)
+	}
+	if at.Before(reset.Add(wakeAfter)) {
+		t.Fatalf("went on %s after the reset, want %s", at.Sub(reset), wakeAfter)
+	}
+}
+
+// failingOnce cannot build its first resume command.
+type failingOnce struct {
+	*scripted
+	failed bool
+}
+
+func (s *failingOnce) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, error) {
+	if !s.failed {
+		s.failed = true
+		return nil, errors.New("context deadline exceeded")
+	}
+	return s.scripted.ResumeArgs(bin, args, r)
+}
+
+// A move that fails on something passing is tried again: the turn a limit cut
+// short must not stay behind.
+func TestMoveTriesAgain(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	moved := waitQuickly(t)
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	cfg, _ := config.Load()
+	for _, n := range []string{"a", "b", "c"} {
+		profiles.Sync(cfg, o.Tool, n, false)
+	}
+	testutil.Write(t, filepath.Join(cfg.Dir("codex", "a"), "LIMITED"), "")
+	path := spoke(t, cfg, "codex", "a", id, now, "fix the bug", "looking")
+	o.Dir = t.TempDir()
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg); moved(msg) }
+	sv := &failingOnce{scripted: &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: id, Transcript: path, Started: true},
+		{Session: id, Failure: tool.FailLimit, Text: "You've hit your usage limit"},
+	}}}
+	_, _ = supervise(t.Context(), o, sv, profiles.Bin(o.Tool), "a")
+	all := strings.Join(said, "\n")
+	if !sv.failed || strings.Count(all, "cannot build a resume command; trying again") != 1 || !strings.Contains(all, "a hit its usage limit; continuing this conversation on b") {
+		t.Fatalf("said:\n%s", all)
+	}
+}
+
+// With settings that cannot be read for a moment, the turn waits too, and this
+// session passes the account over.
+func TestOnFailureWithUnreadableSettings(t *testing.T) {
+	o := setup(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(config.Home(), "config.json")
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, path, "{")
+	avoid := unmarked{}
+	next, _, _, halted := onFailure(t.Context(), o, cfg, "a", limited, avoid)
+	if next != "" || halted == nil || !halted.retry || !slices.Contains(avoid.names(), "a") {
+		t.Fatalf("next %q, halted %+v, avoid %v", next, halted, avoid)
+	}
+	testutil.Write(t, path, string(good))
+	if pick := onWait(t.Context(), o, "a", false, avoid.names()); pick.Name != "b" {
+		t.Fatalf("the next look picks %+v", pick)
 	}
 }
