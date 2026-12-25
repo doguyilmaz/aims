@@ -124,9 +124,9 @@ Input includes cache reads and writes once. Reasoning is a subset of output. The
 | Provider | Local source and limits |
 | --- | --- |
 | Claude Code and Codex | Session logs with token counters. |
-| Grok | Completed turns with counters. |
-| Kiro | Measured CLI turns. `KiroCredits` sums explicit credits in total, daily and monthly reports. Credits can exist without tokens. Aims never converts credits to tokens or API cost. Empty counters appear under `Stats.UnmeasuredKiro`. |
-| OpenCode | Legacy JSON and checkpointed databases. Database reads require the system SQLite client. |
+| Grok | Completed turns with counters, in `sessions` and, since Grok 2, `agent-host/sessions` below `~/.grok` or `GROK_HOME`. Turns without an ID are skipped, because an older log can have them too. |
+| Kiro | Measured CLI turns in `~/.kiro/sessions`, and in `KIRO_HOME` when it is set. Sessions of Kiro CLI 3 record credits without tokens. `KiroCredits` sums explicit credits in total, daily and monthly reports. Aims never converts credits to tokens or API cost. Empty counters appear under `Stats.UnmeasuredKiro`. |
+| OpenCode | Legacy JSON and databases, also while OpenCode is running. Aims opens a database read-only and changes none of its files. Database reads require the system SQLite client. |
 | Antigravity | Checkpointed CLI databases in `~/.gemini/antigravity-cli/conversations`, read with system SQLite. Each record needs an event timestamp and response ID. Model and price may be unknown. |
 
 `Stats.UnverifiedAgy` counts excluded metadata entries. Some overlap measured steps, so the number cannot tell you how many requests are missing.

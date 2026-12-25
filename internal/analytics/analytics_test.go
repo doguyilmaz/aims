@@ -23,7 +23,7 @@ import (
 func sandbox(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	for _, k := range []string{"HOME", "USERPROFILE", "XDG_DATA_HOME", "GROK_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"} {
+	for _, k := range []string{"HOME", "USERPROFILE", "XDG_DATA_HOME", "GROK_HOME", "KIRO_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(k, filepath.Join(home, k))
 	}
 	t.Setenv("HOME", home)
@@ -54,7 +54,7 @@ func TestIncrementalPrivacy(t *testing.T) {
 	if err := os.Symlink(rootPath, sym); err != nil {
 		sym = rootPath
 	}
-	dirs := []root{{"claude", rootPath}, {"claude", sym}}
+	dirs := []root{{provider: "claude", dir: rootPath}, {provider: "claude", dir: sym}}
 	idx := index{}
 	st, err := scan(t.Context(), dirs, idx, true)
 	if err != nil || st.Files != 1 || len(unique(idx, &st)) != 1 {
@@ -313,7 +313,7 @@ func TestGuardAndSettingsSafety(t *testing.T) {
 	home := sandbox(t)
 	log := filepath.Join(home, "logs", "a.jsonl")
 	put(t, log, message("old")+"\n")
-	dirs := []root{{"claude", filepath.Dir(log)}}
+	dirs := []root{{provider: "claude", dir: filepath.Dir(log)}}
 	idx := index{}
 	if _, e := scan(t.Context(), dirs, idx, true); e != nil {
 		t.Fatal(e)

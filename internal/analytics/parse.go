@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -95,7 +97,8 @@ type cursor struct {
 	StartedTurn, LastTurn                 string
 	Rebase                                bool
 	Have, Agent, Fork, Ledger             bool
-	PendingRequest                        bool `json:",omitempty"`
+	PendingRequest                        bool   `json:",omitempty"`
+	ForkedFrom                            string `json:",omitempty"`
 }
 type stream struct {
 	// Preserve the last complete reading while a changed source is rebuilt.
@@ -196,6 +199,45 @@ func (r *record) reply(u gjson.Result) bool {
 	r.UnknownTTL = c.Write > 0 && short+c.Hour != c.Write
 	r.MissingCache = !u.Get("cache_read_input_tokens").Exists() || !u.Get("cache_creation_input_tokens").Exists()
 	return ok
+}
+
+// describe reads what a session folder says about its session. The folder has
+// the name of the session.
+func (s *stream) describe(dir, file string, hide bool) {
+	s.Session = key(filepath.Base(dir))
+	f, err := os.Open(filepath.Join(dir, file))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxLine))
+	if err != nil || !gjson.ValidBytes(b) {
+		return
+	}
+	v := gjson.ParseBytes(b)
+	s.Project = project(v.Get("workspacePaths.0").Str, hide)
+	if from := v.Get("parentSessionId").Str; from != "" {
+		s.ForkedFrom, s.ForkAt = key(from), timestamp(v.Get("createdAt"))
+	}
+}
+
+// credits adds up the credits in a list of Kiro amounts. One invalid amount
+// makes the whole list unknown.
+func (s *stream) credits(list gjson.Result, field string, at int64) (sum float64) {
+	list.ForEach(func(_, entry gjson.Result) bool {
+		if entry.Get("unit").Str != "credit" {
+			return true
+		}
+		value := entry.Get(field)
+		if value.Type != gjson.Number || value.Float() < 0 || value.Float() > 1e9 {
+			sum = 0
+			s.skip(at)
+			return false
+		}
+		sum += value.Float()
+		return true
+	})
+	return sum
 }
 
 func (s *stream) emit(r record, id string, ok bool) {
@@ -412,6 +454,30 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			}
 		}
 	case "grok":
+		r.Kind = "turn"
+		turn := func(id string, u gjson.Result) {
+			add := func(name string, v gjson.Result) {
+				c, ok := numbers(v, "inputTokens", "outputTokens", "cachedReadTokens", "cacheCreationTokens", "reasoningTokens")
+				c.Input -= c.Read + c.Write
+				r.Counts = c
+				r.Model = name
+				r.MissingCache = !v.Get("cachedReadTokens").Exists() || !v.Get("cacheCreationTokens").Exists()
+				s.emit(r, id+"/"+name, ok && id != "")
+			}
+			if m := u.Get("modelUsage"); m.IsObject() && len(m.Map()) > 0 {
+				m.ForEach(func(k, v gjson.Result) bool { add(k.Str, v); return true })
+			} else {
+				add(u.Get("primaryModelId").Str, u)
+			}
+		}
+		if turns := v.Get("turns"); turns.IsArray() {
+			turns.ForEach(func(_, t gjson.Result) bool {
+				r.At = timestamp(t.Get("endedAt"))
+				turn(t.Get("turnId").Str, t)
+				return true
+			})
+			return
+		}
 		p := v.Get("params")
 		x := p.Get("update")
 		if x.Get("sessionUpdate").Str != "turn_completed" {
@@ -421,41 +487,33 @@ func (s *stream) parse(data []byte, provider string, hide bool) {
 			r.At = a
 		}
 		r.Session = key(p.Get("sessionId").Str)
-		r.Kind = "turn"
-		u := x.Get("usage")
 		id := x.Get("prompt_id").Str
-		add := func(name string, v gjson.Result) {
-			c, ok := numbers(v, "inputTokens", "outputTokens", "cachedReadTokens", "cacheCreationTokens", "reasoningTokens")
-			c.Input -= c.Read + c.Write
-			r.Counts = c
-			r.Model = name
-			r.MissingCache = !v.Get("cachedReadTokens").Exists() || !v.Get("cacheCreationTokens").Exists()
-			s.emit(r, fmt.Sprint(r.Session, "/", id, "/", r.At, "/", name), ok && id != "")
+		if id != "" {
+			id = fmt.Sprint(r.Session, "/", id, "/", r.At)
 		}
-		if m := u.Get("modelUsage"); m.IsObject() && len(m.Map()) > 0 {
-			m.ForEach(func(k, v gjson.Result) bool { add(k.Str, v); return true })
-		} else {
-			add("", u)
-		}
+		turn(id, x.Get("usage"))
 	case "kiro":
+		if p := v.Get("payload"); p.Exists() {
+			if p.Get("type").Str != "usage_summary" {
+				return
+			}
+			r.Kind = "turn"
+			// A fork starts with the rows of the session it came from.
+			if s.ForkedFrom != "" && r.At < s.ForkAt {
+				r.Session, r.Copied = s.ForkedFrom, true
+			}
+			s.UnmeasuredKiro++
+			if r.KiroCredits = s.credits(p.Get("promptTurnSummaries"), "usage", r.At); r.KiroCredits > 0 {
+				s.emit(r, v.Get("id").Str, true)
+			}
+			return
+		}
 		r.Session = key(v.Get("session_id").Str)
 		r.Project = project(v.Get("cwd").Str, hide)
 		r.Kind = "turn"
 		v.Get("session_state.conversation_metadata.user_turn_metadatas").ForEach(func(_, t gjson.Result) bool {
 			c, ok := numbers(t, "input_token_count", "output_token_count", "cache_read_input_token_count", "cache_write_input_token_count")
-			r.KiroCredits = 0
-			t.Get("metering_usage").ForEach(func(_, entry gjson.Result) bool {
-				if entry.Get("unit").Str == "credit" {
-					value := entry.Get("value")
-					if value.Type != gjson.Number || value.Float() < 0 || value.Float() > 1e9 {
-						r.KiroCredits = 0
-						s.skip(r.At)
-						return false
-					}
-					r.KiroCredits += value.Float()
-				}
-				return true
-			})
+			r.KiroCredits = s.credits(t.Get("metering_usage"), "value", r.At)
 			// Metering is independent of optional token counters. Do not
 			// manufacture input or output when Kiro supplies credits alone.
 			if !ok && r.KiroCredits > 0 {
