@@ -1,6 +1,12 @@
 package meter
 
 import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,5 +147,66 @@ func TestKiroAPIKeyIsNotASignOut(t *testing.T) {
 	t.Setenv("KIRO_API_KEY", "k")
 	if got := (kiro{}).Read(t.Context(), "kiro-cli", nil); got.Error != KiroLoginMethod {
 		t.Fatalf("Read = %q, want %q", got.Error, KiroLoginMethod)
+	}
+}
+
+func TestKiroAsksTheNewHostOnlyWhenTheOldOneIsGone(t *testing.T) {
+	const arn = "arn:aws:codewhisperer:us-east-1:1:profile/X"
+	for _, tc := range []struct {
+		name          string
+		status, moved int
+		asked         bool
+		want          string
+	}{
+		{"old host answers", 200, 200, false, "old"},
+		{"not found", 404, 200, true, "new"},
+		{"gone", 410, 200, true, "new"},
+		{"access refused", 403, 200, false, errKiroAccess.Error()},
+		{"busy", 429, 200, false, "usage request failed (429 Too Many Requests)"},
+		{"broken", 500, 200, false, "usage request failed (500 Internal Server Error)"},
+		{"redirect", 302, 200, false, "usage request failed (302 Found)"},
+		{"gone, and the new host refuses the access", 410, 401, true, errKiroAccess.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			serve := func(name string, status int, asked *http.Request) *httptest.Server {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					*asked = *r
+					body, _ := io.ReadAll(r.Body)
+					if !strings.Contains(string(body), arn) {
+						t.Errorf("%s host got %s", name, body)
+					}
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, name)
+				}))
+				t.Cleanup(srv.Close)
+				return srv
+			}
+			var first, second http.Request
+			old, moved := serve("old", tc.status, &first), serve("new", tc.moved, &second)
+			raw, err := kiroUsage(t.Context(), []string{old.URL, moved.URL}, "fixture", arn)
+			got := string(raw)
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want || (second.Method != "") != tc.asked {
+				t.Fatalf("got %q, asked the new host %v", got, second.Method != "")
+			}
+			if tc.asked {
+				for _, h := range []string{"Authorization", "Content-Type", "X-Amz-Target"} {
+					if first.Header.Get(h) == "" || first.Header.Get(h) != second.Header.Get(h) {
+						t.Errorf("%s: %q, then %q", h, first.Header.Get(h), second.Header.Get(h))
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestKiroHostGone(t *testing.T) {
+	dns := func(notFound bool) error {
+		return &url.Error{Op: "Post", Err: &net.OpError{Op: "dial", Err: &net.DNSError{Err: "fixture", IsNotFound: notFound}}}
+	}
+	if !kiroGone(dns(true)) || kiroGone(dns(false)) || kiroGone(context.DeadlineExceeded) || kiroGone(nil) {
+		t.Fatal("only a host name that no longer exists counts as gone")
 	}
 }

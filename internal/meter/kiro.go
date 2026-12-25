@@ -2,11 +2,14 @@ package meter
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
@@ -125,7 +129,7 @@ func (kiro) Read(ctx context.Context, bin string, env []string) Reading {
 	if s.Error != "" {
 		return Reading{Error: s.Error}
 	}
-	raw, err := kiroUsage(ctx, kiroEndpoint(s.ARN), s.Access, s.ARN)
+	raw, err := kiroUsage(ctx, kiroEndpoints(s.ARN), s.Access, s.ARN)
 	if errors.Is(err, errKiroAccess) {
 		return Reading{Error: KiroRenewPending}
 	}
@@ -218,16 +222,60 @@ var errKiroAccess = errors.New("access refused")
 
 var regionRe = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
 
-// kiroEndpoint is the service of the profile's region.
-func kiroEndpoint(arn string) string {
-	parts := strings.Split(arn, ":")
-	if len(parts) < 4 || parts[3] == "us-east-1" || !regionRe.MatchString(parts[3]) {
-		return "https://codewhisperer.us-east-1.amazonaws.com/"
-	}
-	return "https://q." + parts[3] + ".amazonaws.com/"
+// kiroHosts are the hosts that replace the AWS ones, by the profile's region.
+// Kiro serves eu-west-1 from eu-central-1.
+var kiroHosts = map[string]string{
+	"us-east-1":     "https://management.us-east-1.kiro.dev/",
+	"eu-central-1":  "https://management.eu-central-1.kiro.dev/",
+	"eu-west-1":     "https://management.eu-central-1.kiro.dev/",
+	"us-gov-east-1": "https://management.us-gov-east-1.kiro.dev/",
+	"us-gov-west-1": "https://management.us-gov-west-1.kiro.dev/",
 }
 
-func kiroUsage(ctx context.Context, url, token, arn string) ([]byte, error) {
+// kiroEndpoints are the services of the profile's region, in the order to ask.
+func kiroEndpoints(arn string) []string {
+	region := "us-east-1"
+	if parts := strings.Split(arn, ":"); len(parts) >= 4 && regionRe.MatchString(parts[3]) {
+		region = parts[3]
+	}
+	out := []string{"https://q." + region + ".amazonaws.com/"}
+	if region == "us-east-1" {
+		out[0] = "https://codewhisperer.us-east-1.amazonaws.com/"
+	}
+	if host := kiroHosts[region]; host != "" {
+		out = append(out, host)
+	}
+	return out
+}
+
+// kiroStatus is an HTTP status other than 200.
+type kiroStatus struct {
+	code int
+	text string
+}
+
+func (e kiroStatus) Error() string { return "usage request failed (" + e.text + ")" }
+
+// kiroGone reports a host that no longer serves the usage call.
+func kiroGone(err error) bool {
+	if dns, ok := errors.AsType[*net.DNSError](err); ok {
+		return dns.IsNotFound
+	}
+	st, ok := errors.AsType[kiroStatus](err)
+	return ok && (st.code == http.StatusNotFound || st.code == http.StatusGone)
+}
+
+// kiroUsage asks the first endpoint, and the next one only when a host is gone.
+func kiroUsage(ctx context.Context, endpoints []string, token, arn string) (raw []byte, err error) {
+	for _, url := range endpoints {
+		if raw, err = kiroAsk(ctx, url, token, arn); !kiroGone(err) {
+			break
+		}
+	}
+	return raw, err
+}
+
+func kiroAsk(ctx context.Context, url, token, arn string) ([]byte, error) {
 	body, _ := json.Marshal(map[string]string{"profileArn": arn})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -249,7 +297,7 @@ func kiroUsage(ctx context.Context, url, token, arn string) ([]byte, error) {
 		return nil, errKiroAccess
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("usage request failed (%s)", res.Status)
+		return nil, kiroStatus{res.StatusCode, res.Status}
 	}
 	return b, err
 }
@@ -266,6 +314,9 @@ func parseKiro(raw []byte) Reading {
 			Over   float64  `json:"currentOveragesWithPrecision"`
 			Limit  float64  `json:"usageLimitWithPrecision"`
 			Resets float64  `json:"nextDateReset"`
+
+			Trial   *kiroGrant  `json:"freeTrialInfo"`
+			Bonuses []kiroGrant `json:"bonuses"`
 		} `json:"usageBreakdownList"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Usage) == 0 {
@@ -300,10 +351,47 @@ func parseKiro(raw []byte) Reading {
 				detail += fmt.Sprintf(", %g over", u.Over)
 			}
 		}
+		if u.Trial != nil {
+			detail += u.Trial.note("free trial")
+		}
+		for _, b := range u.Bonuses {
+			detail += b.note(cmp.Or(b.Name, "bonus"))
+		}
 		r.Rows = append(r.Rows, Row{Name: name, Windows: []tool.Window{w}, Detail: detail, Amount: amount})
 	}
 	if len(r.Rows) == 0 {
 		return Reading{Error: "Kiro did not report a usable allowance"}
 	}
 	return r
+}
+
+// kiroGrant is a free trial or a bonus: credits beside the plan's own.
+type kiroGrant struct {
+	Name        string   `json:"displayName"`
+	Status      string   `json:"status"`
+	TrialStatus string   `json:"freeTrialStatus"`
+	Expires     float64  `json:"expiresAt"`
+	TrialExpiry float64  `json:"freeTrialExpiry"`
+	Used        *float64 `json:"currentUsageWithPrecision"`
+	UsedWhole   float64  `json:"currentUsage"`
+	Limit       *float64 `json:"usageLimitWithPrecision"`
+	LimitWhole  float64  `json:"usageLimit"`
+}
+
+// note says how much of the grant is left, "" for one that is used up or over.
+func (g kiroGrant) note(name string) string {
+	used, limit := g.UsedWhole, g.LimitWhole
+	if g.Used != nil {
+		used = *g.Used
+	}
+	if g.Limit != nil {
+		limit = *g.Limit
+	}
+	left := math.Round((limit-used)*100) / 100
+	status := cmp.Or(g.Status, g.TrialStatus, "ACTIVE")
+	ends := tool.ParseTime(cmp.Or(g.Expires, g.TrialExpiry))
+	if left <= 0 || used < 0 || status != "ACTIVE" || !ends.IsZero() && !ends.After(config.Now()) {
+		return ""
+	}
+	return fmt.Sprintf(" · %s: %g left", name, left)
 }

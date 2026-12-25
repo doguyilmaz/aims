@@ -21,7 +21,7 @@ Local token analytics reads files on this computer. It does not send transcripts
 | Destination | When | Data sent |
 | --- | --- | --- |
 | Anthropic (`api.anthropic.com`) | Claude OAuth usage and profile checks | Aims sends the login's bearer token directly to the usage or profile endpoint, with client headers. No prompt is needed for these requests. |
-| AWS (`q.<region>.amazonaws.com` or `codewhisperer.us-east-1.amazonaws.com`) | Kiro usage checks for supported logins | Aims sends the bearer token and profile ARN to GetUsageLimits. |
+| AWS (`q.<region>.amazonaws.com` or `codewhisperer.us-east-1.amazonaws.com`), and Kiro (`management.<region>.kiro.dev`) when that AWS host is gone | Kiro usage checks for supported logins | Aims sends the bearer token and profile ARN to GetUsageLimits. |
 | Provider services through the installed CLIs | Live usage, login, identity and session operations | Each CLI uses its own account and service configuration. See [provider sources and refresh intervals](../usage-data). |
 | Anthropic through Claude Code | `aims status --live` and other explicit model-access checks | A short test prompt can consume usage. Ordinary quota refreshes use the usage endpoint. |
 | Provider services during keepalive | When enabled, for expired or nearly expired logins | The tool may renew credentials. Claude renewal can involve a short model prompt. |

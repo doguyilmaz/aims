@@ -25,8 +25,9 @@ struct ProviderCardEntry: Identifiable {
             return source.name
         }
         guard limits == .both else { return nil }
-        if window.label == "budget" || window.label == "rolling" { return nil }
-        let period = window.label == "month" ? "1mo" : window.label
+        if window.label == "budget" { return nil }
+        let label = DockWindowFocus.normalized(window.label)
+        let period = label == "month" ? "1mo" : label
         return (source.limitKind == "go" ? "Go " : "Budget ") + period
     }
 

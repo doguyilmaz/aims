@@ -207,7 +207,7 @@ func unfit(s meter.Status, th config.Thresholds) string {
 		if full := r.Spent(th); len(full) > 0 {
 			return profiles.LimitText(full[0], config.Now())
 		}
-		known = known || len(r.Windows) == 0 || slices.ContainsFunc(r.Windows, func(w tool.Window) bool { return !w.PercentUnknown })
+		known = known || r.SomeModels || len(r.Windows) == 0 || slices.ContainsFunc(r.Windows, func(w tool.Window) bool { return !w.PercentUnknown })
 	}
 	if !known {
 		return "its usage is not known"

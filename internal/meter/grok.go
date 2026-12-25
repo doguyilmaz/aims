@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ const (
 	GrokUsageUnavailable = "This Grok CLI cannot report plan usage here. Run /usage inside grok."
 	GrokSignedOut        = "Grok is signed out. Run grok login to sign in."
 	GrokTeamManaged      = "Grok usage limits are managed by your team."
+
+	grokPartial = "Grok could not read all of its usage"
 )
 
 const grokReadTimeout = 30 * time.Second
@@ -60,6 +63,12 @@ func parseGrok(raw []byte) Reading {
 		Period      string    `json:"period"`
 		UsedPercent *float64  `json:"usedPercent"`
 		ResetsAt    time.Time `json:"resetsAt"`
+		Paid        struct {
+			Mode  string  `json:"mode"`
+			Used  float64 `json:"usedCents"`
+			Limit float64 `json:"limitCents"`
+		} `json:"payAsYouGo"`
+		Partial json.RawMessage `json:"partialFailure"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Status != "ok" || (doc.UsedPercent == nil && doc.ResetsAt.IsZero()) {
 		return Reading{Error: "grok did not report its plan usage"}
@@ -68,12 +77,25 @@ func parseGrok(raw []byte) Reading {
 	if doc.Period != "" {
 		w.Label = label(doc.Period)
 	}
-	detail := ""
+	var detail []string
 	if doc.UsedPercent == nil || *doc.UsedPercent < 0 {
 		w.PercentUnknown = true
-		detail = "Usage percentage not reported for this account"
+		detail = append(detail, "Usage percentage not reported for this account")
 	} else {
 		w.Percent = *doc.UsedPercent
 	}
-	return Reading{Plan: doc.Plan, Rows: []Row{{ID: "credits", Name: "credits", Windows: []tool.Window{w}, Detail: detail}}}
+	if p := doc.Paid; p.Used > 0 {
+		switch {
+		case p.Mode == "limited" && p.Limit > 0:
+			detail = append(detail, fmt.Sprintf("$%.2f of $%g pay as you go", p.Used/100, p.Limit/100))
+		case p.Mode == "unlimited":
+			detail = append(detail, fmt.Sprintf("$%.2f pay as you go, no limit", p.Used/100))
+		default:
+			detail = append(detail, fmt.Sprintf("$%.2f pay as you go", p.Used/100))
+		}
+	}
+	if len(doc.Partial) > 0 && string(doc.Partial) != "null" {
+		detail = append(detail, grokPartial)
+	}
+	return Reading{Plan: doc.Plan, Rows: []Row{{ID: "credits", Name: "credits", Windows: []tool.Window{w}, Detail: strings.Join(detail, " · ")}}}
 }
