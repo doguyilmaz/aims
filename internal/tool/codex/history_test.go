@@ -70,6 +70,8 @@ func TestElsewhere(t *testing.T) {
 		"resume|--last|--config=model_provider=\"x\"":   true,
 		"resume|--last|--config|profile=\"local\"":      true,
 		"resume|--last|-c|model_providers.x.name=\"x\"": false,
+		"resume|--last|-c|profiles.x.model_provider=y":  true,
+		"resume|--last|-c|profiles.x.model=y":           false,
 		"--remote|ws://host|resume|--last":              true,
 	} {
 		if got := elsewhere(strings.Split(args, "|")); got != want {

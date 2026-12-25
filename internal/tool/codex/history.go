@@ -45,7 +45,7 @@ func threads(ctx context.Context, h tool.Home, params map[string]any) ([]History
 	return page.Data, nil
 }
 
-var otherPlace = regexp.MustCompile(`^(--(remote|cloud|oss|local-provider|profile)(=|$)|-p|(-c=?|--config=)?\s*(model_provider|profile)\s*=)`)
+var otherPlace = regexp.MustCompile(`^(--(remote|cloud|oss|local-provider|profile)(=|$)|-p|(-c=?|--config=)?\s*(profiles\.[^=]*\.)?(model_provider|profile)\s*=)`)
 
 // elsewhere reports whether args make codex look on another server, or for the
 // conversations of another model provider, than its app-server here does.
