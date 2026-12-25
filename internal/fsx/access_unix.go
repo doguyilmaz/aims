@@ -26,7 +26,11 @@ func AccessRestorer(from, to string) (func() error, error) {
 		if err != nil {
 			return nil, err
 		}
-		if uid != os.Geteuid() || gid != os.Getegid() && !slices.Contains(groups, gid) {
+		mine := gid == os.Getegid() || slices.Contains(groups, gid)
+		if !mine && !fi.IsDir() && fi.Mode().Perm()&0o070 == 0 {
+			gid, mine = -1, true // the group has no access to keep
+		}
+		if uid != os.Geteuid() || !mine {
 			return nil, fmt.Errorf("cannot preserve owner/group of %s as this user; kept it for explicit migration", from)
 		}
 	}
@@ -44,7 +48,7 @@ func AccessRestorer(from, to string) (func() error, error) {
 		if !ok {
 			return fmt.Errorf("cannot inspect ownership of %s", to)
 		}
-		if int(ds.Uid) != uid || int(ds.Gid) != gid {
+		if int(ds.Uid) != uid || gid != -1 && int(ds.Gid) != gid {
 			if err := os.Chown(to, uid, gid); err != nil {
 				return err
 			}

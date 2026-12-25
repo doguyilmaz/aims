@@ -49,6 +49,24 @@ func TestDarwinAccessRestorerPreservesDenyACLAndGroup(t *testing.T) {
 	}
 }
 
+// New files in /private/tmp get its group, which few users are in.
+func TestReplacesAPrivateFileOfAnotherGroup(t *testing.T) {
+	dir, err := os.MkdirTemp("/private/tmp", "aims-test-")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "state.json")
+	for _, text := range []string{"one", "two"} {
+		if err := WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "two" || Stat(path).Mode().Perm() != 0o600 {
+		t.Fatalf("%q %v %v", b, Stat(path).Mode(), err)
+	}
+}
+
 func TestDarwinPrivateCreationRemovesInheritedACLBeforeData(t *testing.T) {
 	root := t.TempDir()
 	if out, err := exec.Command("/bin/chmod", "+a", "everyone allow read,file_inherit,directory_inherit", root).CombinedOutput(); err != nil {
