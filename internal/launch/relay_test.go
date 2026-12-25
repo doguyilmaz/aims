@@ -654,7 +654,11 @@ func TestMoveToAToolAsAsked(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			o, _ := relaySetup(t)
 			waitQuickly(t)
+			// A move stops the session; without one it has to end by itself.
 			t.Setenv("FAKE_LINGER", "700ms")
+			if strings.HasSuffix(c.said, "as asked") {
+				t.Setenv("FAKE_LINGER", "20s")
+			}
 			sv := &stepped{Supervisor: o.Tool.(tool.Supervisor)}
 			sv.steps = []step{{event: c.before}, ask(t, sv, c.to)}
 			if c.after != nil {

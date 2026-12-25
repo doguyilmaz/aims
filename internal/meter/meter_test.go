@@ -260,6 +260,12 @@ func TestAgyShowsACountInsteadOfAFraction(t *testing.T) {
 	if len(w) != 2 || !w[0].PercentUnknown || !w[1].PercentUnknown || w[0].ResetsAt.IsZero() {
 		t.Errorf("a count was turned into a percentage: %+v", w)
 	}
+	if w := r.Rows[1].Windows; w[0].Limited || !w[1].Limited {
+		t.Errorf("only a count of zero is a used up window: %+v", w)
+	}
+	if n := len(r.Rows[0].Spent(config.Thresholds{})); n != 0 {
+		t.Errorf("%d spent windows in a group with requests left", n)
+	}
 }
 
 func TestAgyWithoutBucketsIsNotAFreshReading(t *testing.T) {
