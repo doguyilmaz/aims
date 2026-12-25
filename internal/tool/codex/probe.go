@@ -6,14 +6,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/doguyilmaz/aims/internal/proc"
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
 const UsageInterval = 2 * time.Minute
+
+// savePause is how long codex keeps running after its last answer when it may
+// be renewing the login.
+var savePause = 2 * time.Second
 
 // Probe asks `codex app-server` (JSON-RPC over stdio) for the account and its
 // rate limits. Neither call spends tokens.
@@ -71,10 +78,32 @@ func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, err
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	out := map[string]*reply{}
 	defer func() {
+		// Codex exits when its input ends, also in the middle of a renewal. The
+		// refresh token works once, so a new one it did not save is a lost login.
+		wait := time.Second
+		if renewing(calls, out) {
+			wait = 3 * time.Second
+			select {
+			case <-time.After(savePause):
+			case <-ctx.Done():
+			}
+		}
 		stdin.Close()
+		ended := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(ended)
+		}()
+		select {
+		case <-ended:
+			return
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
 		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		<-ended
 	}()
 
 	// A descendant may still hold the peer end after the native CLI exits.
@@ -99,7 +128,6 @@ func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, err
 	}
 
 	next := 0
-	out := map[string]*reply{}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64<<10), 8<<20)
 	for sc.Scan() {
@@ -141,6 +169,19 @@ func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, err
 		return out, fmt.Errorf("codex app-server did not answer in time")
 	}
 	return out, fmt.Errorf("codex app-server closed the connection")
+}
+
+// renewing: codex was asked to renew the login, or does so by itself because
+// OpenAI refused it.
+func renewing(calls []call, out map[string]*reply) bool {
+	if a := out["account/read"]; a != nil && a.Error == nil && gjson.GetBytes(a.Result, "account").Type == gjson.Null {
+		return false // no login
+	}
+	return slices.ContainsFunc(calls, func(c call) bool {
+		params, _ := c.params.(map[string]any)
+		r := out[c.method]
+		return params["refreshToken"] == true || r != nil && r.Error != nil && tool.Classify(r.Error.Message) == tool.FailLogin
+	})
 }
 
 type window struct {
