@@ -189,7 +189,9 @@ func run(ctx context.Context, o Options) (Result, error) {
 		}
 	}
 
-	if r, ok := a.(tool.LastResumer); ok && o.entry == nil && profiles.SharesHistory(cfg, a.ID(), name) {
+	// The newest conversation can be the one of the session that asked for an
+	// MCP run; that run keeps to its own account's.
+	if r, ok := a.(tool.LastResumer); ok && !o.Headless && o.entry == nil && profiles.SharesHistory(cfg, a.ID(), name) {
 		o.Args = r.ResumeLast(ctx, profiles.Home(cfg, a, name), workDir(o), o.Args)
 	}
 	var input []byte
