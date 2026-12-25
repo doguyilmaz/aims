@@ -233,7 +233,7 @@ Write the folder with a slash or a dot (`./web`), so it is not read as a profile
 - **What the model sees.** Everything said so far stays in the conversation, including what it read from the old project. The new folder's instructions apply from the next message on.
 - **Memory notes.** Claude Code keeps its memory notes per project. aims names the ones the new project does not have and copies those you pick. The old project keeps them, and a note that already exists is never overwritten.
 
-Background shells and other things that live only in the session end with the restart. A Claude Code session in a worktree (`-w`) or tmux (`--tmux`) is not one aims moves.
+Background shells and other things that live only in the session end with the restart. A Claude Code session in a worktree (`-w`) or tmux (`--tmux`) is not one aims moves. One you send to the background (`/background`) stays on its account; stop it with `claude stop` before you move the conversation.
 
 | Flag | |
 | --- | --- |

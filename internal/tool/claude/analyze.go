@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/doguyilmaz/aims/internal/tool"
 )
@@ -23,6 +24,8 @@ type analyzer struct {
 	errs    tool.Tail
 	result  *result
 	toolUse bool
+	code    string    // the error Claude Code named in the last answer
+	resets  time.Time // when the limit that refused the run lifts
 }
 
 type result struct {
@@ -47,7 +50,13 @@ func (a *analyzer) Line(stderr bool, line string) {
 		return
 	}
 	var ev struct {
-		Type    string `json:"type"`
+		Type   string `json:"type"`
+		Error  string `json:"error"`
+		Parent string `json:"parent_tool_use_id"`
+		Limit  struct {
+			Status   string `json:"status"`
+			ResetsAt any    `json:"resetsAt"`
+		} `json:"rate_limit_info"`
 		Message struct {
 			Content []struct {
 				Type string `json:"type"`
@@ -63,7 +72,14 @@ func (a *analyzer) Line(stderr bool, line string) {
 		if json.Unmarshal([]byte(line), &r) == nil {
 			a.result = &r
 		}
+	case "rate_limit_event":
+		if a.resets = (time.Time{}); ev.Limit.Status == "rejected" {
+			a.resets = tool.ParseTime(ev.Limit.ResetsAt)
+		}
 	case "assistant":
+		if ev.Parent == "" { // not a subagent's
+			a.code = ev.Error
+		}
 		for _, c := range ev.Message.Content {
 			if c.Type == "tool_use" {
 				a.toolUse = true
@@ -73,6 +89,17 @@ func (a *analyzer) Line(stderr bool, line string) {
 }
 
 func (a *analyzer) ResultFailed() bool { return a.result != nil && a.result.IsError }
+
+// Failure goes by the code Claude Code gives the error, which outlives a
+// change of its wording.
+func (a *analyzer) Failure() (tool.Failure, time.Time) {
+	text := a.ErrorText()
+	f := failureOf(a.code, text)
+	if f != tool.FailLimit || tool.ModelLimit(text) {
+		return f, time.Time{}
+	}
+	return f, a.resets
+}
 
 func (a *analyzer) ErrorText() string {
 	var parts []string

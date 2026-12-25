@@ -273,7 +273,15 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		_ = profiles.ClearAfterSuccess(cfg, a.ID(), name, successState)
 		return res, profiles.Pick{}, nil
 	}
-	res.Failure = tool.Classify(res.ErrorText)
+	var resets time.Time
+	if c, ok := an.(tool.Coded); ok {
+		res.Failure, resets = c.Failure()
+	} else {
+		res.Failure = tool.Classify(res.ErrorText)
+	}
+	if resets.IsZero() {
+		resets = tool.ResetTime(res.ErrorText, config.Now())
+	}
 	const by = "a failed run"
 	var markErr error
 	switch res.Failure {
@@ -285,7 +293,7 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 			windows = u.Windows
 		}
 		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{
-			ResetsAt: tool.ResetTime(res.ErrorText, config.Now()), Window: profiles.LimitWindow(cfg, a.ID(), name, res.ErrorText, windows),
+			ResetsAt: resets, Window: profiles.LimitWindow(cfg, a.ID(), name, res.ErrorText, windows),
 			By: by, Detail: res.ErrorText,
 		})
 	case tool.FailBusy:

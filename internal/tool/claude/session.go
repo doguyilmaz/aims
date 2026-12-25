@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,18 +36,23 @@ func (*Adapter) HoldPrompt(reason string) []byte {
 
 // subcommands are Claude Code's commands that are not a conversation.
 var subcommands = []string{
-	"agents", "attach", "auth", "auto-mode", "config", "doctor", "gateway", "import", "install",
-	"logs", "mcp", "migrate-installer", "plugin", "plugins", "purge", "respawn", "rm",
-	"setup-token", "stop", "kill", "update", "upgrade",
+	"accept-program", "agents", "attach", "auth", "auto-mode", "config", "doctor", "gateway",
+	"import", "install", "logs", "mcp", "migrate-installer", "plugin", "plugins", "purge",
+	"remote-control", "respawn", "rm", "setup-token", "stop", "kill", "ultrareview", "update",
+	"upgrade",
 }
 
-// Supervises leaves out subcommands, runs in the background, and sessions in
-// a worktree or tmux, which a resumed run would not find its way back to.
+// Supervises leaves out subcommands, runs in the background, in the cloud or
+// in the desktop app, and sessions in a worktree or tmux, which a resumed run
+// would not find its way back to.
 func (a *Adapter) Supervises(args []string) bool {
 	if a.IsHeadless(args) || (len(args) > 0 && slices.Contains(subcommands, args[0])) {
 		return false
 	}
-	for _, f := range []string{"-h", "--help", "-v", "--version", "--bg", "--background", "-w", "--worktree", "--tmux"} {
+	for _, f := range []string{
+		"-h", "--help", "-v", "--version", "--bg", "--background", "-w", "--worktree", "--tmux",
+		"--cloud", "--environment", "--desktop", "--teleport",
+	} {
 		if tool.HasFlag(args, f) {
 			return false
 		}
@@ -58,6 +65,38 @@ func (a *Adapter) Supervises(args []string) bool {
 // ended by an API error such as a usage limit.
 var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure"}
 
+// interruptHook is a turn the user stopped, which ends without a Stop. A
+// claude older than interruptSince asks about a hook it does not know.
+const interruptHook = "Interrupt"
+
+var interruptSince = []int{2, 1, 335}
+
+// hooksOf are the hooks the installed claude knows.
+func hooksOf(bin string) []string {
+	if atLeast(claudeVersion(context.Background(), bin), interruptSince) {
+		return append(slices.Clone(hookEvents), interruptHook)
+	}
+	return hookEvents
+}
+
+// atLeast compares a version such as "2.1.358" with want; an unreadable one
+// is older.
+func atLeast(version string, want []int) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) != len(want) {
+		return false
+	}
+	have := make([]int, len(parts))
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return false
+		}
+		have[i] = n
+	}
+	return slices.Compare(have, want) >= 0
+}
+
 // Watch passes Claude Code the hooks with --settings. The hook-only settings
 // file survives exit so Claude's native resume command can reuse it. Settings
 // with user overrides or folders stay in the run directory, which is private
@@ -69,7 +108,7 @@ func (*Adapter) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error
 		args, added = splitAddedDirs(args, w.Home, w.Dir)
 		dirs = slices.Concat(dirs, added)
 	}
-	args, err := withSettings(args, shellQuote(w.Self)+" hook claude", w.HookSettings, filepath.Join(w.RunDir, "settings.json"), dirs)
+	args, err := withSettings(args, shellQuote(w.Self)+" hook claude", hooksOf(w.Home.Bin), w.HookSettings, filepath.Join(w.RunDir, "settings.json"), dirs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -169,13 +208,13 @@ func trusts(config []byte, dir string) bool {
 // withSettings points Claude at the hook-only settings, or at a private merge
 // with explicit user settings and the folders in dirs, which it opens without
 // asking about them.
-func withSettings(args []string, command, hookFile, mergedFile string, dirs []string) ([]string, error) {
+func withSettings(args []string, command string, events []string, hookFile, mergedFile string, dirs []string) ([]string, error) {
 	own := hookFile
 	if len(dirs) > 0 {
 		own = mergedFile
 	}
 	write := func(file, settings string) (string, error) {
-		merged, err := withHooks(settings, command)
+		merged, err := withHooks(settings, command, events)
 		for _, d := range dirs {
 			if err == nil {
 				merged, err = sjson.Set(merged, "permissions.additionalDirectories.-1", d)
@@ -221,9 +260,9 @@ func withSettings(args []string, command, hookFile, mergedFile string, dirs []st
 	return append([]string{"--settings", path}, args...), nil
 }
 
-// withHooks adds command as a hook for hookEvents to settings, given as JSON
-// or as the path of a JSON file.
-func withHooks(settings, command string) (string, error) {
+// withHooks adds command as a hook for events to settings, given as JSON or as
+// the path of a JSON file.
+func withHooks(settings, command string, events []string) (string, error) {
 	doc := settings
 	if !strings.HasPrefix(strings.TrimSpace(settings), "{") {
 		b, err := os.ReadFile(settings)
@@ -236,7 +275,7 @@ func withHooks(settings, command string) (string, error) {
 		return "", fmt.Errorf("--settings is not valid JSON")
 	}
 	group := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}
-	for _, ev := range hookEvents {
+	for _, ev := range events {
 		var err error
 		if doc, err = sjson.Set(doc, "hooks."+ev+".-1", group); err != nil {
 			return "", err
@@ -254,12 +293,12 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// HookEvent reads a Stop or StopFailure hook. Of the errors a turn can end
-// on, only a limit and a dead login are ones another account fixes.
+// HookEvent reads a hook. Of the errors a turn can end on, only a limit and a
+// dead login are ones another account fixes.
 func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 	j := gjson.ParseBytes(raw)
 	name, id := j.Get("hook_event_name").String(), j.Get("session_id").String()
-	if id == "" || !slices.Contains(hookEvents, name) {
+	if id == "" || (name != interruptHook && !slices.Contains(hookEvents, name)) {
 		return tool.SessionEvent{}, false
 	}
 	ev := tool.SessionEvent{Session: id, Transcript: j.Get("transcript_path").String(), Mode: j.Get("permission_mode").String()}
@@ -274,30 +313,39 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 	case "Stop":
 		ev.Succeeded = true
 		return ev, true
+	case interruptHook:
+		return ev, true
 	}
 	ev.Text = strings.TrimSpace(j.Get("last_assistant_message").String() + "\n" + j.Get("error_details").String())
-	switch j.Get("error").String() {
-	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
-		ev.Failure = tool.FailLogin
-	case "rate_limit":
-		ev.Failure = tool.FailBusy
-		if tool.Classify(ev.Text) == tool.FailLimit {
-			ev.Failure = tool.FailLimit
-		}
-	case "billing_error":
-		if tool.Classify(ev.Text) == tool.FailLimit {
-			ev.Failure = tool.FailLimit
-		}
-	case "":
-		// Older hooks may only supply rendered error text.
-		ev.Failure = tool.Classify(ev.Text)
-	}
+	ev.Failure = failureOf(j.Get("error").String(), ev.Text)
 	// Every StopFailure ends the turn. Only send details if another
 	// account can help, and never clear a mark as if the turn succeeded.
 	if ev.Failure == tool.FailNone {
 		ev.Text = ""
 	}
 	return ev, true
+}
+
+// failureOf reads the code Claude Code gives an error, in a hook and in
+// structured output. Its text tells a used-up plan from a passing rate limit.
+func failureOf(code, text string) tool.Failure {
+	switch code {
+	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
+		return tool.FailLogin
+	case "rate_limit":
+		if tool.Classify(text) == tool.FailLimit {
+			return tool.FailLimit
+		}
+		return tool.FailBusy
+	case "billing_error":
+		if tool.Classify(text) == tool.FailLimit {
+			return tool.FailLimit
+		}
+	case "":
+		// Older versions may only supply rendered error text.
+		return tool.Classify(text)
+	}
+	return tool.FailNone
 }
 
 // sessionFlags pick or name a conversation; a resumed run drops them, as
@@ -335,14 +383,25 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 	arity := tool.ParseOptions(help)
 	id, prompt := r.ID, r.Prompt
 	setup := setupOf(r)
+	// The mode at the last turn replaces the one from the start, bypassing
+	// permissions included, even when this claude has no name for it: then the
+	// conversation opens in the user's default mode, not in a freer one.
+	replaced := []string{"--permission-mode", "--dangerously-skip-permissions"}
+	if setup["--permission-mode"] == "" {
+		replaced = nil
+	}
+	modes := optionHelp(help, "--permission-mode")
+	listed := func(mode string) bool { return strings.Contains(modes, `"`+mode+`"`) }
+	// Hooks call Manual mode "default", also where the option calls it "manual".
+	if setup["--permission-mode"] == "default" && !listed("default") {
+		setup["--permission-mode"] = "manual"
+	}
 	// An older claude may not know a flag, or a mode a hook reported.
 	for f, v := range setup {
-		if arity[f] == tool.ArgNone || (f == "--permission-mode" && !strings.Contains(optionHelp(help, f), `"`+v+`"`)) {
+		if arity[f] == tool.ArgNone || (f == "--permission-mode" && !listed(v)) {
 			delete(setup, f)
 		}
 	}
-	// A mode carried over replaces bypassing permissions from the start.
-	bypass := setup["--permission-mode"] != ""
 	var out []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -368,7 +427,7 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 				}
 			}
 		}
-		if !slices.Contains(sessionFlags, name) && (setup[name] == "" || id == "") && (name != "--dangerously-skip-permissions" || !bypass || id == "") {
+		if !slices.Contains(sessionFlags, name) && (id == "" || (setup[name] == "" && !slices.Contains(replaced, name))) {
 			out = append(out, args[i:end]...)
 		}
 		i = end - 1

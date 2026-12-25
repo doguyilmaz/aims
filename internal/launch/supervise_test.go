@@ -283,6 +283,57 @@ func TestAnotherConversationAfterATurn(t *testing.T) {
 	}
 }
 
+// A turn the user stopped has ended: a move asked for goes ahead.
+func TestMoveAfterAnInterruptedTurn(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	waitQuickly(t)
+	o.Dir = t.TempDir()
+	cfg, _ := config.Load()
+	for _, n := range []string{"a", "b"} {
+		profiles.Sync(cfg, o.Tool, n, false)
+	}
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	transcript := spoke(t, cfg, "codex", "a", id, now, "hi", "hello")
+	sv := &asking{t: t, then: tool.SessionEvent{Session: id, Opened: true, Transcript: transcript}, scripted: &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: id, Started: true, Transcript: transcript},
+		{Session: id},
+	}}}
+	o.Notify = func(_ Level, msg string) {
+		t.Log(msg)
+		if strings.Contains(msg, " on b") {
+			os.Setenv("FAKE_LINGER", "300ms")
+		}
+	}
+	res, err := supervise(t.Context(), o, sv, profiles.Bin(o.Tool), "a")
+	if err != nil || res.Profile != "b" {
+		t.Fatalf("ended on %q (%v)", res.Profile, err)
+	}
+}
+
+// asking asks to move to b once its events are through, and reports then
+// there.
+type asking struct {
+	*scripted
+	t     *testing.T
+	then  tool.SessionEvent
+	asked bool
+}
+
+func (s *asking) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error) {
+	args, poll, err := s.scripted.Watch(w)
+	if s.asked {
+		s.events = append(s.events, s.then)
+	}
+	return args, func() []tool.SessionEvent {
+		if len(s.events) == 0 && !s.asked {
+			s.asked = true
+			testutil.Write(s.t, filepath.Join(w.RunDir, MoveFile), "b\n")
+		}
+		return poll()
+	}, err
+}
+
 // Between live checks, a waiting session goes on once aims learns that an
 // account works again.
 func TestWaitAfterClear(t *testing.T) {
