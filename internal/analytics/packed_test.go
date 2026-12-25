@@ -118,6 +118,26 @@ func TestCompressedElsewhereOrDamaged(t *testing.T) {
 	}
 }
 
+// A small file that unpacks to far more than a log is read up to a limit, and
+// only once.
+func TestCompressedToFarTooLittle(t *testing.T) {
+	h := sandbox(t)
+	dir := filepath.Join(h, "sessions")
+	path := filepath.Join(dir, "rollout-x-one.jsonl")
+	put(t, path, rolloutOf("one", "o1")+strings.Repeat("x", 80<<20))
+	fi, err := os.Stat(testutil.Compress(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := index{}
+	for i, read := range []int64{unpacked(fi.Size()), 0} {
+		st, err := scan(t.Context(), []root{{provider: "codex", dir: dir}}, idx, true)
+		if err != nil || st.Bytes != read || len(unique(idx, &st)) != 1 || st.Skipped != 1 || st.Unavailable != 0 {
+			t.Fatal(i, st, err)
+		}
+	}
+}
+
 // An interrupted import of a compressed file goes on after the last line it
 // has read, as long as the file is the same.
 func TestInterruptedCompressedImport(t *testing.T) {

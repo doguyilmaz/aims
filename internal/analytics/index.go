@@ -301,8 +301,8 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			return nil, err
 		}
 		defer log.Close()
-		end = math.MaxInt64
-		rd = bufio.NewReaderSize(log, 64<<10)
+		end = unpacked(size)
+		rd = bufio.NewReaderSize(io.LimitReader(log, end), 64<<10)
 		if err := discard(ctx, rd, s.Offset); err != nil {
 			return nil, err
 		}
@@ -365,6 +365,9 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 			break
 		}
 	}
+	if packed && pos >= end && !s.Incomplete {
+		s.skip(0)
+	}
 	if !s.Incomplete {
 		s.Prior = nil
 	} else if prev != nil && start == 0 && !prev.reading().Incomplete {
@@ -379,6 +382,11 @@ func feed(ctx context.Context, f *os.File, fi fs.FileInfo, provider string, hide
 	s.Guard = guard(f, s.guarded(f.Name()))
 	return s, nil
 }
+
+// unpacked is how much of a compressed log of size bytes is read at most. No
+// real log unpacks to more, but a file made to do so would fill the time and
+// the memory of every import.
+func unpacked(size int64) int64 { return 64<<20 + 200*size }
 
 // guarded is how much of the file name the guard of s covers.
 func (s *stream) guarded(name string) int64 {
