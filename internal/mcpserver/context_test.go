@@ -6,17 +6,26 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/doguyilmaz/aims/internal/bridge"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/proc"
+	"github.com/doguyilmaz/aims/internal/profiles"
 	"github.com/doguyilmaz/aims/internal/tools"
 )
 
 func contextWorker() {
+	if file := os.Getenv("AIMS_TEST_MCP_ENV"); file != "" {
+		if err := os.WriteFile(file, []byte(strings.Join(os.Environ(), "\n")), 0o600); err != nil {
+			os.Exit(4)
+		}
+		return
+	}
 	if err := os.WriteFile(os.Getenv("AIMS_TEST_MCP_CONTEXT_MARKER"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		os.Exit(4)
 	}
@@ -98,5 +107,38 @@ func TestSDKRequestCancellationStopsWorkerAndKeepsServer(t *testing.T) {
 				t.Fatalf("individual cancellation stopped the MCP server: %v", err)
 			}
 		})
+	}
+}
+
+func TestRunStartsOutsideTheCallersSession(t *testing.T) {
+	setup(t)
+	file := filepath.Join(t.TempDir(), "env")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(tools.Get("claude").Layout().BinEnv, self)
+	t.Setenv("AIMS_TEST_MCP_CONTEXT_WORKER", "1")
+	t.Setenv("AIMS_TEST_MCP_ENV", file)
+	session := append([]string{profiles.RunVar, profiles.ModeVar}, bridge.HostVars...)
+	for _, k := range session {
+		t.Setenv(k, "parent")
+	}
+	t.Setenv(profiles.SessionVar, "claude:personal")
+	if out, isErr := call(t, connect(t), "aims_run", map[string]any{"tool": "claude", "profile": "work", "prompt": "DUMMY"}); isErr {
+		t.Fatal(out)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := proc.EnvironmentMap(strings.Split(string(b), "\n"))
+	for _, k := range session {
+		if _, ok := got[k]; ok {
+			t.Errorf("the worker inherited %s", k)
+		}
+	}
+	if got[profiles.SessionVar] != "claude:work" || got[profiles.NestedVar] != "1" {
+		t.Errorf("worker account %q, nested %q", got[profiles.SessionVar], got[profiles.NestedVar])
 	}
 }

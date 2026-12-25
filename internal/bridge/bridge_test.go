@@ -73,6 +73,7 @@ func TestApplicationEnvironment(t *testing.T) {
 	// Fresh application launches must not accidentally report turns to the
 	// supervisor of the terminal they were launched from.
 	base := []string{"PATH=/bin", "CODEX_HOME=/t3/shadow", "ANTHROPIC_API_KEY=shell-key", "CODEX_API_KEY=shell-key", "CLAUDECODE=1", "CODEX_THREAD_ID=parent-thread",
+		"CLAUDE_CODE_CHILD_SESSION=1", "CLAUDE_CODE_MESSAGING_SOCKET=/parent/socket", "CLAUDE_CODE_MESSAGING_TOKEN=fixture", "CLAUDE_CODE_SESSION_ATTENDED=1", "CLAUDE_CODE_EXECPATH=/parent/claude", "CLAUDE_EFFORT=high",
 		profiles.SessionVar + "=codex:parent", profiles.RunVar + "=/parent/run", profiles.ModeVar + "=watched"}
 	env, selected, err := Environment(cfg, nil, base)
 	if err != nil {
@@ -85,7 +86,8 @@ func TestApplicationEnvironment(t *testing.T) {
 	if m["ANTHROPIC_API_KEY"] != "profile-key" || m["CODEX_API_KEY"] != "" || m["PATH"] != "/bin" || m["AIMS_CODEX_PROFILE"] != "other" {
 		t.Fatalf("account overrides: %v", m)
 	}
-	for _, k := range []string{profiles.SessionVar, profiles.RunVar, profiles.ModeVar, "CLAUDECODE", "CODEX_THREAD_ID"} {
+	for _, k := range []string{profiles.SessionVar, profiles.RunVar, profiles.ModeVar, "CLAUDECODE", "CODEX_THREAD_ID",
+		"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_EXECPATH", "CLAUDE_EFFORT"} {
 		if _, ok := m[k]; ok {
 			t.Errorf("inherited session marker %s", k)
 		}

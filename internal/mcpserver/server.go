@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/doguyilmaz/aims/internal/bridge"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/launch"
 	"github.com/doguyilmaz/aims/internal/ops"
@@ -462,7 +463,7 @@ func runTool(ctx context.Context, req *mcp.CallToolRequest, in runIn) (*mcp.Call
 		Dir:      in.Cwd,
 		Timeout:  timeout,
 		// The child is not nested in, or attached to the IDE of, this session.
-		StripEnv: []string{"CLAUDECODE", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_ENTRYPOINT", profiles.RunVar, profiles.ModeVar},
+		StripEnv: append([]string{profiles.RunVar, profiles.ModeVar}, bridge.HostVars...),
 		ExtraEnv: []string{profiles.NestedVar + "=1"},
 	})
 	if err != nil {
