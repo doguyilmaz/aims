@@ -4,8 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -43,6 +46,9 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
+	}
+	if res.StructuredContent != nil && slices.Contains([]string{"aims_run", "aims_move", "aims_failover"}, name) {
+		t.Errorf("%s: Claude Code would show the model %v instead of the text", name, res.StructuredContent)
 	}
 	var b strings.Builder
 	for _, c := range res.Content {
@@ -178,6 +184,52 @@ func TestRunFailsOver(t *testing.T) {
 
 	if out, isErr = call(t, cs, "aims_run", map[string]any{"tool": "claude", "prompt": "  "}); !isErr {
 		t.Fatalf("empty prompt accepted: %s", out)
+	}
+}
+
+func TestRunReportsProgressToAClientThatAsksForIt(t *testing.T) {
+	setup(t)
+	old := progressEvery
+	progressEvery = time.Millisecond
+	t.Cleanup(func() { progressEvery = old })
+	var mu sync.Mutex
+	var got []mcp.ProgressNotificationParams
+	ct, st := mcp.NewInMemoryTransports()
+	if _, err := New("test").Connect(t.Context(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, *r.Params)
+	}}).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	run := func(token any) int {
+		t.Helper()
+		params := &mcp.CallToolParams{Name: "aims_run", Arguments: map[string]any{"tool": "claude", "prompt": "hi"}}
+		if token != nil {
+			params.SetProgressToken(token)
+		}
+		if res, err := cs.CallTool(t.Context(), params); err != nil || res.IsError {
+			t.Fatalf("%v %+v", err, res)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got)
+	}
+	if n := run(nil); n != 0 {
+		t.Fatalf("%d progress notifications without a token", n)
+	}
+	if n := run("fixture"); n < 2 {
+		t.Fatalf("%d progress notifications for a run of many intervals", n)
+	}
+	for i, p := range got {
+		if p.ProgressToken != "fixture" || i > 0 && p.Progress <= got[i-1].Progress {
+			t.Fatalf("notification %d: %+v", i, p)
+		}
 	}
 }
 

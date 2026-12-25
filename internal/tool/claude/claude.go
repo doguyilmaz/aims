@@ -355,7 +355,7 @@ var alreadyRe = regexp.MustCompile(`(?i)already exists`)
 var missingRe = regexp.MustCompile(`(?i)no (mcp )?server named|not found`)
 
 // RegisterMCP ignores s.Env and s.Timeout: Claude Code passes its whole
-// environment on and has no short limit on tool calls.
+// environment on and ends only a tool call that says nothing for 30 minutes.
 func (*Adapter) RegisterMCP(ctx context.Context, h tool.Home, s tool.MCPServer) error {
 	args := append([]string{"mcp", "add", "--scope", "user", s.Name, "--"}, s.Command...)
 	_, err := runMCP(ctx, h, args, alreadyRe)

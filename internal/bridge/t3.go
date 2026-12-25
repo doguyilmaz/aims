@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -94,9 +95,7 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 			if err != nil {
 				return nil, err
 			}
-			// A reversible, collision-free encoding also handles dots and case
-			// in profile names without accidentally merging two accounts.
-			id := instance.Driver + "_aims_" + hex.EncodeToString([]byte(name))
+			id := t3InstanceID(instance.Driver, name)
 			if raw, reserved := p.existing[id]; reserved {
 				if !sameT3Login(raw, cfg, a, name, true) || !compatibleT3Routing(raw, instance, a.Layout(), true) {
 					return nil, fmt.Errorf("T3 instance %q already exists with different settings for its login or routing; review the existing connection before exporting", id)
@@ -105,6 +104,10 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 				for _, k := range keys {
 					raw := p.existing[k]
 					if !sameT3Login(raw, cfg, a, name, false) {
+						continue
+					}
+					if len(k) > t3IDMax {
+						p.Warnings = append(p.Warnings, fmt.Sprintf("%s/%s: T3 can ignore its whole settings file because of the long instance ID %q; remove that instance from it", a.ID(), name, k))
 						continue
 					}
 					if !compatibleT3Routing(raw, instance, a.Layout(), false) {
@@ -152,6 +155,23 @@ func PlanT3(cfg *config.Config, settings string, only *Selection) (*T3Plan, erro
 		}
 	}
 	return p, nil
+}
+
+// t3IDMax is T3's limit: one longer instance ID makes T3 0.1.17 ignore the
+// whole settings file.
+const t3IDMax = 64
+
+// t3InstanceID names the instance of a profile. A reversible, collision-free
+// encoding also handles dots and case in profile names without accidentally
+// merging two accounts. A name too long for it gets a hash, after an "h" that
+// no encoded name starts with.
+func t3InstanceID(driver, name string) string {
+	id := driver + "_aims_" + hex.EncodeToString([]byte(name))
+	if len(id) > t3IDMax {
+		sum := sha256.Sum256([]byte(name))
+		id = driver + "_aims_h" + hex.EncodeToString(sum[:8])
+	}
+	return id
 }
 
 func t3Instance(cfg *config.Config, a tool.Adapter, name string) (T3Instance, error) {

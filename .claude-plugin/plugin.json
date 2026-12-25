@@ -1,6 +1,5 @@
 {
   "name": "aims",
-  "version": "1.0.0",
   "description": "Check account status, choose a default profile or move a shared session to another account. Requires aims on PATH.",
   "author": {
     "name": "Dogu Yilmaz"

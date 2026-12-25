@@ -97,6 +97,19 @@ codex plugin list --marketplace aims
 
 The Codex package loads the bundled skill and forwards the same session and profile variable names as setup. Its MCP tool timeout is 3,660 seconds. See the [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
 
+### Update a plugin
+
+Run the commands for your client, then restart it.
+
+```sh
+claude plugin marketplace update aims
+claude plugin update aims@aims
+```
+
+```sh
+codex plugin marketplace upgrade aims
+```
+
 ### Local checkout
 
 For either client, replace `doguyilmaz/aims` in the marketplace command with the absolute path to the repository root. Use a checkout containing the client's catalog, `.claude-plugin/marketplace.json` for Claude Code or `.agents/plugins/marketplace.json` for Codex. Restart the client after installation.

@@ -82,10 +82,16 @@ func Environment(cfg *config.Config, requested map[tool.ID]string, base []string
 	return env, selected, nil
 }
 
+// HostVars are what Claude Code and Codex export about the running session.
+// A client started with them would act as part of that session.
+var HostVars = []string{
+	"CLAUDECODE", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_PID",
+	"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_EXECPATH", "CLAUDE_EFFORT",
+	"CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+}
+
 func cleanHost(m map[string]string) {
-	for _, k := range []string{profiles.SessionVar, profiles.RunVar, profiles.ModeVar,
-		"CLAUDECODE", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_PID",
-		"CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE"} {
+	for _, k := range append([]string{profiles.SessionVar, profiles.RunVar, profiles.ModeVar}, HostVars...) {
 		delete(m, k)
 	}
 }

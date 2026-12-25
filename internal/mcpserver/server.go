@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/doguyilmaz/aims/internal/bridge"
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/launch"
 	"github.com/doguyilmaz/aims/internal/ops"
@@ -126,6 +127,9 @@ func Serve(ctx context.Context, version string) error {
 	return err
 }
 
+// text is an answer in words. Claude Code shows the model only the
+// StructuredContent of a result that has one, so set it only when it says
+// everything the text does.
 func text(s string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
 }
@@ -199,7 +203,11 @@ func statusTool(ctx context.Context, _ *mcp.CallToolRequest, in statusIn) (*mcp.
 		b.WriteString("\nLive check:\n" + strings.Join(live, "\n") + "\n")
 	}
 	r := text(b.String())
-	r.StructuredContent = map[string]any{"session": os.Getenv(profiles.SessionVar), "tools": report}
+	data := map[string]any{"session": os.Getenv(profiles.SessionVar), "tools": report}
+	if len(live) > 0 {
+		data["live"] = live
+	}
+	r.StructuredContent = data
 	return r, nil, nil
 }
 
@@ -326,9 +334,7 @@ func failoverTool(ctx context.Context, _ *mcp.CallToolRequest, in failoverIn) (*
 	default:
 		msg += fmt.Sprintf("\nThis terminal is pinned to %q (%s) and keeps using it.", res.Pinned, config.PinVar(a.ID()))
 	}
-	r := text(msg)
-	r.StructuredContent = res
-	return r, nil, nil
+	return text(msg), nil, nil
 }
 
 type moveIn struct {
@@ -350,12 +356,10 @@ func moveTool(ctx context.Context, _ *mcp.CallToolRequest, in moveIn) (*mcp.Call
 	if err != nil {
 		return fail(err)
 	}
-	r := text(fmt.Sprintf("%s: this conversation moves from %q to %q once the current turn ends. End your turn now; the user sees aims restart the session.", res.Tool, res.From, res.To))
 	if res.Into != nil {
-		r = text(fmt.Sprintf("%s: this conversation goes on in %s once the current turn ends. End your turn now; the user sees aims start it there.", res.Tool, res.Into))
+		return text(fmt.Sprintf("%s: this conversation goes on in %s once the current turn ends. End your turn now; the user sees aims start it there.", res.Tool, res.Into)), nil, nil
 	}
-	r.StructuredContent = res
-	return r, nil, nil
+	return text(fmt.Sprintf("%s: this conversation moves from %q to %q once the current turn ends. End your turn now; the user sees aims restart the session.", res.Tool, res.From, res.To)), nil, nil
 }
 
 type clearIn struct {
@@ -405,7 +409,35 @@ func (l *limited) Write(p []byte) (int, error) {
 
 func (l *limited) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.buf.String() }
 
-func runTool(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, any, error) {
+// progressEvery is far below the 30 minutes after which Claude Code gives up
+// on a call that says nothing.
+var progressEvery = time.Minute
+
+// progress tells the client that the call still runs, if it asked to be told,
+// until stop. No notification may follow the call's result.
+func progress(ctx context.Context, req *mcp.CallToolRequest) (stop func()) {
+	token := req.Params.GetProgressToken()
+	if token == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		tick := time.NewTicker(progressEvery)
+		defer tick.Stop()
+		for n := 1; ; n++ {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				_ = req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: token, Progress: float64(n), Message: "still running"})
+			}
+		}
+	})
+	return func() { cancel(); wg.Wait() }
+}
+
+func runTool(ctx context.Context, req *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, any, error) {
 	a, err := adapter(in.Tool, true)
 	if err != nil {
 		return fail(err)
@@ -422,6 +454,7 @@ func runTool(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallTo
 	}
 	timeout = min(timeout, ops.MaxRun)
 	out, errOut := &limited{n: 64 << 10}, &limited{n: 16 << 10}
+	defer progress(ctx, req)()
 	res, err := launch.Run(ctx, launch.Options{
 		Tool:     a,
 		Profile:  in.Profile,
@@ -433,7 +466,7 @@ func runTool(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallTo
 		Dir:      in.Cwd,
 		Timeout:  timeout,
 		// The child is not nested in, or attached to the IDE of, this session.
-		StripEnv: []string{"CLAUDECODE", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_ENTRYPOINT", profiles.RunVar, profiles.ModeVar},
+		StripEnv: append([]string{profiles.RunVar, profiles.ModeVar}, bridge.HostVars...),
 		ExtraEnv: []string{profiles.NestedVar + "=1"},
 	})
 	if err != nil {
@@ -472,7 +505,6 @@ func runTool(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallTo
 	}
 	r := text(strings.Join(parts, "\n"))
 	r.IsError = res.Code != 0
-	r.StructuredContent = map[string]any{"profile": res.Profile, "exitCode": res.Code, "failure": string(res.Failure)}
 	return r, nil, nil
 }
 
