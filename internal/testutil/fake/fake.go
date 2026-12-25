@@ -527,6 +527,9 @@ func Codex() int {
 		_ = os.MkdirAll(dir, 0o755)
 		_ = os.WriteFile(toml, b, 0o644)
 		return 0
+	case "features":
+		fmt.Println(os.Getenv("FAKE_FEATURES"))
+		return 0
 	case "app-server":
 		return appServer(loggedIn && !has("EXPIRED"), has("LIMITED"), dir, label)
 	case "exec", "e":

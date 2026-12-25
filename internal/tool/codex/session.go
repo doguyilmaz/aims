@@ -123,11 +123,26 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 		return out, nil
 	}
 	out = append(out, offReserve(r.Transcript)...)
+	out = append(out, anyAccount(bin, out)...)
 	out = append(out, "resume", r.ID)
 	if r.Prompt != "" {
 		out = append(out, "--", r.Prompt)
 	}
 	return out, nil
+}
+
+// accountCheck is a feature of codex, off by default so far, that refuses to
+// open a conversation another account began.
+const accountCheck = "cli_resume_account_check"
+
+// anyAccount is the option that keeps accountCheck off. A codex that does not
+// know the feature refuses the option.
+func anyAccount(bin string, args []string) []string {
+	if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, accountCheck) }) ||
+		!strings.Contains(helpOf(bin, "features", "list"), accountCheck) {
+		return nil
+	}
+	return []string{"--disable", accountCheck}
 }
 
 // reserveModel is the model codex puts a conversation on when its account has

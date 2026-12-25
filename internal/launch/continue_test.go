@@ -101,17 +101,19 @@ func TestInteractiveResumeSkipsPrivateHistory(t *testing.T) {
 // Codex's --last passes over what another account began, so aims names the
 // conversation, but only on a profile that shares its history.
 func TestResumeLastAcrossAccounts(t *testing.T) {
-	const id = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000"
+	const id, check = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000", "cli_resume_account_check"
 	for _, c := range []struct {
-		name, profile, saved, want string
+		name, profile, saved, features, want string
 	}{
-		{"shared", "a", id, "a args exec resume " + id + " --json"},
-		{"own history", "b", id, "b args exec resume --last --json"},
-		{"none saved", "a", "", "a args exec resume --last --json"},
+		{"shared", "a", id, "", "a args exec resume " + id + " --json"},
+		{"with a check of the account", "a", id, check, "a args exec resume " + id + " --disable " + check + " --json"},
+		{"own history", "b", id, check, "b args exec resume --last --json"},
+		{"none saved", "a", "", check, "a args exec resume --last --json"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o := setup(t)
 			testutil.Fakes(t)
+			t.Setenv("FAKE_FEATURES", c.features)
 			cfg, err := config.Load()
 			if err != nil {
 				t.Fatal(err)

@@ -68,6 +68,7 @@ func (*Adapter) ResumeLast(ctx context.Context, h tool.Home, dir string, args []
 		return args
 	}
 	out := append(slices.Clone(args[:i+1]), rows[0].ID)
+	out = append(out, anyAccount(h.Bin, args)...)
 	for j, a := range args[i+1:] {
 		if a == "--" {
 			return append(out, args[i+1+j:]...)

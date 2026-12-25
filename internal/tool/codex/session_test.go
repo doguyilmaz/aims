@@ -88,6 +88,38 @@ func TestResumeLeavesTheReserveModel(t *testing.T) {
 	}
 }
 
+// A codex that can refuse a conversation another account began is told not
+// to; one that does not know the feature would refuse the option.
+func TestResumeOpensAnotherAccountsConversation(t *testing.T) {
+	testutil.Fakes(t)
+	bin, a := os.Getenv("AIMS_CODEX_BIN"), New()
+	resume := func(args ...string) []string {
+		t.Helper()
+		clear(helpCache)
+		got, err := a.ResumeArgs(bin, args, tool.Resume{ID: "S"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := resume("--search"); !slices.Equal(got, []string{"--search", "resume", "S"}) {
+		t.Errorf("without the feature: %q", got)
+	}
+	t.Setenv("FAKE_FEATURES", "cli_resume_account_check   under development  false")
+	off := []string{"--disable", "cli_resume_account_check", "resume", "S"}
+	if got := resume(); !slices.Equal(got, off) {
+		t.Errorf("with it: %q", got)
+	}
+	if got := resume(off[:2]...); !slices.Equal(got, off) {
+		t.Errorf("off already: %q", got)
+	}
+	clear(helpCache)
+	if got, _ := a.ResumeArgs(bin, nil, tool.Resume{}); len(got) != 0 {
+		t.Errorf("a new conversation: %q", got)
+	}
+	clear(helpCache)
+}
+
 func TestTurn(t *testing.T) {
 	cases := []struct {
 		line string
