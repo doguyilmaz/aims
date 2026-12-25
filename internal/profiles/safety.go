@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/doguyilmaz/aims/internal/config"
 	"github.com/doguyilmaz/aims/internal/fsx"
@@ -89,4 +90,12 @@ func RequireIsolation(cfg *config.Config, a tool.Adapter, name string) error {
 		}
 	}
 	return nil
+}
+
+// SharesHistory reports whether another profile sees name's conversations.
+func SharesHistory(cfg *config.Config, id tool.ID, name string) bool {
+	apart := Apart(cfg, id, name)
+	return slices.ContainsFunc(cfg.Tools[id].Order, func(peer string) bool {
+		return peer != name && !slices.Contains(apart, peer)
+	})
 }

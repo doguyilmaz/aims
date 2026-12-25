@@ -189,6 +189,9 @@ func run(ctx context.Context, o Options) (Result, error) {
 		}
 	}
 
+	if r, ok := a.(tool.LastResumer); ok && o.entry == nil && profiles.SharesHistory(cfg, a.ID(), name) {
+		o.Args = r.ResumeLast(ctx, profiles.Home(cfg, a, name), workDir(o), o.Args)
+	}
 	var input []byte
 	if headless {
 		input = readInput(o)

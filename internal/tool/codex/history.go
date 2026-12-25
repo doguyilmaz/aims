@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/doguyilmaz/aims/internal/tool"
 )
+
+var _ tool.LastResumer = (*Adapter)(nil)
 
 type HistoryEntry struct {
 	ID        string
@@ -16,12 +19,16 @@ type HistoryEntry struct {
 }
 
 func History(ctx context.Context, h tool.Home, cwd, search string, accountOnly bool) ([]HistoryEntry, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	params := map[string]any{"cwd": cwd, "limit": 50, "sortKey": "updated_at", "currentAccountOnly": accountOnly}
 	if search != "" {
 		params["searchTerm"] = search
 	}
+	return threads(ctx, h, params)
+}
+
+func threads(ctx context.Context, h tool.Home, params map[string]any) ([]HistoryEntry, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	out, err := rpc(ctx, h, []call{{"thread/list", params}})
 	if err != nil {
 		return nil, err
@@ -35,4 +42,39 @@ func History(ctx context.Context, h tool.Home, cwd, search string, accountOnly b
 		return nil, err
 	}
 	return page.Data, nil
+}
+
+// ResumeLast looks where codex itself does: exec resume also takes headless
+// conversations, and --all those of every folder.
+func (*Adapter) ResumeLast(ctx context.Context, h tool.Home, dir string, args []string) []string {
+	cmd, i := command(args)
+	exec := cmd == "exec" || cmd == "e"
+	if exec {
+		next, j := command(args[i+1:])
+		cmd, i = next, i+1+j
+	}
+	if cmd != "resume" && (exec || cmd != "fork") || !tool.HasFlag(args[i:], "--last") || tool.HasFlag(args, "--remote") || tool.HasFlag(args, "--cloud") {
+		return args
+	}
+	params := map[string]any{"limit": 1, "sortKey": "updated_at", "currentAccountOnly": false}
+	if !tool.HasFlag(args[i:], "--all") {
+		params["cwd"] = SessionDir(dir, args)
+	}
+	if exec || tool.HasFlag(args[i:], "--include-non-interactive") {
+		params["sourceKinds"] = []string{"cli", "vscode", "exec", "appServer"}
+	}
+	rows, err := threads(ctx, h, params)
+	if err != nil || len(rows) == 0 || !tool.ValidSessionID(rows[0].ID) {
+		return args
+	}
+	out := append(slices.Clone(args[:i+1]), rows[0].ID)
+	for j, a := range args[i+1:] {
+		if a == "--" {
+			return append(out, args[i+1+j:]...)
+		}
+		if !slices.Contains(resumeFlags, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }

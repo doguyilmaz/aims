@@ -97,3 +97,40 @@ func TestInteractiveResumeSkipsPrivateHistory(t *testing.T) {
 		t.Fatalf("resumed on %q: %v", res.Profile, err)
 	}
 }
+
+// Codex's --last passes over what another account began, so aims names the
+// conversation, but only on a profile that shares its history.
+func TestResumeLastAcrossAccounts(t *testing.T) {
+	const id = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000"
+	for _, c := range []struct {
+		name, profile, saved, want string
+	}{
+		{"shared", "a", id, "a args exec resume " + id + " --json"},
+		{"own history", "b", id, "b args exec resume --last --json"},
+		{"none saved", "a", "", "a args exec resume --last --json"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := setup(t)
+			testutil.Fakes(t)
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			testutil.Write(t, filepath.Join(cfg.EnsureHub("codex"), "THREAD"), c.saved)
+			testutil.Write(t, filepath.Join(cfg.Dir("codex", "b"), "sessions", "x"), "")
+			testutil.Write(t, filepath.Join(cfg.Dir("codex", "b"), "THREAD"), c.saved)
+			effects := filepath.Join(t.TempDir(), "effects")
+			t.Setenv("FAKE_SIDE_EFFECTS", effects)
+			t.Setenv("FAKE_RECORD_ARGS", "1")
+			o.Profile = c.profile
+			o.Args = o.Tool.HeadlessArgs(tool.HeadlessOptions{Prompt: "go on", Continue: true})
+			o.Headless, o.NoStdin, o.Stdout, o.Stderr = true, true, &bytes.Buffer{}, &bytes.Buffer{}
+			if _, err := Run(t.Context(), o); err != nil {
+				t.Fatal(err)
+			}
+			if got := testutil.Read(t, effects); !strings.HasPrefix(got, c.want) {
+				t.Fatalf("ran %q, want %q", got, c.want)
+			}
+		})
+	}
+}

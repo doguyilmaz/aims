@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -53,10 +52,7 @@ func listCodexHistory(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	apart := profiles.Apart(cfg, codex.ID, name)
-	accountOnly := !slices.ContainsFunc(cfg.Tools[codex.ID].Order, func(peer string) bool {
-		return peer != name && !slices.Contains(apart, peer)
-	})
+	accountOnly := !profiles.SharesHistory(cfg, codex.ID, name)
 	rows, err := codex.History(cmd.Context(), tool.Home{Bin: bin, Env: os.Environ()}, cwd, strings.Join(args, " "), accountOnly)
 	if err != nil {
 		return err
