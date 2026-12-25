@@ -694,8 +694,8 @@ type Limit struct {
 // window, when known), and keeps a mark that is already set unless the new
 // one weighs more: see outweighs. With one, it still keeps a mark that lasts
 // longer and that the new limit says nothing about: see lighter. While the
-// user's own mark lasts, aims sets none. The user takes over a mark aims set;
-// the AI only passes on the limit it is for.
+// user's own mark lasts, aims sets none. The user takes over a mark aims set.
+// The AI only passes on the limit it is for, so it takes over nobody's.
 func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 	// Routing goes by the readings stored apart from the marks too.
 	seen := config.LoadStateFor(cfg).Get(id, name)
@@ -707,10 +707,13 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 		if ps.NeedsLogin {
 			ps.LoginBy = loginBy(ps)
 		}
+		if live && l.By == ByAI && ps.MarkedBy != ByAI && !outweighs(l, ps) {
+			return
+		}
 		until := l.ResetsAt
 		if until.IsZero() && l.For == 0 {
 			if live && !outweighs(l, ps) {
-				if !automatic(l.By) && l.By != ByAI {
+				if !automatic(l.By) {
 					ps.MarkedBy, ps.MarkedAt = l.By, now.UTC()
 				}
 				return

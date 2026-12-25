@@ -206,15 +206,25 @@ func TestALoginErrorDuringACheck(t *testing.T) {
 	}
 }
 
-// The AI calls aims_failover for a limit a session has already marked. That
-// does not make it a rest of the user's.
-func TestAIFailoverKeepsAnAutomaticMark(t *testing.T) {
+// The AI calls aims_failover for a limit a session has already marked, or on an
+// account the user rested. The mark stays whose it was.
+func TestAIFailoverKeepsTheMark(t *testing.T) {
+	for _, by := range []string{"a session", "aims failover"} {
+		for _, d := range []time.Duration{0, 10 * time.Minute, 72 * time.Hour} {
+			cfg, a := setup(t)
+			_ = MarkLimited(cfg, a.ID(), "a", weekly(by))
+			want := *config.LoadState().Get(a.ID(), "a")
+			_ = MarkLimited(cfg, a.ID(), "a", Limit{For: d, By: ByAI})
+			if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.Equal(want.Until) || ps.MarkedBy != by || ps.Window != want.Window {
+				t.Errorf("%s, %s: %+v", by, d, ps)
+			}
+		}
+	}
 	cfg, a := setup(t)
-	_ = MarkLimited(cfg, a.ID(), "a", weekly("a session"))
-	_ = MarkLimited(cfg, a.ID(), "a", Limit{By: ByAI})
-	Live(t.Context(), cfg, answering{Adapter: a, p: tool.Probe{Status: tool.ProbeOK, UsageReported: true}}, "a")
-	if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.IsZero() {
-		t.Fatalf("%+v", ps)
+	_ = MarkLimited(cfg, a.ID(), "a", Limit{Reason: "busy", For: time.Minute, By: "a session"})
+	_ = MarkLimited(cfg, a.ID(), "a", Limit{For: time.Hour, By: ByAI})
+	if ps := config.LoadState().Get(a.ID(), "a"); !ps.Until.Equal(now.Add(time.Hour)) {
+		t.Errorf("a short pause kept a limit out: %+v", ps)
 	}
 }
 
