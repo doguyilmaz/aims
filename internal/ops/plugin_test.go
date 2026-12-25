@@ -32,6 +32,7 @@ func TestPluginPackages(t *testing.T) {
 		Name, Version string
 		MCPServers    map[string]server
 	}
+	var claudeCatalog struct{ Plugins []struct{ Version string } }
 	var codex struct{ Name, Version, Skills, MCPServers string }
 	var catalog struct {
 		Name    string
@@ -42,6 +43,7 @@ func TestPluginPackages(t *testing.T) {
 		}
 	}
 	read(".claude-plugin/plugin.json", &claude)
+	read(".claude-plugin/marketplace.json", &claudeCatalog)
 	read(".agents/plugins/marketplace.json", &catalog)
 	if catalog.Name != "aims" || len(catalog.Plugins) != 1 {
 		t.Fatal("unexpected Codex marketplace")
@@ -51,8 +53,11 @@ func TestPluginPackages(t *testing.T) {
 		t.Fatal("Codex should offer only the skills folder as an optional local package")
 	}
 	read(filepath.Join(p.Source.Path, ".codex-plugin/plugin.json"), &codex)
-	if claude.Name != "aims" || codex.Name != claude.Name || codex.Name != p.Name || codex.Version == "" || claude.Version == "" {
-		t.Fatal("check plugin names and versions")
+	if claude.Name != "aims" || codex.Name != claude.Name || codex.Name != p.Name || codex.Version == "" {
+		t.Fatal("check plugin names and the Codex version")
+	}
+	if len(claudeCatalog.Plugins) != 1 || claude.Version != "" || claudeCatalog.Plugins[0].Version != "" {
+		t.Fatal("Claude Code keeps an installed plugin until its version changes; without one it follows the commit")
 	}
 	if codex.Skills != "./aims" || codex.MCPServers != "./mcp.json" {
 		t.Fatal("Codex must load the bundled skill and MCP config")
