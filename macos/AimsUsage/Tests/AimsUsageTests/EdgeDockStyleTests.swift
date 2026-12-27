@@ -33,6 +33,7 @@ import Testing
                         }
                         #expect(dock.insetBy(dx: -14, dy: -14).intersects(handle))
                         #expect(handle.width >= mark.width && handle.height >= mark.height)
+                        #expect(style.horizontal ? handle.width <= mark.width + 8 : handle.height <= mark.height + 8)
                     }
                     for flipped in [false, true] {
                         #expect(dock.contains(metrics.overview(in: dock, flipped: flipped, side: side)))

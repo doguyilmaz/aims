@@ -49,4 +49,9 @@ enum EdgeDockMarkerStyle: String, CaseIterable, Identifiable {
         let mark = visualSize(for: size, horizontal: horizontal)
         return max(EdgeDockLayout.handleWidth, (horizontal ? mark.height : mark.width) + 4)
     }
+
+    func activationLength(for size: EdgeDockSize, horizontal: Bool = false) -> CGFloat {
+        let mark = visualSize(for: size, horizontal: horizontal)
+        return (horizontal ? mark.width : mark.height) + 8
+    }
 }

@@ -15,7 +15,18 @@ import Testing
                     #expect(dock.contains(handle))
                     #expect(handle.width >= EdgeDockLayout.handleWidth)
                     #expect(handle.width >= style.visualSize(for: size).width)
-                    #expect(handle.height == dock.height && handle.midY == dock.midY)
+                    #expect(handle.height == style.visualSize(for: size).height + 8 && handle.midY == dock.midY)
+                    for y in [dock.minY + 1, handle.minY - 1, handle.maxY + 1, dock.maxY - 1] {
+                        let point = CGPoint(x: handle.midX, y: y)
+                        #expect(
+                            !EdgeDockVisibility.shouldReveal(
+                                autoHide: true, expanded: false, pinned: false, pointer: point,
+                                dock: dock, peek: nil, activation: handle))
+                        #expect(
+                            EdgeDockVisibility.shouldReveal(
+                                autoHide: true, expanded: true, pinned: false, pointer: point,
+                                dock: dock, peek: nil, activation: handle))
+                    }
                     #expect(side == .right ? handle.maxX == screen.maxX : handle.minX == screen.minX)
                     #expect(
                         EdgeDockVisibility.shouldReveal(

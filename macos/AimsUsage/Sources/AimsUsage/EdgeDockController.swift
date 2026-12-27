@@ -21,6 +21,7 @@ final class EdgeDockController: NSObject {
     private var presentationGeneration = 0
     private var shuttingDown = false
     private var hoverIntent: EdgeDockHoverIntent = .ready
+    private var hideTask: Task<Void, Never>?
 
     func start(
         model: UsageModel, openOverview: @escaping @MainActor () -> Void,
@@ -118,6 +119,7 @@ final class EdgeDockController: NSObject {
         } else {
             model?.finishStripMove()
             presentationGeneration += 1
+            cancelHide()
             hasPresented = false
             expanded = false
             hoverIntent = .ready
@@ -327,12 +329,11 @@ final class EdgeDockController: NSObject {
         }
     }
 
-    private func pointerChanged(animated: Bool = true) {
+    private func pointerChanged(animated: Bool = true, afterHideDelay: Bool = false) {
         guard !shuttingDown, let model, model.edgeDockEnabled, !model.movingStrip, let dock, let handle else { return }
         let point = NSEvent.mouseLocation
         let peekFrame = peek?.isVisible == true ? peek.map(Self.interactionRegion(of:)) : nil
         let inside = EdgeDockVisibility.contains(point, dock: dock.frame, peek: peekFrame, activation: handle.frame)
-        if !model.dockPeekPinned && !options.isPresented && !inside { dismissPeek() }
         let visible = EdgeDockVisibility.shouldReveal(
             autoHide: model.edgeDockAutoHide, expanded: expanded || dock.isVisible,
             pinned: model.dockPeekPinned && peek?.isVisible == true,
@@ -340,8 +341,31 @@ final class EdgeDockController: NSObject {
             optionsPresented: options.isPresented || model.overviewPresentation.holdsDockOpen,
             pointer: point,
             dock: dock.frame, peek: peekFrame, activation: handle.frame)
+        if visible {
+            cancelHide()
+        } else if expanded && !afterHideDelay {
+            scheduleHide()
+            return
+        }
+        if !model.dockPeekPinned && !options.isPresented && !inside { dismissPeek() }
         setExpanded(visible, animated: animated)
         reconcileMonitors()
+    }
+
+    /// Slipping past the edge on the way to a control must not close the Dock.
+    private func scheduleHide() {
+        guard hideTask == nil else { return }
+        hideTask = Task { [weak self] in
+            try? await Task.sleep(for: EdgeDockVisibility.hideDelay)
+            guard !Task.isCancelled, let self else { return }
+            hideTask = nil
+            pointerChanged(afterHideDelay: true)
+        }
+    }
+
+    private func cancelHide() {
+        hideTask?.cancel()
+        hideTask = nil
     }
 
     /// The peek plus visible child windows (info/reset popovers), so a transient
