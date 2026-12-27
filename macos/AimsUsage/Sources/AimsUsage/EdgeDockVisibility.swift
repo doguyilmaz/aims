@@ -1,6 +1,8 @@
 import Foundation
 
 enum EdgeDockVisibility {
+    static let hideDelay: Duration = .milliseconds(400)
+
     static func shouldReveal(
         autoHide: Bool, expanded: Bool, pinned: Bool, dockPinned: Bool = false, optionsPresented: Bool = false,
         pointer: CGPoint,

@@ -79,16 +79,18 @@ enum EdgeDockLayout {
     ) -> CGRect {
         // The hidden marker must remain reachable at the physical edge even for floating layouts.
         let edge = screen ?? dock
+        // Only the marker reacts, so the rest of the edge stays free for the apps below.
+        let length = marker.activationLength(for: size, horizontal: horizontal)
         if horizontal {
-            // Leave only a short handle at the saved position when floating over another app.
             let raised = dock.minY - edge.minY > max(12, edgeGap)
-            let width = raised ? min(64, dock.width) : dock.width
+            let width = min(length, dock.width)
             return CGRect(x: dock.midX - width / 2, y: raised ? dock.minY : edge.minY, width: width,
                           height: min(dock.height, marker.activationWidth(for: size, horizontal: true)))
         }
         let width = min(marker.activationWidth(for: size), max(0, dock.width))
+        let height = min(length, dock.height)
         return CGRect(
-            x: side == .right ? edge.maxX - width : edge.minX, y: dock.minY,
-            width: width, height: dock.height)
+            x: side == .right ? edge.maxX - width : edge.minX, y: dock.midY - height / 2,
+            width: width, height: height)
     }
 }
