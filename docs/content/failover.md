@@ -25,6 +25,7 @@ A restart uses the explicit ID and checks the first observed session against the
 | **Login expired** | a run that failed on a login error; `aims failover --reason login`; a live check | `aims login`, a run that succeeds, a live check that finds it working (only a mark aims set itself), or `aims clear` |
 | **Not logged in** | the account's folder has no login | `aims login` |
 | **Near limit** | the last usage report has an account window (`5h`, `7d`, not one model's own) at or over its [threshold](#thresholds) (95% by default); `aims status` shows it as `limited` with the time left | when that window resets |
+| **One model limited** | a run that failed on a limit of its model, or the last usage report with that model's own window at or over its threshold; `aims status` shows it as `Fable limited`. The account stays usable for [its other models](#one-models-limit) | at the model's reset, a run on that model that succeeds, a later report that shows a new period with room, or `aims clear` |
 | **On hold** | `aims hold <tool> <profile>` | `aims hold <tool> <profile> --off` |
 
 ## What aims does
@@ -36,13 +37,14 @@ The policy is fixed. The accounts are tried in [order](#order), the active one f
 | Nothing wrong | New and running sessions use the first usable account. |
 | The first account's 5-hour limit is used up | Sessions use the next usable account. Once the first works again, they go back to it. |
 | The first account's weekly limit is used up | Sessions stay on the next account until the weekly reset. |
+| Only one model's limit is used up | Sessions on that model use the next account that has room for it. Sessions on other models stay. See [One model's limit](#one-models-limit). |
 | Every account is limited | The session uses the account that resets first, and continues on its own when it resets. With [other tools](#go-on-in-another-tool) set, it goes on in the first of those that can take it. |
 | A login died | Next account, and a hint to run `aims login <tool> <profile>`. |
 | A short 429 rate limit | Next account for about 2 minutes, then back. |
 
 aims tells the 5-hour limit from the weekly one by the provider's message ("session limit" and "5-hour limit" are the 5-hour one) or, when the message does not say, by which window the last usage report shows used up.
 
-A limit mark lasts until the reset time the provider gave ("resets 5pm", "try again in 2 hours") or the last usage report shows, and for 5 hours when neither says. A used-up spend limit or credit balance counts as a limit too. When the message names one model ("You've hit your Opus limit"), the mark does not last until that model's reset, because the account's other models still work. `aims failover --minutes 90` sets it yourself. A short rate limit or a 5-hour limit does not replace a weekly mark that lasts longer, and no check aims makes on its own shortens or lifts a rest you set.
+A limit mark lasts until the reset time the provider gave ("resets 5pm", "try again in 2 hours") or the last usage report shows, and for 5 hours when neither says. A used-up spend limit or credit balance counts as a limit too. When the message names one model ("You've hit your Fable limit"), only [that model](#one-models-limit) is marked, because the account's other models still work. `aims failover --minutes 90` sets it yourself. A short rate limit or a 5-hour limit does not replace a weekly mark that lasts longer, and no check aims makes on its own shortens or lifts a rest you set.
 
 After a banked reset, a newer successful quota reading below the threshold for the same window overrides an older automatic plan-limit mark when choosing an account. The stored mark is kept; manual failover marks, short request-rate limits, unknown windows/percentages and login errors remain authoritative. A quota refresh can succeed while an old login-error mark still blocks CLI routing: it does not verify native model access. A live check lifts only marks from before it started, and one that could not read a Codex account's limits lifts none. `aims move work` asks Codex about the account you name and also lifts a mark you set on it. If that account already works in its provider CLI, `aims clear claude work` removes only its saved marks, keeping login files, quota readings and conversations.
 
@@ -52,6 +54,19 @@ Every mark remembers who set it and the provider's message. The dashboard's card
 › claude: skipping "work" (5h limit for 4h53m, marked by a live check), using "personal"
   works again? aims clear claude work
 ```
+
+## One model's limit
+
+A plan can limit one model on its own, such as Fable's weekly limit in Claude Code or GPT-5.3-Codex-Spark's in Codex. When only that is used up on `work`, a session on Fable moves to `personal`, and sessions on other models stay on `work`:
+
+- aims reads the model from the conversation, and follows a change made with `/model`. For a new session it goes by `--model` (`-m` and `-c model=` in Codex), then the environment and settings Claude Code reads, or Codex's `config.toml`. When it cannot tell the model, for example with a Codex config profile, only the account's own limits count.
+- When no other account has room for the model, the session stays where it is and aims says so. Pick another model with `/model` to go on at once. Otherwise the conversation continues on its own when the model's limit resets. It does not go on in another tool.
+- A new session for which no account has room starts on the first usable account, with a warning.
+- When neither the tool nor the last usage report says when the model's limit resets, it counts for 5 hours (`cooldownMinutes`). If it is still there after that, the next one lasts twice as long, up to a week.
+- A model that goes on only with usage credits ("Fable 5.2 now requires usage credits") counts as limited, so the session moves to an account that still includes it.
+- `aims move work` does not move a conversation to an account without room for its model.
+
+`aims status` names the limited models next to the account, and `modelLimits` in `aims status --json` has each with its reset time.
 
 ## Before a session starts
 
@@ -194,7 +209,7 @@ In `~/.aims/config.json` (see [Configuration](../configuration)):
 | --- | --- | --- |
 | `auto` | `true` | Pick another account when the preferred one is unusable. With `false`, aims warns but starts the preferred one. |
 | `threshold` | `95` | Usage percentage of the five-hour window, and of every window but the weekly one, that counts as "near limit". |
-| `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`). `0` or absent follows `threshold`. A model's own weekly window, such as `Opus 7d` or Fable's, is shown in usage but never moves a session or keeps an account out: aims picks the account before it knows the model, so only the account's own windows count. |
+| `weeklyThreshold` | same as `threshold` | The same for the weekly window (`7d`). `0` or absent follows `threshold`. A model's own weekly window, such as Fable's, uses the same value and counts only for sessions [on that model](#one-models-limit). |
 | `cooldownMinutes` | `300` | How long a limit mark lasts when the reset time is unknown. |
 | `tools` | none | The tools a conversation [goes on in](#go-on-in-another-tool) when every account is limited, in order: `claude`, `codex`, `agy`, `grok`, `kiro`, `opencode`. `aims failover tools` sets it. |
 | `tools.<tool>.strategy`, outside `failover` | `order` | How aims picks among usable accounts: `order` or `reset-first`. See [Strategy](#strategy). |

@@ -2,8 +2,8 @@ package tool
 
 import "time"
 
-// QuotaGroup is an independently metered model or feature allowance. These
-// additional groups are for display; they do not drive the main-account failover.
+// QuotaGroup is an independently metered model or feature allowance. One of a
+// model only keeps sessions on that model off the account.
 type QuotaGroup struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`

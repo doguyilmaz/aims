@@ -440,6 +440,9 @@ type Evaluation struct {
 	Cooldown bool
 	// Held: the user took the profile out of automatic choices.
 	Held bool
+	// Model is the model whose own limit is all that keeps the profile out,
+	// apart from a short rate limit.
+	Model string
 }
 
 // Busy reports whether a short rate limit is all that keeps the profile from
@@ -454,8 +457,9 @@ func (e Evaluation) Problems() []string {
 	return slices.DeleteFunc(slices.Clone(e.Reasons), func(r string) bool { return e.Held && r == OnHold })
 }
 
-// Evaluate checks hold, login, cooldown and usage for one profile.
-func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter, name string) Evaluation {
+// Evaluate checks hold, login, cooldown and usage for one profile, and the
+// limits of models (tool.Modeler), the ones the session is to run on.
+func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter, name string, models ...string) Evaluation {
 	ps := st.Get(a.ID(), name)
 	p := cfg.Tools[a.ID()].Profiles[name]
 	if p != nil && p.Purge != nil {
@@ -519,6 +523,7 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 			}
 		}
 	}
+	same := []string{name} // the logins of this account
 	id := identity(acct, ps)
 	if id.Email != "" && id.Tenant != "" {
 		for _, n := range cfg.Tools[a.ID()].Order {
@@ -530,11 +535,32 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 			if live := a.Account(ctx, Home(cfg, a, n)); live.Email != "" && !sameLogin(config.Account{Email: live.Email, Tenant: live.Tenant}, id) {
 				continue
 			}
+			same = append(same, n)
 			if r, until := sameAccount(cfg, a.ID(), n, other, now); r != "" {
 				ev.Reasons = append(ev.Reasons, "same account as "+n+", "+r)
 				ev.ReadyAt = later(ev.ReadyAt, until)
 				open = open || until.IsZero()
 			}
+		}
+	}
+	works := len(ev.Reasons) == 0 || ev.Busy()
+	for _, m := range models {
+		for _, n := range same {
+			login := ps
+			if n != name {
+				login = st.Get(a.ID(), n)
+			}
+			r, until := ModelLimited(cfg, a.ID(), n, login, m, now)
+			if r == "" {
+				continue
+			}
+			ev.Reasons = append(ev.Reasons, r)
+			ev.ReadyAt = later(ev.ReadyAt, until)
+			open = open || until.IsZero()
+			if works && ev.Model == "" {
+				ev.Model = m
+			}
+			break
 		}
 	}
 	ev.Usable = len(ev.Reasons) == 0
@@ -567,8 +593,9 @@ func windowLimited(cfg *config.Config, id tool.ID, name string, w tool.Window) b
 }
 
 // accountLimited is windowLimited for a window of the whole account. A
-// model's own window never keeps the account out of routing; CooldownActive
-// still matches a saved mark against its exact window, whatever its scope.
+// model's own window only counts for that model (ModelLimited);
+// CooldownActive still matches a saved mark against its exact window,
+// whatever its scope.
 func accountLimited(cfg *config.Config, id tool.ID, name string, w tool.Window) bool {
 	return !w.ModelScoped() && windowLimited(cfg, id, name, w)
 }
@@ -642,14 +669,14 @@ type Pick struct {
 	Fallback string
 }
 
-// Choose finds the profile a new session should use.
-func Choose(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter, preferred string, exclude []string) Pick {
+// Choose finds the profile a session should use, one with room for models.
+func Choose(ctx context.Context, cfg *config.Config, st config.State, a tool.Adapter, preferred string, exclude []string, models ...string) Pick {
 	t := cfg.Tools[a.ID()]
 	resetFirst := cfg.Strategy(a.ID()) == config.StrategyResetFirst
 	var p Pick
 	var usable []Evaluation
 	for _, n := range candidates(t, preferred, exclude) {
-		ev := Evaluate(ctx, cfg, st, a, n)
+		ev := Evaluate(ctx, cfg, st, a, n, models...)
 		if ev.Usable {
 			if !resetFirst {
 				p.Name = n
@@ -696,9 +723,13 @@ type Limit struct {
 // longer and that the new limit says nothing about: see lighter. While the
 // user's own mark lasts, aims sets none. The user takes over a mark aims set.
 // The AI only passes on the limit it is for, so it takes over nobody's.
+// When Detail names one model, only that model is marked.
 func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 	// Routing goes by the readings stored apart from the marks too.
 	seen := config.LoadStateFor(cfg).Get(id, name)
+	if model := tool.LimitedModel(l.Detail); model != "" && l.Reason != "busy" {
+		return markModel(cfg, id, name, model, l, seen)
+	}
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
 		now := config.Now()
 		view := *ps
@@ -806,7 +837,10 @@ func lift(ps *config.ProfileState, limit, login bool) {
 
 // Clear forgets cooldowns and login problems.
 func Clear(id tool.ID, name string, snapshots ...*config.Config) error {
-	return updateState(snapshots, id, name, func(ps *config.ProfileState) { lift(ps, true, true) })
+	return updateState(snapshots, id, name, func(ps *config.ProfileState) {
+		lift(ps, true, true)
+		ps.Models = nil
+	})
 }
 
 // LimitWindow says which usage window a limit the provider reported is for:
@@ -950,6 +984,7 @@ func observeAccount(ps *config.ProfileState, email, plan string) {
 func RecordLogin(id tool.ID, name string, acct tool.Account, snapshots ...*config.Config) error {
 	if err := updateState(snapshots, id, name, func(ps *config.ProfileState) {
 		lift(ps, true, true)
+		ps.Models = nil
 		ps.Usage, ps.UsageError, ps.UsageAttemptedAt = nil, "", time.Time{}
 		ps.Account = &config.Account{Email: acct.Email, Plan: acct.Plan, Tenant: acct.Tenant}
 		ps.AccountRevision = rand.Text()

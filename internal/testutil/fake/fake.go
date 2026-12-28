@@ -4,8 +4,9 @@
 //
 // Files in that directory steer them:
 //
-//	LIMITED      runs fail with a usage-limit error, an interactive turn
-//	             with the text in the file, if any
+//	LIMITED      runs fail with a usage-limit error, claude runs and
+//	             interactive codex turns with the text in the file, if any;
+//	             "Fable limit" in it stops only claude --model fable
 //	EXPIRED      runs fail with a login error
 //	GRACE        an interactive turn gets Claude Code's usage-limit grace note
 //	             and keeps going, ending in no hook
@@ -56,6 +57,19 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 func textIn(p, def string) string {
 	b, _ := os.ReadFile(p)
 	return cmp.Or(strings.TrimSpace(string(b)), def)
+}
+
+// claudeLimit is the error of a claude run on a limited account, "" when the
+// run works.
+func claudeLimit(dir string, args []string) string {
+	if !exists(filepath.Join(dir, "LIMITED")) {
+		return ""
+	}
+	text := textIn(filepath.Join(dir, "LIMITED"), "You've hit your session limit · resets 5pm")
+	if strings.Contains(text, "Fable limit") && !strings.Contains(flag(args, "--model"), "fable") {
+		return ""
+	}
+	return text
 }
 
 func readJSON(p string) map[string]any {
@@ -220,12 +234,12 @@ func Claude() int {
 	if format == "stream-json" {
 		emit(map[string]any{"type": "system", "subtype": "init"})
 	}
-	fail := ""
+	fail, limit := "", claudeLimit(dir, args)
 	switch {
 	case !exists(creds) || has("EXPIRED"):
 		fail = "Invalid API key · Please run /login"
-	case has("LIMITED"):
-		fail = "You've hit your session limit · resets 5pm"
+	case limit != "":
+		fail = limit
 	case has("BUSY"):
 		fail = `API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}`
 	}
@@ -332,12 +346,12 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 			session = r
 		}
 	}
-	event, payload := "Stop", map[string]any{}
+	event, payload, limit := "Stop", map[string]any{}, claudeLimit(dir, args)
 	switch {
 	case has("EXPIRED"):
 		event, payload = "StopFailure", map[string]any{"error": "authentication_failed", "last_assistant_message": "Please run /login"}
-	case has("LIMITED"):
-		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "last_assistant_message": textIn(filepath.Join(dir, "LIMITED"), "You've hit your session limit · resets 5pm")}
+	case limit != "":
+		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "last_assistant_message": limit}
 	case has("BUSY"):
 		event, payload = "StopFailure", map[string]any{"error": "rate_limit", "error_details": "429 Too Many Requests"}
 	}
@@ -355,9 +369,9 @@ func interactiveTurn(settings, label string, args []string, has func(string) boo
 		if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
 			panic(err)
 		}
-		sayClaude(transcript, session, "user", asked(args))
+		sayClaude(transcript, session, "user", asked(args), "")
 		if event == "Stop" {
-			sayClaude(transcript, session, "assistant", "answer from "+label)
+			sayClaude(transcript, session, "assistant", "answer from "+label, flag(args, "--model"))
 		}
 	}
 	in, _ := json.Marshal(payload)
@@ -435,16 +449,21 @@ func asked(args []string) string {
 	return "a prompt"
 }
 
-// sayClaude adds a message to a transcript, below the last one.
-func sayClaude(transcript, session, who, text string) {
+// sayClaude adds a message to a transcript, below the last one. An answer
+// has the model that gave it, by its full name, which an alias does not tell.
+func sayClaude(transcript, session, who, text, model string) {
 	b, _ := os.ReadFile(transcript)
 	n := bytes.Count(b, []byte("\n"))
 	cwd, _ := os.Getwd()
-	line, _ := json.Marshal(map[string]any{
+	said := map[string]any{
 		"type": who, "sessionId": session, "cwd": cwd, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),
 		"uuid": fmt.Sprintf("u%d", n+1), "parentUuid": fmt.Sprintf("u%d", n),
 		"message": map[string]any{"role": who, "content": []any{map[string]any{"type": "text", "text": text}}},
-	})
+	}
+	if strings.HasPrefix(model, "claude-") {
+		said["requestedModel"] = model
+	}
+	line, _ := json.Marshal(said)
 	f, err := os.OpenFile(transcript, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
 	if err != nil {
 		panic(err)

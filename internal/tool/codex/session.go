@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 
 	"github.com/doguyilmaz/aims/internal/fsx"
@@ -153,30 +154,90 @@ const reserveModel = "gpt-reserve"
 // model back on the model it had before. Codex does that itself only on the
 // account that ran into the limit.
 func offReserve(transcript string) []string {
-	var last, model, effort string
-	read := func(line []byte) {
-		m, e := setup(line)
-		if m == "" {
-			return
-		}
-		if last = m; m != reserveModel {
-			model, effort = m, e
-		}
+	s := lastSetup(transcript)
+	if s.model == "" {
+		tool.EachLine(transcript, lineLimit, s.read)
 	}
-	for _, l := range tool.TailLines(transcript, tailRead) {
-		read(l)
-	}
-	if model == "" {
-		tool.EachLine(transcript, lineLimit, read)
-	}
-	if last != reserveModel || model == "" {
+	if s.last != reserveModel || s.model == "" {
 		return nil
 	}
-	args := []string{"-m", model}
-	if effort != "" {
-		args = append(args, "-c", "model_reasoning_effort="+effort)
+	args := []string{"-m", s.model}
+	if s.effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+s.effort)
 	}
 	return args
+}
+
+// chosen is what a conversation runs on: last is the model of its last turn,
+// model and effort are the last that were not the reserve.
+type chosen struct{ last, model, effort string }
+
+func (c *chosen) read(line []byte) {
+	m, e := setup(line)
+	if m == "" {
+		return
+	}
+	if c.last = m; m != reserveModel {
+		c.model, c.effort = m, e
+	}
+}
+
+// lastSetup reads only the end of the transcript.
+func lastSetup(transcript string) *chosen {
+	c := &chosen{}
+	for _, l := range tool.TailLines(transcript, tailRead) {
+		c.read(l)
+	}
+	return c
+}
+
+var _ tool.Modeler = (*Adapter)(nil)
+
+// StartModel goes by the flags, then config.toml, the folder's first. A config
+// profile can set another model.
+func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
+	profile := false
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		name, value, inline := strings.Cut(a, "=")
+		if !inline && i+1 < len(args) {
+			value = args[i+1]
+		}
+		switch name {
+		case "-m", "--model":
+			return strings.ToLower(value)
+		case "-c", "--config":
+			if key, model, ok := strings.Cut(value, "="); ok && strings.TrimSpace(key) == "model" {
+				return strings.ToLower(strings.Trim(strings.TrimSpace(model), `"'`))
+			}
+		case "-p", "--profile":
+			profile = true
+		}
+	}
+	if profile {
+		return ""
+	}
+	for _, f := range []string{filepath.Join(dir, ".codex", "config.toml"), filepath.Join(h.Dir, "config.toml")} {
+		var doc struct {
+			Model   string `toml:"model"`
+			Profile string `toml:"profile"`
+		}
+		b, _ := os.ReadFile(f)
+		if _ = toml.Unmarshal(b, &doc); doc.Profile != "" {
+			return ""
+		}
+		if doc.Model != "" {
+			return strings.ToLower(doc.Model)
+		}
+	}
+	return ""
+}
+
+func (*Adapter) LastModel(transcript string) (on, answered string) {
+	on = strings.ToLower(lastSetup(transcript).model)
+	return on, on // a pick is written with the next turn
 }
 
 // setup is the model and effort the conversation goes on with after a line of

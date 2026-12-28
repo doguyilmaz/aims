@@ -327,6 +327,9 @@ func Tags(p ops.ProfileStatus) []string {
 	if p.StandsIn != "" {
 		tags = append(tags, "standing in for "+p.StandsIn)
 	}
+	for _, m := range p.ModelLimits {
+		tags = append(tags, m.String())
+	}
 	return tags
 }
 
@@ -461,6 +464,9 @@ func PlainStatus(report []ops.ToolStatus) string {
 				if !slices.ContainsFunc(p.Reasons, func(r string) bool { return strings.HasPrefix(r, w.Label+" at ") }) {
 					fmt.Fprintf(&b, ", %s %.0f%%", w.Label, w.Percent)
 				}
+			}
+			for _, m := range p.ModelLimits {
+				b.WriteString(", " + m.String())
 			}
 			if p.LoginEndsSoon() {
 				fmt.Fprintf(&b, "; its login ends %s, then it needs: aims login %s %s", ops.LoginEnd(p.LoginEnds), t.ID, p.Name)

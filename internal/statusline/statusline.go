@@ -68,7 +68,7 @@ func Run(ctx context.Context, w io.Writer) error {
 		}
 	}
 	if name != "" {
-		parts = append(parts, segment(ctx, cfg, name, windows))
+		parts = append(parts, segment(ctx, cfg, name, windows, claude.ModelOf(raw)))
 	}
 	fmt.Fprintln(w, strings.Join(parts, "  "))
 	return nil
@@ -126,11 +126,12 @@ const (
 //	work ▰▱▱▱▱  11% · 7d 47% · auto → personal
 //	work ▰▰▰▰▱  82% ↻1h20m · 7d 61% · auto → personal
 //	work ▰▰▰▰▰  97% ↻54m · 7d 61% → personal
+//	work Fable limited ↻2d ▰▱▱▱▱  11% · 7d 47% → personal
 //	work ▰▱▱▱▱  11% · 7d 47% · pinned
 //
 // The arrow names the account the session moves to; a pinned session, or
 // one Claude Code was started for without aims, stays where it is.
-func segment(ctx context.Context, cfg *config.Config, name string, windows []tool.Window) string {
+func segment(ctx context.Context, cfg *config.Config, name string, windows []tool.Window, model string) string {
 	other := ""
 	for _, n := range cfg.Tools[claude.ID].Order {
 		if p := cfg.Tools[claude.ID].Profiles[n]; n != name && (p == nil || !p.Held) {
@@ -139,8 +140,8 @@ func segment(ctx context.Context, cfg *config.Config, name string, windows []too
 		}
 	}
 	return render(cfg, name, windows, config.LoadStateFor(cfg).Get(claude.ID, name), sessionMode(), other, func() string {
-		return profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), tools.Get(claude.ID), "", []string{name}).Name
-	}, config.Now(), os.Getenv("NO_COLOR") == "")
+		return profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), tools.Get(claude.ID), "", []string{name}, model).Name
+	}, config.Now(), os.Getenv("NO_COLOR") == "", model)
 }
 
 // sessionMode is how aims started the session; "" when it did not.
@@ -154,7 +155,7 @@ func sessionMode() profiles.Mode {
 	return ""
 }
 
-func render(cfg *config.Config, name string, windows []tool.Window, ps *config.ProfileState, mode profiles.Mode, other string, next func() string, now time.Time, color bool) string {
+func render(cfg *config.Config, name string, windows []tool.Window, ps *config.ProfileState, mode profiles.Mode, other string, next func() string, now time.Time, color bool, model string) string {
 	paint := func(c, s string) string {
 		if !color {
 			return s
@@ -178,6 +179,14 @@ func render(cfg *config.Config, name string, windows []tool.Window, ps *config.P
 		mark := paint(red, "limited") + paint(dim, " ↻"+duration)
 		if ps.Reason == "busy" {
 			mark = paint(yellow, "retry in") + paint(dim, " "+duration)
+		}
+		parts = append(parts, mark)
+	}
+	if why, until := profiles.ModelLimited(cfg, claude.ID, name, ps, model, now); why != "" {
+		limited = true
+		mark := paint(red, model+" limited")
+		if !until.IsZero() {
+			mark += paint(dim, " ↻"+profiles.Duration(until.Sub(now)))
 		}
 		parts = append(parts, mark)
 	}

@@ -161,8 +161,8 @@ func fetchUsage(ctx context.Context, client *http.Client, token, userAgent strin
 	return tool.Probe{Status: tool.ProbeOK, Windows: windows, Groups: groups, Resets: resets, UsageReported: true}
 }
 
-// parseExtras reads model-scoped weekly limits, shown beside the account but
-// never used for failover, and the banked reset inventory.
+// parseExtras reads the weekly limits models have of their own and the banked
+// reset inventory.
 func parseExtras(body []byte, now time.Time) ([]tool.QuotaGroup, *tool.ResetBalance) {
 	var doc struct {
 		Limits []struct {

@@ -98,7 +98,7 @@ func (a *analyzer) ResultFailed() bool { return a.result != nil && a.result.IsEr
 func (a *analyzer) Failure() (tool.Failure, time.Time) {
 	text := a.ErrorText()
 	f := failureOf(a.code, text)
-	if f != tool.FailLimit || tool.ModelLimit(text) {
+	if f != tool.FailLimit || tool.ModelLimit(text) && tool.LimitedModel(text) == "" {
 		return f, time.Time{}
 	}
 	return f, a.resets

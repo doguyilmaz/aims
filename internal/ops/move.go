@@ -117,10 +117,11 @@ func moveRun(ctx context.Context, s profiles.OpenSession, to string) (MoveResult
 		to, res.To = account, account
 	}
 	apart := profiles.Apart(cfg, id, from)
+	models := modelsOf(cfg, a, s)
 	if to == "" {
-		pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", append(apart, from))
+		pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", append(apart, from), models...)
 		if pick.Name == "" && profiles.AskFree(ctx, cfg, a, others(cfg, id, append(apart, from))) {
-			pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", append(apart, from))
+			pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", append(apart, from), models...)
 		}
 		if pick.Name == "" {
 			var why []string
@@ -150,14 +151,34 @@ func moveRun(ctx context.Context, s profiles.OpenSession, to string) (MoveResult
 	case slices.Contains(apart, res.To):
 		return res, fmt.Errorf("%s and %s do not fully share history; check sharing settings and run `aims doctor` before moving this conversation", from, res.To)
 	}
-	ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, res.To)
+	ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, res.To, models...)
 	if !ev.Usable && res.To != from && profiles.AskNamed(ctx, cfg, a, res.To) {
-		ev = profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, res.To)
+		ev = profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, res.To, models...)
+	}
+	if ev.Model != "" && res.To != from {
+		return res, fmt.Errorf("%s has no room for %s, which this conversation is on: %s. To move it anyway, pick another model in it with /model first", res.To, ev.Model, strings.Join(ev.Reasons, ", "))
 	}
 	if !ev.Usable && res.To != from {
 		return res, fmt.Errorf("%s cannot be used now: %s", res.To, strings.Join(ev.Reasons, ", "))
 	}
 	return res, fsx.WriteFile(filepath.Join(s.RunDir, launch.MoveFile), []byte(res.To+"\n"), 0o600)
+}
+
+// modelsOf is the model the conversation of s is on, none when not known.
+func modelsOf(cfg *config.Config, a tool.Adapter, s profiles.OpenSession) []string {
+	r, ok := a.(tool.Relocator)
+	m, names := a.(tool.Modeler)
+	if !ok || !names || s.Conversation == "" {
+		return nil
+	}
+	path := r.Conversation(cfg.Dir(a.ID(), s.Profile), s.Conversation)
+	if path == "" {
+		return nil
+	}
+	if on, _ := m.LastModel(path); on != "" {
+		return []string{on}
+	}
+	return nil
 }
 
 // moveInto is moveRun for target, another tool.

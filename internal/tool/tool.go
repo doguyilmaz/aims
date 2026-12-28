@@ -189,6 +189,19 @@ type Reviver interface {
 	Revive(ctx context.Context, h Home, id string) error
 }
 
+// Modeler is a tool whose plans can limit one model on its own. It names a
+// model as LimitedModel does.
+type Modeler interface {
+	// StartModel is the model a run with args starts on in dir, "" when it
+	// cannot tell.
+	StartModel(h Home, dir string, args []string) string
+	// LastModel is the model the conversation in transcript is on, and the
+	// one that gave its last answer: the user can have picked another since.
+	// One LimitedModel does not know has its own name, and both are "" before
+	// the first answer.
+	LastModel(transcript string) (on, answered string)
+}
+
 // Continuer is a tool whose args can open a conversation saved before, which
 // only an account sharing its history can find.
 type Continuer interface {
@@ -472,8 +485,8 @@ type Window struct {
 func (w Window) Short() bool { return ShortWindow(w.Label) }
 
 // ModelScoped reports whether the window belongs to one model ("Opus 7d")
-// rather than the whole account. Such windows are shown but never decide
-// which account a session uses: the model is not known when aims picks one.
+// rather than the whole account. Such a window only keeps sessions on that
+// model off the account.
 func (w Window) ModelScoped() bool { return len(strings.Fields(w.Label)) > 1 }
 
 // ShortWindow reports whether a window label ("5h", "7d") names a window of

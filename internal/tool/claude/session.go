@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,7 @@ var (
 	_ tool.Supervisor = (*Adapter)(nil)
 	_ tool.Hooker     = (*Adapter)(nil)
 	_ tool.Diagnoser  = (*Adapter)(nil)
+	_ tool.Modeler    = (*Adapter)(nil)
 )
 
 // HoldPrompt blocks the prompt of a UserPromptSubmit hook; Claude Code shows
@@ -122,11 +124,14 @@ func (*Adapter) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error
 // carry on.
 const graceNote = "[Usage limit reached"
 
-// withGrace adds to poll a limit for each grace note written to the
-// conversation since aims began following its transcript.
+// withGrace adds to poll a limit for each grace note, and for each question
+// about credits nobody answered, written to the conversation since aims began
+// following its transcript. Each comes before the end of its turn, and that
+// turn did not go well.
 func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 	var path string
 	var offset int64
+	cut := false // the turn under way has such a note
 	return func() []tool.SessionEvent {
 		evs := poll()
 		for _, ev := range evs {
@@ -142,19 +147,52 @@ func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 		}
 		var lines [][]byte
 		lines, offset = tool.ReadLines(path, offset)
+		turn := 0 // where the events of the turn the line belongs to begin
 		for _, l := range lines {
 			if ev, ok := graceEvent(l, path); ok {
-				evs = append(evs, ev)
+				end := slices.IndexFunc(evs[turn:], func(ev tool.SessionEvent) bool {
+					return !ev.Started && !ev.Opened && !ev.Lost && !ev.Grace
+				})
+				if end < 0 {
+					end = len(evs) - turn
+				}
+				evs = slices.Insert(evs, turn+end, ev)
+			} else if startsTurn(l) {
+				turn += 1 + slices.IndexFunc(evs[turn:], func(ev tool.SessionEvent) bool { return ev.Started })
+			}
+		}
+		for i := range evs {
+			switch ev := &evs[i]; {
+			case ev.Grace:
+				cut = true
+			case ev.Started && ev.HeldFor == "":
+				cut = false
+			case cut && ev.Succeeded:
+				ev.Succeeded, cut = false, false
 			}
 		}
 		return evs
 	}
 }
 
+// startsTurn reports whether a line of the transcript is what a turn was
+// started with.
+func startsTurn(line []byte) bool {
+	j := gjson.ParseBytes(line)
+	return j.Get("type").String() == "user" && j.Get("promptSource").Exists() && !j.Get("isSidechain").Bool()
+}
+
 func graceEvent(line []byte, path string) (tool.SessionEvent, bool) {
 	j := gjson.ParseBytes(line)
 	text := j.Get("message.content").String()
-	if j.Get("type").String() != "user" || !j.Get("isMeta").Bool() || j.Get("isSidechain").Bool() || !strings.HasPrefix(text, graceNote) {
+	note := j.Get("type").String() == "user" && j.Get("isMeta").Bool() && strings.HasPrefix(text, graceNote)
+	// A model that goes on only with credits: Claude Code asks, and ends the
+	// turn without an error code when there is no answer.
+	if j.Get("apiError").String() == "consent_unanswered" {
+		text = j.Get("message.content.0.text").String()
+		note = tool.LimitedModel(text) != ""
+	}
+	if !note || j.Get("isSidechain").Bool() {
 		return tool.SessionEvent{}, false
 	}
 	return tool.SessionEvent{Session: j.Get("sessionId").String(), Transcript: path, Failure: tool.FailLimit, Text: text, Grace: true}, true
@@ -330,6 +368,11 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 // structured output. Its text tells a used-up plan from a passing rate limit.
 func failureOf(code, text string) tool.Failure {
 	switch code {
+	case "invalid_request":
+		// A compaction that a model's limit stopped.
+		if tool.LimitedModel(text) != "" {
+			return tool.FailLimit
+		}
 	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
 		return tool.FailLogin
 	case "rate_limit":
@@ -382,7 +425,7 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 	}
 	arity := tool.ParseOptions(help)
 	id, prompt := r.ID, r.Prompt
-	setup := setupOf(r)
+	setup, _ := setupOf(r)
 	// The mode at the last turn replaces the one from the start, bypassing
 	// permissions included, even when this claude has no name for it: then the
 	// conversation opens in the user's default mode, not in a freer one.
@@ -451,20 +494,25 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // setupOf is how the conversation was set up at its last turn: the model
-// and effort of its last answer, and its permission mode. Bypassing
-// permissions is not carried over; the flags the session started with
-// decide that.
-func setupOf(r tool.Resume) map[string]string {
-	out := map[string]string{}
+// picked with /model since its last answer, else the one of that answer, the
+// effort of that answer, and its permission mode. Bypassing permissions is not
+// carried over; the flags the session started with decide that. answered is the
+// model of that answer.
+func setupOf(r tool.Resume) (out map[string]string, answered string) {
+	out = map[string]string{}
 	if r.Mode != "" && r.Mode != "bypassPermissions" {
 		out["--permission-mode"] = r.Mode
 	}
 	if r.Transcript == "" {
-		return out
+		return out, ""
 	}
 	lines := tool.TailLines(r.Transcript, 1<<20)
 	for i := len(lines) - 1; i >= 0; i-- {
 		j := gjson.ParseBytes(lines[i])
+		if m := picked(j); m != "" && out["--model"] == "" {
+			out["--model"] = m
+			continue
+		}
 		// An error ending the turn (a limit) is written as an answer too.
 		if j.Get("type").String() != "assistant" || j.Get("isSidechain").Bool() || j.Get("isApiErrorMessage").Bool() {
 			continue
@@ -473,13 +521,79 @@ func setupOf(r tool.Resume) map[string]string {
 		if m == "" || strings.HasPrefix(m, "-") || strings.HasPrefix(m, "<") {
 			continue
 		}
-		out["--model"] = m
+		answered, out["--model"] = m, cmp.Or(out["--model"], m)
 		if e := j.Get("effort").String(); slices.Contains(efforts, e) {
 			out["--effort"] = e
 		}
 		break
 	}
-	return out
+	return out, answered
+}
+
+var pickedRe = regexp.MustCompile("^<local-command-stdout>Set model to `(?:(claude-[^`]+)|(Default)[^`]*|([A-Z][a-z]+) ([\\d.]+)( \\(1M context\\))?)`")
+
+// picked is the model a line of the transcript says /model set, "" for any
+// other line.
+func picked(j gjson.Result) string {
+	if j.Get("type").String() != "user" || j.Get("isSidechain").Bool() {
+		return ""
+	}
+	m := pickedRe.FindStringSubmatch(j.Get("message.content").String())
+	switch {
+	case m == nil:
+		return ""
+	case m[1] != "":
+		return m[1]
+	case m[2] != "":
+		return "default"
+	}
+	id := "claude-" + strings.ToLower(m[3]) + "-" + strings.ReplaceAll(m[4], ".", "-")
+	if m[5] != "" {
+		id += "[1m]"
+	}
+	return id
+}
+
+// StartModel follows Claude Code's order: the flag, the environment, the
+// settings from the closest, then the environment's default.
+func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
+	if m := tool.OptionValue(args, "--model", ""); m != "" {
+		return family(m)
+	}
+	if m := os.Getenv("ANTHROPIC_MODEL"); m != "" {
+		return family(m)
+	}
+	for _, f := range []string{
+		filepath.Join(dir, ".claude", "settings.local.json"), filepath.Join(dir, ".claude", "settings.json"),
+		filepath.Join(h.Dir, "settings.json"),
+	} {
+		b, _ := os.ReadFile(f)
+		if m := gjson.GetBytes(b, "model").String(); m != "" {
+			return family(m)
+		}
+	}
+	return family(os.Getenv("ANTHROPIC_DEFAULT_MODEL"))
+}
+
+func (*Adapter) LastModel(transcript string) (on, answered string) {
+	setup, answered := setupOf(tool.Resume{Transcript: transcript})
+	on = setup["--model"]
+	return cmp.Or(family(on), on), cmp.Or(family(answered), answered)
+}
+
+// ModelOf is the model of the session behind a status line.
+func ModelOf(raw []byte) string { return family(gjson.GetBytes(raw, "model.id").String()) }
+
+var familyRe = regexp.MustCompile(`(?i)(?:^|-)(opus|sonnet|haiku|fable|mythos)(?:$|[-\[])`)
+
+// family is the model a name or alias stands for, whatever its version:
+// "Fable" for "claude-fable-5-2", "Opus" for "opus[1m]". opusplan is two.
+func family(model string) string {
+	m := familyRe.FindStringSubmatch(model)
+	if m == nil {
+		return ""
+	}
+	return strings.ToUpper(m[1][:1]) + strings.ToLower(m[1][1:])
 }
 
 // optionHelp is the part of help about one option: its line and the ones
