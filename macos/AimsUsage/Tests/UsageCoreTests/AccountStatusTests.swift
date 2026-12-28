@@ -45,6 +45,20 @@ import Testing
     #expect(work.held == true && !work.usable && work.sameAs == "personal" && work.reasons == ["on hold"])
 }
 
+@Test func readsModelLimitsUntilTheyEnd() throws {
+    let account = try #require(ToolAccounts.decode(Data(#"""
+        [{"tool":"claude","title":"Claude Code","installed":true,"profiles":[
+          {"name":"work","active":true,"pinned":false,"dir":"/w","loggedIn":true,"usable":true,"modelLimits":[
+            {"model":"Fable","readyAt":"2026-12-06T04:00:00Z","markedBy":"a session","detail":"out of Fable"},
+            {"model":"Opus"}]}]}]
+        """#.utf8)).first?.profiles.first)
+    let end = try #require(account.modelLimits?.first?.readyAt)
+    #expect(account.usable)
+    #expect(account.modelLimits(at: end - 1).map(\.model) == ["Fable", "Opus"])
+    #expect(account.modelLimits(at: end - 1).first?.detail == "out of Fable")
+    #expect(account.modelLimits(at: end).map(\.model) == ["Opus"])
+}
+
 @Test func shortensPlansLikeTheCLI() {
     #expect(AccountStatus.shortPlan("self_serve_business_prolite") == "business")
     #expect(AccountStatus.shortPlan("claude_max") == "max")

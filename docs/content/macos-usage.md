@@ -106,6 +106,8 @@ In **Settings → Accounts → Profiles**, search by provider, name or email. **
 | Change one account’s thresholds | Account menu → **Limits** |
 | Restore the shared thresholds | **Use global** |
 
+An account can be **Ready** while one of its models is out. A line such as **Fable limited until Jan 3 at 07:00** then names the model and its reset; the account’s other models still work. See [One model’s limit](../failover#one-models-limit).
+
 **Add account** and **Log in** open Terminal. The list reloads when you return. **Remove…** lets you keep the login and folder or delete the folder aims created. A paused account can still start an explicit `@profile` session.
 
 Under **Accounts → Switching**, choose **In order** or **Soonest reset first**. **Every account** sets the default five-hour and weekly thresholds. **When every account is limited** picks the tools a conversation [goes on in](../failover#go-on-in-another-tool) instead of waiting for the reset; none is on by default. A project order takes priority over the global order.

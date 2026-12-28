@@ -41,6 +41,16 @@ struct AccountRow: View {
                 .font(.callout).foregroundStyle(.orange)
                 .help("Only a new login extends it.")
             }
+            ForEach(account.modelLimits(at: .now), id: \.model) { limit in
+                Label(
+                    limit.readyAt.map {
+                        "\(limit.model) limited until \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
+                    } ?? "\(limit.model) limited",
+                    systemImage: "clock.fill"
+                )
+                .font(.callout).foregroundStyle(.orange)
+                .help(["Other models still work.", limit.detail].compactMap { $0 }.joined(separator: "\n"))
+            }
             if let verified, !verified.match || verified.error != nil { verificationWarning(verified) }
             if let error = accounts.changeErrors[key] {
                 Label(error, systemImage: "exclamationmark.triangle")
