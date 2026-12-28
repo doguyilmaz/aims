@@ -226,6 +226,8 @@ func TestRunReportsProgressToAClientThatAsksForIt(t *testing.T) {
 	if n := run("fixture"); n < 2 {
 		t.Fatalf("%d progress notifications for a run of many intervals", n)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	for i, p := range got {
 		if p.ProgressToken != "fixture" || i > 0 && p.Progress <= got[i-1].Progress {
 			t.Fatalf("notification %d: %+v", i, p)
