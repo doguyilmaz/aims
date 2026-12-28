@@ -649,8 +649,8 @@ func TestLastModel(t *testing.T) {
 }
 
 func TestStartModel(t *testing.T) {
-	home := tool.Home{Dir: t.TempDir()}
-	model := func(args ...string) string { return New().StartModel(home, "", args) }
+	home, dir := tool.Home{Dir: t.TempDir()}, t.TempDir()
+	model := func(args ...string) string { return New().StartModel(home, dir, args) }
 	if got := model("fix it"); got != "" {
 		t.Errorf("nothing says: %q", got)
 	}
@@ -671,5 +671,14 @@ func TestStartModel(t *testing.T) {
 		if got := model(c.args...); got != c.want {
 			t.Errorf("%q: %q, want %q", c.args, got, c.want)
 		}
+	}
+	testutil.Write(t, filepath.Join(dir, ".codex", "config.toml"), `model = "gpt-6.1-sol"`)
+	if got := model(); got != "gpt-6.1-sol" {
+		t.Errorf("the folder's: %q", got)
+	}
+	testutil.Write(t, filepath.Join(dir, ".codex", "config.toml"), "")
+	testutil.Write(t, filepath.Join(home.Dir, "config.toml"), "model = \"gpt-5.4\"\nprofile = \"fast\"\n")
+	if got := model(); got != "" {
+		t.Errorf("a config profile is on: %q", got)
 	}
 }

@@ -45,9 +45,9 @@ type halt struct {
 	at  time.Time
 	// wake is the account that works again first, nil when that is not known.
 	wake *profiles.Pick
-	// model is the one whose own limit ended it, "" for the account's: then
-	// the user can go on right here with another model, so no other tool
-	// takes the conversation over.
+	// model is the one that has room on no account while another model would
+	// go on: the user can pick one right here, so no other tool takes the
+	// conversation over. "" when the accounts themselves are out.
 	model string
 	// winding: the tool lets the turn go on for a little.
 	winding bool

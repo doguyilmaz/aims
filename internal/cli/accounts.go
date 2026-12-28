@@ -856,15 +856,15 @@ func askClear(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	marked := accountsOf(report, nil, func(x account) bool {
-		return x.p.MarkedBy != "" || !x.p.Until.IsZero() || (needsLogin(x.p) && (x.p.LoggedIn == nil || *x.p.LoggedIn))
+	list := accountsOf(report, nil, func(x account) bool {
+		return marked(x.p)
 	})
-	if len(marked) == 0 {
+	if len(list) == 0 {
 		ui.Done("no account is marked; nothing to clear")
 		return nil
 	}
 	r := ui.NewRail()
-	opts := accountOptions(marked, toolsInUse(report) > 1)
+	opts := accountOptions(list, toolsInUse(report) > 1)
 	picked := make([]string, len(opts))
 	for i, o := range opts {
 		picked[i] = o.Value
@@ -878,7 +878,7 @@ func askClear(ctx context.Context) error {
 	}
 	var done []string
 	for _, v := range picked {
-		x := marked[optionIndex(v)]
+		x := list[optionIndex(v)]
 		if _, err := ops.ClearMarks(x.adapter(), x.p.Name); err != nil {
 			r.Fail(err.Error())
 			return err

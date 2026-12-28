@@ -193,9 +193,9 @@ func lastSetup(transcript string) *chosen {
 
 var _ tool.Modeler = (*Adapter)(nil)
 
-// StartModel goes by the flags, then config.toml. A config profile can set
-// another model.
-func (*Adapter) StartModel(h tool.Home, _ string, args []string) string {
+// StartModel goes by the flags, then config.toml, the folder's first. A config
+// profile can set another model.
+func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
 	profile := false
 	for i, a := range args {
 		if a == "--" {
@@ -219,12 +219,20 @@ func (*Adapter) StartModel(h tool.Home, _ string, args []string) string {
 	if profile {
 		return ""
 	}
-	var doc struct {
-		Model string `toml:"model"`
+	for _, f := range []string{filepath.Join(dir, ".codex", "config.toml"), filepath.Join(h.Dir, "config.toml")} {
+		var doc struct {
+			Model   string `toml:"model"`
+			Profile string `toml:"profile"`
+		}
+		b, _ := os.ReadFile(f)
+		if _ = toml.Unmarshal(b, &doc); doc.Profile != "" {
+			return ""
+		}
+		if doc.Model != "" {
+			return strings.ToLower(doc.Model)
+		}
 	}
-	b, _ := os.ReadFile(filepath.Join(h.Dir, "config.toml"))
-	_ = toml.Unmarshal(b, &doc)
-	return strings.ToLower(doc.Model)
+	return ""
 }
 
 func (*Adapter) LastModel(transcript string) string {

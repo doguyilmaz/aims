@@ -10,6 +10,9 @@ import (
 	"github.com/doguyilmaz/aims/internal/tool"
 )
 
+// modelRestMax is a week, the longest window a model has of its own.
+const modelRestMax = 7 * 24 * time.Hour
+
 // modelWindows are the usage windows model has of its own, labelled with its
 // name: "Fable 7d".
 func modelWindows(u *config.Usage, model string) []tool.Window {
@@ -73,23 +76,31 @@ func lapsed(cfg *config.Config, id tool.ID, name string, ps *config.ProfileState
 	})
 }
 
-// markModel is MarkLimited for the limit of one model.
-func markModel(cfg *config.Config, id tool.ID, name, model string, l Limit, seen *config.Usage) error {
+// markModel is MarkLimited for the limit of one model. Without a reset, it
+// lasts twice as long when the model still has no room soon after it.
+func markModel(cfg *config.Config, id tool.ID, name, model string, l Limit, seen *config.ProfileState) error {
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
 		now := config.Now()
+		view := *ps
+		view.Usage, view.UsageError = seen.Usage, seen.UsageError
 		m := config.ModelLimit{Until: l.ResetsAt, Dated: !l.ResetsAt.IsZero(), MarkedBy: l.By, MarkedAt: now.UTC(), Detail: firstLine(l.Detail)}
 		if !m.Dated {
-			for _, w := range modelWindows(seen, model) {
+			for _, w := range modelWindows(seen.Usage, model) {
 				if windowLimited(cfg, id, name, w) && w.ResetsAt.After(now) && w.ResetsAt.After(m.Until) {
 					m.Until, m.Dated = w.ResetsAt, true
 				}
 			}
 		}
 		if !m.Dated {
-			if old := ps.Models[model]; old.Dated && old.Until.After(now) {
+			old := ps.Models[model]
+			if old.Dated && old.Until.After(now) && !lapsed(cfg, id, name, &view, model, now) {
 				return
 			}
-			m.Until = now.Add(time.Duration(cfg.Failover.CooldownMinutes) * time.Minute)
+			d := time.Duration(cfg.Failover.CooldownMinutes) * time.Minute
+			if past, rest := now.Sub(old.Until), old.Until.Sub(old.MarkedAt); !old.Dated && past >= 0 && past < rest {
+				d = max(d, min(2*rest, modelRestMax))
+			}
+			m.Until = now.Add(d)
 		}
 		m.Until = m.Until.UTC()
 		marks := map[string]config.ModelLimit{model: m}

@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -125,10 +126,12 @@ const graceNote = "[Usage limit reached"
 
 // withGrace adds to poll a limit for each grace note, and for each question
 // about credits nobody answered, written to the conversation since aims began
-// following its transcript.
+// following its transcript. Each comes before the end of its turn, and that
+// turn did not go well.
 func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 	var path string
 	var offset int64
+	cut := false // the turn under way has such a note
 	return func() []tool.SessionEvent {
 		evs := poll()
 		for _, ev := range evs {
@@ -144,9 +147,24 @@ func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 		}
 		var lines [][]byte
 		lines, offset = tool.ReadLines(path, offset)
+		at := slices.IndexFunc(evs, func(ev tool.SessionEvent) bool { return !ev.Started && !ev.Opened && !ev.Lost })
+		if at < 0 {
+			at = len(evs)
+		}
 		for _, l := range lines {
 			if ev, ok := graceEvent(l, path); ok {
-				evs = append(evs, ev)
+				evs = slices.Insert(evs, at, ev)
+				at++
+			}
+		}
+		for i := range evs {
+			switch ev := &evs[i]; {
+			case ev.Grace:
+				cut = true
+			case ev.Started && ev.HeldFor == "":
+				cut = false
+			case cut && ev.Succeeded:
+				ev.Succeeded, cut = false, false
 			}
 		}
 		return evs
@@ -338,12 +356,12 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 // failureOf reads the code Claude Code gives an error, in a hook and in
 // structured output. Its text tells a used-up plan from a passing rate limit.
 func failureOf(code, text string) tool.Failure {
-	// A model's limit comes under several codes: a compaction it stopped is
-	// an invalid request, credits it needs are none.
-	if tool.LimitedModel(text) != "" {
-		return tool.FailLimit
-	}
 	switch code {
+	case "invalid_request":
+		// A compaction that a model's limit stopped.
+		if tool.LimitedModel(text) != "" {
+			return tool.FailLimit
+		}
 	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
 		return tool.FailLogin
 	case "rate_limit":
@@ -502,7 +520,7 @@ func setupOf(r tool.Resume) map[string]string {
 	return out
 }
 
-var pickedRe = regexp.MustCompile("^<local-command-stdout>Set model to `(?:(claude-[^`]+)|([A-Z][a-z]+) ([\\d.]+))`")
+var pickedRe = regexp.MustCompile("^<local-command-stdout>Set model to `(?:(claude-[^`]+)|(Default)[^`]*|([A-Z][a-z]+) ([\\d.]+)( \\(1M context\\))?)`")
 
 // picked is the model a line of the transcript says /model set, "" for any
 // other line.
@@ -516,8 +534,14 @@ func picked(j gjson.Result) string {
 		return ""
 	case m[1] != "":
 		return m[1]
+	case m[2] != "":
+		return "default"
 	}
-	return "claude-" + strings.ToLower(m[2]) + "-" + strings.ReplaceAll(m[3], ".", "-")
+	id := "claude-" + strings.ToLower(m[3]) + "-" + strings.ReplaceAll(m[4], ".", "-")
+	if m[5] != "" {
+		id += "[1m]"
+	}
+	return id
 }
 
 // StartModel follows Claude Code's order: the flag, the environment, the
@@ -542,7 +566,8 @@ func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
 }
 
 func (*Adapter) LastModel(transcript string) string {
-	return family(setupOf(tool.Resume{Transcript: transcript})["--model"])
+	m := setupOf(tool.Resume{Transcript: transcript})["--model"]
+	return cmp.Or(family(m), m)
 }
 
 // ModelOf is the model of the session behind a status line.

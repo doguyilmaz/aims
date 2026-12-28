@@ -357,6 +357,7 @@ func TestStopFailureRespectsErrorType(t *testing.T) {
 		{"billing_error", "cannot verify card", tool.FailNone},
 		{"billing_error", "credit balance is too low", tool.FailLimit},
 		{"", "usage limit reached", tool.FailLimit},
+		{"server_error", "Approaching Opus limit", tool.FailNone},
 		// One model's limit comes under several codes.
 		{"rate_limit", "You've hit your Fable limit", tool.FailLimit},
 		{"invalid_request", "Prompt is too long · automatic compaction failed: You've hit your Fable limit", tool.FailLimit},
@@ -387,7 +388,9 @@ func TestLastModel(t *testing.T) {
 		"kept":              {opus + said("Kept model as `Fable 5.2`"), "Opus"},
 		"answered since":    {said("Set model to `Fable 5.2`") + opus, "Opus"},
 		"quoted by someone": {opus + `{"type":"user","message":{"content":"it says <local-command-stdout>Set model to ` + "`Fable 5.2`" + `"}}` + "\n", "Opus"},
-		"a model of others": {`{"type":"assistant","requestedModel":"my-gateway-model"}` + "\n", ""},
+		"a model of others": {`{"type":"assistant","requestedModel":"my-gateway-model"}` + "\n", "my-gateway-model"},
+		"picked 1M":         {said("Set model to `Opus 4.6 (1M context)`"), "Opus"},
+		"picked default":    {`{"type":"assistant","requestedModel":"claude-fable-5-2"}` + "\n" + said("Set model to `Default (recommended)`"), "default"},
 		"nothing said":      {"", ""},
 	} {
 		path := filepath.Join(t.TempDir(), "t.jsonl")
@@ -465,5 +468,45 @@ func TestUnansweredCreditsQuestion(t *testing.T) {
 	evs := poll()
 	if len(evs) != 1 || evs[0].Failure != tool.FailLimit || evs[0].Session != "S" || tool.LimitedModel(evs[0].Text) != "Fable" {
 		t.Errorf("got %+v", evs)
+	}
+
+	// The Stop of that turn is not an answer, whenever it comes; the next
+	// turn's is.
+	stop, prompt := tool.SessionEvent{Session: "S", Succeeded: true}, tool.SessionEvent{Session: "S", Started: true}
+	kinds := func(asked bool, hooks ...tool.SessionEvent) string {
+		if start = hooks; asked {
+			_, _ = f.WriteString(line("", asks))
+		}
+		var out []string
+		for _, ev := range poll() {
+			switch {
+			case ev.Grace:
+				out = append(out, "asked")
+			case ev.Started:
+				out = append(out, "prompt")
+			case ev.Succeeded:
+				out = append(out, "answer")
+			default:
+				out = append(out, "end")
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct {
+		asked bool
+		hooks []tool.SessionEvent
+		want  string
+	}{
+		{false, []tool.SessionEvent{stop}, "end"}, // of the question above
+		{false, []tool.SessionEvent{prompt, stop}, "prompt answer"},
+		{true, []tool.SessionEvent{prompt, stop}, "prompt asked end"},
+		{true, []tool.SessionEvent{stop, prompt}, "asked end prompt"},
+		{false, []tool.SessionEvent{stop}, "answer"},
+		{true, []tool.SessionEvent{prompt}, "prompt asked"},
+		{false, []tool.SessionEvent{prompt, stop}, "prompt answer"},
+	} {
+		if got := kinds(c.asked, c.hooks...); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
 	}
 }

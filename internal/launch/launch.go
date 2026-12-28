@@ -51,6 +51,8 @@ type Options struct {
 	// started is when it began, in its first tool.
 	entry   *entry
 	started time.Time
+	// model is the one the session starts on, "" when not known.
+	model string
 }
 
 // Level grades a Notify message.
@@ -167,9 +169,10 @@ func run(ctx context.Context, o Options) (Result, error) {
 	auto := cfg.Failover.Auto && o.Profile == ""
 	name := preferred
 	var models []string
+	o.model = ""
 	if m, ok := a.(tool.Modeler); ok && o.entry == nil && !continues(a, o.Args) {
-		if on := m.StartModel(profiles.Home(cfg, a, name), sessionDir(o), o.Args); on != "" {
-			models = []string{on}
+		if o.model = m.StartModel(profiles.Home(cfg, a, name), sessionDir(o), o.Args); o.model != "" {
+			models = []string{o.model}
 		}
 	}
 	if e := o.entry; e != nil && t.Profiles[e.account] != nil {
@@ -396,13 +399,10 @@ func sessionEnv(o Options, cfg *config.Config, name string) ([]string, error) {
 func choose(ctx context.Context, o Options, cfg *config.Config, preferred string, exclude []string, models ...string) (string, error) {
 	a := o.Tool
 	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
-	lacks := func() bool {
-		return pick.Name == "" && slices.ContainsFunc(pick.Skipped, func(e profiles.Evaluation) bool { return e.Model != "" })
-	}
-	if pick.Name == "" && !lacks() && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
+	if pick.Name == "" && lacks(pick) == "" && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
 		pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
 	}
-	if lacks() {
+	if lacks(pick) != "" {
 		if works := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude); works.Name != "" {
 			o.say(Warn, "%s: no account has room for %s: %s; starting on %s", a.ID(), profiles.Names(models, ", "), describe(cfg, a.ID(), pick.Skipped), works.Name)
 			return works.Name, nil
@@ -431,6 +431,20 @@ func choose(ctx context.Context, o Options, cfg *config.Config, preferred string
 	}
 	hints(o, pick.Skipped)
 	return pick.Name, nil
+}
+
+// lacks is the model whose own limit is all that keeps an account from being
+// picked, "" when one is picked or none works.
+func lacks(p profiles.Pick) string {
+	if p.Name != "" {
+		return ""
+	}
+	for _, e := range p.Skipped {
+		if e.Model != "" {
+			return e.Model
+		}
+	}
+	return ""
 }
 
 // continues reports whether args open a saved conversation (tool.Continuer).

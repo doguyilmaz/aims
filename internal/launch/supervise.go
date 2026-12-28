@@ -104,7 +104,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	var parked *halt
 	// avoid: accounts that failed here without a mark other sessions see.
 	avoid := unmarked{}
-	needs := &modelNeeds{}
+	needs := &modelNeeds{on: o.model}
 	// probed is when a session waiting for a reset last asked the provider.
 	// Each time a conversation sent on sooner hits the limit again (early),
 	// it asks half as often.
@@ -350,6 +350,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 						o.tell(Warn, "%s: conversation changed; your held message was not sent", a.ID())
 					}
 					running, halted, chosen, next, prompt, heldFor = false, nil, "", "", "", ""
+					needs.hit = nil
 					checked = time.Now()
 					hold(dir, false, "")
 				}
@@ -418,7 +419,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				if live {
 					probed = time.Now()
 				}
-				switch pick := onWait(ctx, o, name, live, avoid.names(), needs.now(a, transcript)...); {
+				pick := onWait(ctx, o, name, live, avoid.names(), needs.now(a, transcript)...)
+				switch {
 				case halted.resets(pick.Name):
 				case pick.Name != "":
 					switch {
@@ -434,6 +436,10 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				case pick.Soonest == "" && len(pick.Skipped) > 0 && halted.wake != nil && !slices.Contains(avoid.names(), halted.wake.Soonest):
 					// The awaited account is out: on hold, or its login died.
 					halted.wake, halted.told = nil, false
+				}
+				// Whether another model would do can change while it waits.
+				if m := lacks(pick); next == "" && m != halted.model && len(pick.Skipped) > 0 && len(avoid.names()) == 0 {
+					halted.model, halted.told = m, false
 				}
 				checked = time.Now()
 			}
@@ -509,7 +515,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			var wake *profiles.Pick
 			if halted != nil {
 				wake = halted.wake
-				if next == "" && !halted.told && (halted.over() || len(cfg.Failover.Tools) == 0) {
+				if next == "" && !halted.told && (halted.over() || halted.model != "" || len(cfg.Failover.Tools) == 0) {
 					halted.tell(o)
 				}
 			}
@@ -883,6 +889,7 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 	if pick.Name == "" && len(apart) > 0 {
 		o.tell(Warn, "%s: %s cannot receive this conversation because history is not fully shared (aims doctor)", a.ID(), profiles.Names(apart, ", "))
 	}
+	halted.model = cmp.Or(halted.model, lacks(pick))
 	why = halted.why
 	switch {
 	case pick.Name != "" && pick.Name != name:

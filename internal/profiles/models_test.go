@@ -209,3 +209,50 @@ func TestLoginForgetsModelLimits(t *testing.T) {
 		t.Errorf("kept: %+v", m)
 	}
 }
+
+// A refusal after a reading said the limit had lifted early counts again.
+func TestModelRefusedAfterItLapsed(t *testing.T) {
+	cfg, a := setup(t)
+	resets := now.Add(24 * time.Hour)
+	markFable(t, cfg, resets)
+	at := now.Add(time.Minute)
+	config.Now = func() time.Time { return at }
+	_ = RecordUsage("codex", "a", fable(5, resets.Add(7*24*time.Hour)), "live")
+	at = at.Add(time.Minute)
+	markFable(t, cfg, time.Time{})
+	if p := Choose(t.Context(), cfg, config.LoadState(), a, "a", nil, "Fable"); p.Name != "b" {
+		t.Errorf("went to %q: %+v", p.Name, config.LoadState().Get("codex", "a").Models)
+	}
+}
+
+// Without a known reset, a limit that is still there after its rest gets a
+// longer one, up to a week.
+func TestModelRestGrows(t *testing.T) {
+	cfg, _ := setup(t)
+	at := now
+	config.Now = func() time.Time { return at }
+	rest := func() time.Duration {
+		markFable(t, cfg, time.Time{})
+		return config.LoadState().Get("codex", "a").Models["Fable"].Until.Sub(at)
+	}
+	first := rest()
+	at = at.Add(time.Hour)
+	if d := rest(); d != first {
+		t.Errorf("another session's report made it %s", d)
+	}
+	at = at.Add(first)
+	if d := rest(); d != 2*first {
+		t.Errorf("again: %s, want %s", d, 2*first)
+	}
+	for range 10 {
+		at = config.LoadState().Get("codex", "a").Models["Fable"].Until
+		rest()
+	}
+	if d := config.LoadState().Get("codex", "a").Models["Fable"].Until.Sub(at); d != modelRestMax {
+		t.Errorf("rests %s", d)
+	}
+	at = at.Add(30 * 24 * time.Hour)
+	if d := rest(); d != first {
+		t.Errorf("long after: %s", d)
+	}
+}

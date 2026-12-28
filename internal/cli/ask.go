@@ -199,6 +199,9 @@ func accountHint(p ops.ProfileStatus) string {
 		state += ", marked by " + p.MarkedBy
 	}
 	parts = append(parts, state)
+	for _, m := range p.ModelLimits {
+		parts = append(parts, m.String())
+	}
 	if p.Active {
 		parts = append(parts, "active")
 	}
@@ -229,6 +232,12 @@ func optionIndex(value string) int {
 // needsLogin reports whether an account cannot be used until it logs in.
 func needsLogin(p ops.ProfileStatus) bool {
 	return (p.LoggedIn != nil && !*p.LoggedIn) || slices.ContainsFunc(p.Reasons, func(r string) bool { return strings.HasPrefix(r, "login") })
+}
+
+// marked reports whether an account, or one of its models, has a saved mark.
+func marked(p ops.ProfileStatus) bool {
+	return p.MarkedBy != "" || !p.Until.IsZero() || needsLogin(p) && (p.LoggedIn == nil || *p.LoggedIn) ||
+		slices.ContainsFunc(p.ModelLimits, func(m ops.ModelLimit) bool { return m.MarkedBy != "" })
 }
 
 // installedTools lists the tools on PATH, or only when it is set.

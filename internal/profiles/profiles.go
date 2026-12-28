@@ -727,7 +727,7 @@ func MarkLimited(cfg *config.Config, id tool.ID, name string, l Limit) error {
 	// Routing goes by the readings stored apart from the marks too.
 	seen := config.LoadStateFor(cfg).Get(id, name)
 	if model := tool.LimitedModel(l.Detail); model != "" && l.Reason != "busy" {
-		return markModel(cfg, id, name, model, l, seen.Usage)
+		return markModel(cfg, id, name, model, l, seen)
 	}
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
 		now := config.Now()

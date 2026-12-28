@@ -190,11 +190,13 @@ type Reviver interface {
 }
 
 // Modeler is a tool whose plans can limit one model on its own. It names a
-// model as LimitedModel does, "" when it cannot tell.
+// model as LimitedModel does.
 type Modeler interface {
-	// StartModel is the model a run with args starts on in dir.
+	// StartModel is the model a run with args starts on in dir, "" when it
+	// cannot tell.
 	StartModel(h Home, dir string, args []string) string
-	// LastModel is the model the conversation in transcript is on.
+	// LastModel is the model the conversation in transcript is on: its own
+	// name for one LimitedModel does not know, "" before the first answer.
 	LastModel(transcript string) string
 }
 

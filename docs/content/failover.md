@@ -62,6 +62,7 @@ A plan can limit one model on its own, such as Fable's weekly limit in Claude Co
 - aims reads the model from the conversation, and follows a change made with `/model`. For a new session it goes by `--model` (`-m` and `-c model=` in Codex), then the environment and settings Claude Code reads, or Codex's `config.toml`. When it cannot tell the model, for example with a Codex config profile, only the account's own limits count.
 - When no other account has room for the model, the session stays where it is and aims says so. Pick another model with `/model` to go on at once. Otherwise the conversation continues on its own when the model's limit resets. It does not go on in another tool.
 - A new session for which no account has room starts on the first usable account, with a warning.
+- When neither the tool nor the last usage report says when the model's limit resets, it counts for 5 hours (`cooldownMinutes`). If it is still there after that, the next one lasts twice as long, up to a week.
 - A model that goes on only with usage credits ("Fable 5.2 now requires usage credits") counts as limited, so the session moves to an account that still includes it.
 - `aims move work` does not move a conversation to an account without room for its model.
 

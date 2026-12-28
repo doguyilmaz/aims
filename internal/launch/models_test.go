@@ -61,6 +61,12 @@ func TestOnFailureOfOneModel(t *testing.T) {
 	if !halted.due() {
 		t.Error("the account's own limit no longer looks for another tool")
 	}
+
+	// The same when the account is out and the others lack only the model.
+	next, _, _, halted = onFailure(t.Context(), o, cfg, "a", limited, unmarked{}, spark)
+	if next != "" || halted == nil || halted.model != spark {
+		t.Errorf("%q %+v", next, halted)
+	}
 }
 
 func TestOnStopOfOneModel(t *testing.T) {
@@ -118,6 +124,11 @@ func TestModelNeeds(t *testing.T) {
 	check("cut before an answer", n.after(a, path, hit(fable)), "Fable")
 	on("opus")
 	check("another picked after it", n.now(a, path), "Opus")
+	on("gateway")
+	check("a model without a name here", n.now(a, path), "claude-gateway-5-5")
+	n = &modelNeeds{on: "Fable"}
+	testutil.Write(t, path, "")
+	check("before the first answer", n.after(a, path, hit(session)), "Fable")
 	check("a tool without its own limits by model", (&modelNeeds{}).now(tools.Get("grok"), path))
 }
 
@@ -177,7 +188,7 @@ func TestWaitForAModel(t *testing.T) {
 			path := spoke(t, cfg, "codex", "a", id, now, "fix the bug", "looking")
 			turn(path, spark)
 			failed := sparkLimited
-			failed.Session = id
+			failed.Session, failed.Grace = id, c.pick // the note of a model tells at once too
 			var said []string
 			o.Notify = func(_ Level, msg string) {
 				said = append(said, msg)
@@ -387,5 +398,119 @@ func TestAnswerLiftsTheModelLimit(t *testing.T) {
 				t.Errorf("x %+v, y %+v", x, y)
 			}
 		})
+	}
+}
+
+// moveSoon lets an idle session go back to an account right away.
+func moveSoon(t *testing.T) {
+	idle := settle
+	settle = 50 * time.Millisecond
+	t.Cleanup(func() { settle = idle })
+}
+
+// rollout is a codex conversation on a whose last turn was on model.
+func rollout(t *testing.T, cfg *config.Config, id, model string) string {
+	t.Helper()
+	path := spoke(t, cfg, "codex", "a", id, now, "fix the bug", "looking")
+	testutil.Write(t, path, testutil.Read(t, path)+fmt.Sprintf(`{"type":"turn_context","payload":{"cwd":"/work","model":%q}}`+"\n", model))
+	return path
+}
+
+// Before its first answer, a session needs room for the model it started on.
+func TestStartModelCountsBeforeAnAnswer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake claude runs hooks with sh")
+	}
+	o := claudeTwo(t)
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "700ms")
+	cfg, _ := config.Load()
+	testutil.Write(t, filepath.Join(cfg.Dir("claude", "x"), "LIMITED"), "You've hit your session limit · resets 5pm")
+	limitFable(t, "y")
+	o.Args = []string{"--model", "claude-fable-5-2"}
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	out, res, err := printed(t, func() (Result, error) { return Run(context.Background(), o) })
+	if err != nil || res.Profile != "x" {
+		t.Fatalf("ended on %q (%v): %q\n%s", res.Profile, err, said, out)
+	}
+	if !slices.ContainsFunc(said, func(m string) bool {
+		return strings.HasPrefix(m, "claude: x hit its usage limit and no other account has room for Fable. Pick another model with /model")
+	}) {
+		t.Errorf("said %q", said)
+	}
+}
+
+// A session that started elsewhere for its model does not go to the first
+// account when a turn ends without an answer.
+func TestInterruptedTurnKeepsTheAccountOfTheModel(t *testing.T) {
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	for model, want := range map[string]string{spark: "b", "gpt-5.4": "a"} {
+		t.Run(model, func(t *testing.T) {
+			o, cfg := relaySetup(t)
+			waitQuickly(t)
+			moveSoon(t)
+			t.Setenv("FAKE_LINGER", "1500ms")
+			limitSpark(t, 5*time.Hour, "a")
+			path := spoke(t, cfg, "codex", "b", id, now, "fix the bug")
+			o.model = model
+			o.Notify = func(_ Level, msg string) { t.Log(msg) }
+			res, _ := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+				{Session: id, Transcript: path, Opened: true}, {Session: id, Started: true}, {Session: id},
+			}}, profiles.Bin(o.Tool), "b")
+			if res.Profile != want {
+				t.Errorf("ended on %q, want %q", res.Profile, want)
+			}
+		})
+	}
+}
+
+// What an agent of one conversation ran out of does not count for the next.
+func TestNextConversationNeedsOnlyItsModel(t *testing.T) {
+	const first, second = "0199a213-81c0-7800-8aa1-bbab2a035a53", "0199a213-81c0-7800-8aa1-bbab2a035a54"
+	o, cfg := relaySetup(t)
+	waitQuickly(t)
+	moveSoon(t)
+	t.Setenv("FAKE_LINGER", "2s")
+	limitSpark(t, 5*time.Hour, "b", "c")
+	failed := sparkLimited
+	failed.Session = first
+	var said []string
+	o.Notify = func(_ Level, msg string) {
+		if said = append(said, msg); len(said) == 1 {
+			_ = profiles.Clear("codex", "b")
+		}
+	}
+	res, err := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: first, Transcript: rollout(t, cfg, first, "gpt-5.4"), Started: true}, failed,
+		{Session: second, Transcript: rollout(t, cfg, second, "gpt-5.4"), Opened: true}, {Session: second, Started: true}, {Session: second, Succeeded: true},
+	}}, profiles.Bin(o.Tool), "a")
+	if err != nil || res.Profile != "a" || len(said) != 1 {
+		t.Errorf("ended on %q (%v): %q", res.Profile, err, said)
+	}
+}
+
+// A session that waits for an account learns that one has room again, only not
+// for its model.
+func TestWaitLearnsAnotherModelWouldDo(t *testing.T) {
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	o, cfg := relaySetup(t)
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "700ms")
+	limitSpark(t, 5*time.Hour, "b")
+	limit(t, "b", 3*time.Hour) // lifted early, as the provider says
+	limit(t, "c", 6*time.Hour)
+	for _, n := range []string{"a", "c"} {
+		testutil.Write(t, filepath.Join(cfg.Dir("codex", n), "LIMITED"), "")
+	}
+	var said []string
+	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
+	failed := limited
+	failed.Session = id
+	_, _ = supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: id, Transcript: rollout(t, cfg, id, spark), Started: true}, failed,
+	}}, profiles.Bin(o.Tool), "a")
+	if len(said) != 1 || !strings.HasPrefix(said[0], "codex: a hit its usage limit and no other account has room for "+spark+". Pick another model") {
+		t.Errorf("said %q", said)
 	}
 }
