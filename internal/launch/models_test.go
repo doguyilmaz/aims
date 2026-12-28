@@ -490,27 +490,123 @@ func TestNextConversationNeedsOnlyItsModel(t *testing.T) {
 	}
 }
 
+// waitingFor runs a codex conversation on spark that ends its turn on a's
+// limit, and returns what was said. After the first notice, then runs with the
+// path of its transcript.
+func waitingFor(t *testing.T, o Options, cfg *config.Config, failed tool.SessionEvent, then func(path string)) (Result, []string) {
+	t.Helper()
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	path := rollout(t, cfg, id, spark)
+	failed.Session = id
+	var said []string
+	o.Notify = func(_ Level, msg string) {
+		if said = append(said, msg); len(said) == 1 && then != nil {
+			then(path)
+		}
+	}
+	res, _ := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Session: id, Transcript: path, Started: true}, failed,
+	}}, profiles.Bin(o.Tool), "a")
+	return res, said
+}
+
+// providerSays makes accounts look used up to a live check too.
+func providerSays(t *testing.T, cfg *config.Config, names ...string) {
+	t.Helper()
+	for _, n := range names {
+		testutil.Write(t, filepath.Join(cfg.Dir("codex", n), "LIMITED"), "")
+	}
+}
+
+const pickAnother = " and no other account has room for " + spark + ". Pick another model with /model to go on now"
+
 // A session that waits for an account learns that one has room again, only not
 // for its model.
 func TestWaitLearnsAnotherModelWouldDo(t *testing.T) {
-	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
 	o, cfg := relaySetup(t)
 	waitQuickly(t)
 	t.Setenv("FAKE_LINGER", "700ms")
 	limitSpark(t, 5*time.Hour, "b")
 	limit(t, "b", 3*time.Hour) // lifted early, as the provider says
 	limit(t, "c", 6*time.Hour)
-	for _, n := range []string{"a", "c"} {
-		testutil.Write(t, filepath.Join(cfg.Dir("codex", n), "LIMITED"), "")
-	}
-	var said []string
-	o.Notify = func(_ Level, msg string) { said = append(said, msg) }
-	failed := limited
-	failed.Session = id
-	_, _ = supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
-		{Session: id, Transcript: rollout(t, cfg, id, spark), Started: true}, failed,
-	}}, profiles.Bin(o.Tool), "a")
-	if len(said) != 1 || !strings.HasPrefix(said[0], "codex: a hit its usage limit and no other account has room for "+spark+". Pick another model") {
+	providerSays(t, cfg, "a", "c")
+	if _, said := waitingFor(t, o, cfg, limited, nil); len(said) != 1 || !strings.HasPrefix(said[0], "codex: a hit its usage limit"+pickAnother) {
 		t.Errorf("said %q", said)
+	}
+}
+
+// What passes by itself does not change what a waiting session was told: a
+// short rate limit of another session, and the minute after the reset.
+func TestWaitForAModelIsNotDisturbed(t *testing.T) {
+	for name, then := range map[string]func(cfg *config.Config){
+		"a rate limit": func(cfg *config.Config) {
+			_ = profiles.MarkLimited(cfg, "codex", "a", profiles.Limit{Reason: "busy", For: 2 * time.Minute, By: "a session"})
+		},
+		"the reset": func(*config.Config) { config.Now = func() time.Time { return now.Add(time.Hour + 10*time.Second) } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, cfg := relaySetup(t, "claude")
+			waitQuickly(t)
+			t.Setenv("FAKE_LINGER", "700ms")
+			limitSpark(t, time.Hour, "b")
+			if name == "a rate limit" {
+				limit(t, "b", 5*time.Hour)
+				providerSays(t, cfg, "b")
+			}
+			limit(t, "c", 5*time.Hour)
+			providerSays(t, cfg, "c")
+			res, said := waitingFor(t, o, cfg, sparkLimited, func(string) { then(cfg) })
+			if len(said) != 1 || !strings.HasPrefix(said[0], "codex: a hit its "+spark+" limit"+pickAnother) || res.next != nil {
+				t.Errorf("said %q, next %+v", said, res.next)
+			}
+		})
+	}
+}
+
+// Another model picked on an account that is out itself goes on where that
+// model has room, or waits for the account.
+func TestPickedModelGoesOnElsewhere(t *testing.T) {
+	for want, others := range map[string]time.Duration{"b": 0, "a": 6 * time.Hour} {
+		t.Run(want, func(t *testing.T) {
+			o, cfg := relaySetup(t)
+			waitQuickly(t)
+			t.Setenv("FAKE_LINGER", "1s")
+			limitSpark(t, 5*time.Hour, "b")
+			limit(t, "c", 6*time.Hour)
+			providerSays(t, cfg, "a", "c")
+			res, said := waitingFor(t, o, cfg, limited, func(path string) {
+				testutil.Write(t, path, testutil.Read(t, path)+`{"type":"turn_context","payload":{"cwd":"/work","model":"gpt-5.4"}}`+"\n")
+				if others > 0 {
+					limit(t, "b", others)
+				}
+			})
+			next := "codex: b works again; continuing this conversation on b"
+			if others > 0 {
+				next = "codex: every account is limited; this conversation continues on "
+			}
+			if res.Profile != want || len(said) != 2 || !strings.HasPrefix(said[0], "codex: a hit its usage limit"+pickAnother) || !strings.HasPrefix(said[1], next) {
+				t.Errorf("ended on %q: %q", res.Profile, said)
+			}
+		})
+	}
+}
+
+// A conversation another tool hands over starts on a model too.
+func TestHandedOverConversationNeedsItsModel(t *testing.T) {
+	o, cfg := relaySetup(t)
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "700ms")
+	limitSpark(t, 5*time.Hour, "b", "c")
+	providerSays(t, cfg, "a")
+	o.entry = &entry{account: "a", args: []string{"-m", spark, "--", "go on"}, cfg: cfg}
+	var said []string
+	o.Notify = func(l Level, msg string) {
+		if l == Warn {
+			said = append(said, msg)
+		}
+	}
+	_, res, _ := printed(t, func() (Result, error) { return run(t.Context(), o) })
+	if res.Profile != "a" || len(said) != 1 || !strings.HasPrefix(said[0], "codex: a hit its usage limit"+pickAnother) {
+		t.Errorf("ended on %q: %q", res.Profile, said)
 	}
 }

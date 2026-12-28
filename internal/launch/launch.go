@@ -168,21 +168,27 @@ func run(ctx context.Context, o Options) (Result, error) {
 	}
 	auto := cfg.Failover.Auto && o.Profile == ""
 	name := preferred
+	args, saved := o.Args, continues(a, o.Args)
+	if e := o.entry; e != nil {
+		args, saved = e.args, e.proof != nil
+		if t.Profiles[e.account] != nil {
+			name = e.account
+		}
+	}
 	var models []string
 	o.model = ""
-	if m, ok := a.(tool.Modeler); ok && o.entry == nil && !continues(a, o.Args) {
-		if o.model = m.StartModel(profiles.Home(cfg, a, name), sessionDir(o), o.Args); o.model != "" {
+	if m, ok := a.(tool.Modeler); ok && !saved {
+		if o.model = m.StartModel(profiles.Home(cfg, a, name), sessionDir(o), args); o.model != "" {
 			models = []string{o.model}
 		}
 	}
 	if e := o.entry; e != nil && t.Profiles[e.account] != nil {
-		name = e.account
 		if e.held || slices.Contains(profiles.Apart(cfg, a.ID(), name), preferred) {
 			preferred = name // it does not go back
 		}
 	} else if auto {
 		var apart []string
-		if continues(a, o.Args) {
+		if saved {
 			apart = profiles.Apart(cfg, a.ID(), preferred)
 		}
 		if name, err = choose(ctx, o, cfg, preferred, apart, models...); err != nil {

@@ -196,6 +196,12 @@ func TestClearModel(t *testing.T) {
 	if _ = ClearModel(cfg, "codex", "a", config.LoadState().Get("codex", "a"), "Fable"); len(models()) != 0 {
 		t.Errorf("kept: %+v", models())
 	}
+	// Nor does one that ended make the next longer.
+	markFable(t, cfg, time.Time{})
+	config.Now = func() time.Time { return now.Add(24 * time.Hour) }
+	if _ = ClearModel(cfg, "codex", "a", clean, "Fable"); len(models()) != 0 {
+		t.Errorf("kept one that ended: %+v", models())
+	}
 }
 
 // A new login starts without the old one's limits.
@@ -243,6 +249,10 @@ func TestModelRestGrows(t *testing.T) {
 	at = at.Add(first)
 	if d := rest(); d != 2*first {
 		t.Errorf("again: %s, want %s", d, 2*first)
+	}
+	at = at.Add(time.Minute)
+	if d := rest(); d != 2*first-time.Minute {
+		t.Errorf("another session that waited for it too made it %s", d)
 	}
 	for range 10 {
 		at = config.LoadState().Get("codex", "a").Models["Fable"].Until

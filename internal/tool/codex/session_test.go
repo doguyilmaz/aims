@@ -642,7 +642,7 @@ func TestLastModel(t *testing.T) {
 	} {
 		path := filepath.Join(t.TempDir(), "rollout.jsonl")
 		testutil.Write(t, path, c.rollout)
-		if got := New().LastModel(path); got != c.want {
+		if got, answered := New().LastModel(path); got != c.want || answered != got {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}

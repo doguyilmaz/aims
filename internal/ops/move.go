@@ -175,7 +175,7 @@ func modelsOf(cfg *config.Config, a tool.Adapter, s profiles.OpenSession) []stri
 	if path == "" {
 		return nil
 	}
-	if on := m.LastModel(path); on != "" {
+	if on, _ := m.LastModel(path); on != "" {
 		return []string{on}
 	}
 	return nil

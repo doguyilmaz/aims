@@ -100,7 +100,9 @@ func markModel(cfg *config.Config, id tool.ID, name, model string, l Limit, seen
 			if past, rest := now.Sub(old.Until), old.Until.Sub(old.MarkedAt); !old.Dated && past >= 0 && past < rest {
 				d = max(d, min(2*rest, modelRestMax))
 			}
-			m.Until = now.Add(d)
+			if m.Until = now.Add(d); !old.Dated && old.Until.After(m.Until) {
+				return // another session's report made it longer
+			}
 		}
 		m.Until = m.Until.UTC()
 		marks := map[string]config.ModelLimit{model: m}
@@ -114,17 +116,22 @@ func markModel(cfg *config.Config, id tool.ID, name, model string, l Limit, seen
 }
 
 // ClearModel lifts the limit of model that a session on it saw before it
-// started: it works.
+// started, or one that has ended: it works.
 func ClearModel(cfg *config.Config, id tool.ID, name string, before *config.ProfileState, model string) error {
 	if before == nil {
 		return nil
 	}
-	old, marked := before.Models[model]
-	if !marked {
+	old, known := before.Models[model]
+	lifts := func(ps *config.ProfileState) bool {
+		m, ok := ps.Models[model]
+		return ok && (known && m.MarkedAt.Equal(old.MarkedAt) || !m.Until.After(config.Now())) &&
+			ps.Generation == before.Generation && ps.AccountRevision == before.AccountRevision
+	}
+	if !lifts(config.LoadStateFor(cfg).Get(id, name)) {
 		return nil
 	}
 	return config.UpdateStateFor(cfg, id, name, func(ps *config.ProfileState) {
-		if m, ok := ps.Models[model]; !ok || !m.MarkedAt.Equal(old.MarkedAt) || ps.Generation != before.Generation || ps.AccountRevision != before.AccountRevision {
+		if !lifts(ps) {
 			return
 		}
 		ps.Models = maps.Clone(ps.Models)

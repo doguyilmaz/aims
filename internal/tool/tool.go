@@ -195,9 +195,11 @@ type Modeler interface {
 	// StartModel is the model a run with args starts on in dir, "" when it
 	// cannot tell.
 	StartModel(h Home, dir string, args []string) string
-	// LastModel is the model the conversation in transcript is on: its own
-	// name for one LimitedModel does not know, "" before the first answer.
-	LastModel(transcript string) string
+	// LastModel is the model the conversation in transcript is on, and the
+	// one that gave its last answer: the user can have picked another since.
+	// One LimitedModel does not know has its own name, and both are "" before
+	// the first answer.
+	LastModel(transcript string) (on, answered string)
 }
 
 // Continuer is a tool whose args can open a conversation saved before, which

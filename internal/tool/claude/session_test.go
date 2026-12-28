@@ -395,9 +395,14 @@ func TestLastModel(t *testing.T) {
 	} {
 		path := filepath.Join(t.TempDir(), "t.jsonl")
 		testutil.Write(t, path, c.transcript)
-		if got := New().LastModel(path); got != c.want {
+		if got, _ := New().LastModel(path); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	testutil.Write(t, path, opus+said("Set model to `Fable 5.2`"))
+	if _, got := New().LastModel(path); got != "Opus" {
+		t.Errorf("the last answer came from %q", got)
 	}
 }
 
@@ -473,8 +478,12 @@ func TestUnansweredCreditsQuestion(t *testing.T) {
 	// The Stop of that turn is not an answer, whenever it comes; the next
 	// turn's is.
 	stop, prompt := tool.SessionEvent{Session: "S", Succeeded: true}, tool.SessionEvent{Session: "S", Started: true}
-	kinds := func(asked bool, hooks ...tool.SessionEvent) string {
-		if start = hooks; asked {
+	kinds := func(queued, asked bool, hooks ...tool.SessionEvent) string {
+		start = hooks
+		if queued {
+			_, _ = f.WriteString(`{"type":"user","sessionId":"S","promptSource":"typed","message":{"content":"next"}}` + "\n")
+		}
+		if asked {
 			_, _ = f.WriteString(line("", asks))
 		}
 		var out []string
@@ -493,19 +502,22 @@ func TestUnansweredCreditsQuestion(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	for _, c := range []struct {
-		asked bool
-		hooks []tool.SessionEvent
-		want  string
+		queued, asked bool
+		hooks         []tool.SessionEvent
+		want          string
 	}{
-		{false, []tool.SessionEvent{stop}, "end"}, // of the question above
-		{false, []tool.SessionEvent{prompt, stop}, "prompt answer"},
-		{true, []tool.SessionEvent{prompt, stop}, "prompt asked end"},
-		{true, []tool.SessionEvent{stop, prompt}, "asked end prompt"},
-		{false, []tool.SessionEvent{stop}, "answer"},
-		{true, []tool.SessionEvent{prompt}, "prompt asked"},
-		{false, []tool.SessionEvent{prompt, stop}, "prompt answer"},
+		{false, false, []tool.SessionEvent{stop}, "end"}, // of the question above
+		{true, false, []tool.SessionEvent{prompt, stop}, "prompt answer"},
+		{true, true, []tool.SessionEvent{prompt, stop}, "prompt asked end"},
+		{false, true, []tool.SessionEvent{prompt, stop}, "prompt asked end"},
+		{false, true, []tool.SessionEvent{stop, prompt}, "asked end prompt"},
+		{false, false, []tool.SessionEvent{stop}, "answer"},
+		{true, true, []tool.SessionEvent{prompt}, "prompt asked"},
+		{true, false, []tool.SessionEvent{prompt, stop}, "prompt answer"},
+		{true, true, []tool.SessionEvent{stop, prompt}, "answer prompt asked"}, // a queued message's turn
+		{false, false, []tool.SessionEvent{stop}, "end"},
 	} {
-		if got := kinds(c.asked, c.hooks...); got != c.want {
+		if got := kinds(c.queued, c.asked, c.hooks...); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}

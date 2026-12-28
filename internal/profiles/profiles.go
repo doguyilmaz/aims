@@ -440,7 +440,8 @@ type Evaluation struct {
 	Cooldown bool
 	// Held: the user took the profile out of automatic choices.
 	Held bool
-	// Model is the model whose own limit is all that keeps the profile out.
+	// Model is the model whose own limit is all that keeps the profile out,
+	// apart from a short rate limit.
 	Model string
 }
 
@@ -542,7 +543,7 @@ func Evaluate(ctx context.Context, cfg *config.Config, st config.State, a tool.A
 			}
 		}
 	}
-	works := len(ev.Reasons) == 0
+	works := len(ev.Reasons) == 0 || ev.Busy()
 	for _, m := range models {
 		for _, n := range same {
 			login := ps

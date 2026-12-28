@@ -147,14 +147,18 @@ func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 		}
 		var lines [][]byte
 		lines, offset = tool.ReadLines(path, offset)
-		at := slices.IndexFunc(evs, func(ev tool.SessionEvent) bool { return !ev.Started && !ev.Opened && !ev.Lost })
-		if at < 0 {
-			at = len(evs)
-		}
+		turn := 0 // where the events of the turn the line belongs to begin
 		for _, l := range lines {
 			if ev, ok := graceEvent(l, path); ok {
-				evs = slices.Insert(evs, at, ev)
-				at++
+				end := slices.IndexFunc(evs[turn:], func(ev tool.SessionEvent) bool {
+					return !ev.Started && !ev.Opened && !ev.Lost && !ev.Grace
+				})
+				if end < 0 {
+					end = len(evs) - turn
+				}
+				evs = slices.Insert(evs, turn+end, ev)
+			} else if startsTurn(l) {
+				turn += 1 + slices.IndexFunc(evs[turn:], func(ev tool.SessionEvent) bool { return ev.Started })
 			}
 		}
 		for i := range evs {
@@ -169,6 +173,13 @@ func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 		}
 		return evs
 	}
+}
+
+// startsTurn reports whether a line of the transcript is what a turn was
+// started with.
+func startsTurn(line []byte) bool {
+	j := gjson.ParseBytes(line)
+	return j.Get("type").String() == "user" && j.Get("promptSource").Exists() && !j.Get("isSidechain").Bool()
 }
 
 func graceEvent(line []byte, path string) (tool.SessionEvent, bool) {
@@ -414,7 +425,7 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 	}
 	arity := tool.ParseOptions(help)
 	id, prompt := r.ID, r.Prompt
-	setup := setupOf(r)
+	setup, _ := setupOf(r)
 	// The mode at the last turn replaces the one from the start, bypassing
 	// permissions included, even when this claude has no name for it: then the
 	// conversation opens in the user's default mode, not in a freer one.
@@ -485,14 +496,15 @@ var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 // setupOf is how the conversation was set up at its last turn: the model
 // picked with /model since its last answer, else the one of that answer, the
 // effort of that answer, and its permission mode. Bypassing permissions is not
-// carried over; the flags the session started with decide that.
-func setupOf(r tool.Resume) map[string]string {
-	out := map[string]string{}
+// carried over; the flags the session started with decide that. answered is the
+// model of that answer.
+func setupOf(r tool.Resume) (out map[string]string, answered string) {
+	out = map[string]string{}
 	if r.Mode != "" && r.Mode != "bypassPermissions" {
 		out["--permission-mode"] = r.Mode
 	}
 	if r.Transcript == "" {
-		return out
+		return out, ""
 	}
 	lines := tool.TailLines(r.Transcript, 1<<20)
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -509,15 +521,13 @@ func setupOf(r tool.Resume) map[string]string {
 		if m == "" || strings.HasPrefix(m, "-") || strings.HasPrefix(m, "<") {
 			continue
 		}
-		if out["--model"] == "" {
-			out["--model"] = m
-		}
+		answered, out["--model"] = m, cmp.Or(out["--model"], m)
 		if e := j.Get("effort").String(); slices.Contains(efforts, e) {
 			out["--effort"] = e
 		}
 		break
 	}
-	return out
+	return out, answered
 }
 
 var pickedRe = regexp.MustCompile("^<local-command-stdout>Set model to `(?:(claude-[^`]+)|(Default)[^`]*|([A-Z][a-z]+) ([\\d.]+)( \\(1M context\\))?)`")
@@ -565,9 +575,10 @@ func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
 	return family(os.Getenv("ANTHROPIC_DEFAULT_MODEL"))
 }
 
-func (*Adapter) LastModel(transcript string) string {
-	m := setupOf(tool.Resume{Transcript: transcript})["--model"]
-	return cmp.Or(family(m), m)
+func (*Adapter) LastModel(transcript string) (on, answered string) {
+	setup, answered := setupOf(tool.Resume{Transcript: transcript})
+	on = setup["--model"]
+	return cmp.Or(family(on), on), cmp.Or(family(answered), answered)
 }
 
 // ModelOf is the model of the session behind a status line.

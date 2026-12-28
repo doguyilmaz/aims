@@ -235,8 +235,9 @@ func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
 	return ""
 }
 
-func (*Adapter) LastModel(transcript string) string {
-	return strings.ToLower(lastSetup(transcript).model)
+func (*Adapter) LastModel(transcript string) (on, answered string) {
+	on = strings.ToLower(lastSetup(transcript).model)
+	return on, on // a pick is written with the next turn
 }
 
 // setup is the model and effort the conversation goes on with after a line of

@@ -388,7 +388,10 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 						if err := profiles.ClearAfterSuccess(cfg, a.ID(), name, successState); err == nil {
 							successState = nil
 						}
-						_ = profiles.ClearModel(cfg, a.ID(), name, before, needs.of(a, transcript))
+						if m, ok := a.(tool.Modeler); ok && transcript != "" {
+							_, answered := m.LastModel(transcript)
+							_ = profiles.ClearModel(cfg, a.ID(), name, before, answered)
+						}
 					}
 					running = false
 					if halted != nil && halted.winding {
@@ -402,8 +405,12 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				}
 			}
 			locate()
-			if halted != nil && halted.model != "" && time.Since(checked) >= recheck && !slices.Contains(needs.now(a, transcript), halted.model) {
-				halted = nil // the user picked another model
+			if halted != nil && halted.model != "" && time.Since(checked) >= recheck {
+				// The user picked another model: the session is theirs when that
+				// works here. Otherwise the turn goes on where it does.
+				if on := needs.now(a, transcript); !slices.Contains(on, halted.model) && profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, name, on...).Usable {
+					halted = nil
+				}
 			}
 			// While the session sits idle, accounts can come back (a reset,
 			// aims clear): look again now and then. Another model can make a
@@ -438,7 +445,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					halted.wake, halted.told = nil, false
 				}
 				// Whether another model would do can change while it waits.
-				if m := lacks(pick); next == "" && m != halted.model && len(pick.Skipped) > 0 && len(avoid.names()) == 0 {
+				if m := lacks(pick); pick.Name == "" && m != halted.model && len(pick.Skipped) > 0 && len(avoid.names()) == 0 {
 					halted.model, halted.told = m, false
 				}
 				checked = time.Now()
@@ -788,7 +795,7 @@ func (m *modelNeeds) of(a tool.Adapter, transcript string) string {
 	if !ok || transcript == "" {
 		return m.on
 	}
-	if on := r.LastModel(transcript); on != "" && on != m.on {
+	if on, _ := r.LastModel(transcript); on != "" && on != m.on {
 		if m.on != "" {
 			m.hit = nil // the user changed it
 		}
