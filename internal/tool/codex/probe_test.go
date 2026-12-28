@@ -44,6 +44,7 @@ func TestProbeLeavesTimeToSaveARenewedLogin(t *testing.T) {
 			dir := t.TempDir()
 			bin, saved, ended := filepath.Join(dir, "codex"), filepath.Join(dir, "saved"), filepath.Join(dir, "ended")
 			testutil.Write(t, bin, `#!/bin/sh
+[ "$*" = "app-server -c features.plugins=false" ] || exit 1
 read -r initialize; echo '{"id":0,"result":{}}'; read -r initialized
 read -r account; echo '{"id":1,"result":`+c.account+`}'
 read -r limits
