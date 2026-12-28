@@ -38,15 +38,15 @@ func TestSummaryCoherence(t *testing.T) {
 	if err := dropIndex(); err != nil {
 		t.Fatal(err)
 	}
-	if err := write(legacyIndex, idx); err != nil {
+	if err := write(legacyFiles()[1], idx); err != nil {
 		t.Fatal(err)
 	}
 	check(46, false)
-	if _, err := os.Stat(path(legacyIndex)); !os.IsNotExist(err) {
+	if _, err := os.Stat(path(legacyFiles()[1])); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	check(46, true)
-	shards, err := filepath.Glob(path("index-v2-*.json"))
+	shards, err := filepath.Glob(path("index-v3-*.bin"))
 	if err != nil || len(shards) != 1 {
 		t.Fatal(shards, err)
 	}
