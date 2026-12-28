@@ -10,7 +10,7 @@ import (
 type scope struct {
 	id       string
 	sessions map[string]bool
-	rows     []record
+	rows     []*record
 }
 
 // conversation is the id in q, without the provider that a report by session
@@ -19,7 +19,7 @@ func (q Query) conversation() string { return q.Session[strings.LastIndex(q.Sess
 
 // conversation finds the records of the conversation id, which is the one its
 // own tool gives it or the short one a report by session shows.
-func conversation(rows []record, id string) scope {
+func conversation(rows []*record, id string) scope {
 	s := scope{id: key(id)}
 	for _, r := range rows {
 		if len(id) >= 12 && strings.HasPrefix(r.Session, id) {

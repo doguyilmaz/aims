@@ -107,7 +107,7 @@ func owners(events []interval, open []profiles.OpenSession, cfg *config.Config, 
 	}
 	return result
 }
-func (o ownership) owner(r record) (interval, bool) {
+func (o ownership) owner(r *record) (interval, bool) {
 	var match interval
 	for _, i := range o[r.Provider+r.Session] {
 		if i.From <= r.At && i.Until > r.At {
@@ -120,7 +120,7 @@ func (o ownership) owner(r record) (interval, bool) {
 	return match, match.Account != ""
 }
 
-func (o ownership) account(r record) string {
+func (o ownership) account(r *record) string {
 	if r.profile != "" {
 		return r.profile
 	}

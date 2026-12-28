@@ -16,15 +16,15 @@ func TestLiveTokensRequireUniqueRunEvidence(t *testing.T) {
 		return interval{Event: Event{Session: id, Provider: "claude", Account: name, From: start.UnixMilli() + from, Until: start.UnixMilli() + until}, PID: 42, Started: start.UnixMilli()}
 	}
 	work, personal := span("work", 0, 20000), span("personal", 20000, 70000)
-	row := func(dt int64) record {
-		return record{Provider: "claude", Session: id, At: start.UnixMilli() + dt, Counts: Counts{Input: 10, Read: 30, Write: 5, Output: 15, Reasoning: 6}}
+	row := func(dt int64) *record {
+		return &record{Provider: "claude", Session: id, At: start.UnixMilli() + dt, Counts: Counts{Input: 10, Read: 30, Write: 5, Output: 15, Reasoning: 6}}
 	}
 	agent, child, other := row(400), row(420), row(440)
 	agent.Agent = true
 	child.Parent = id
 	child.Session = key("child")
 	other.Provider = "codex"
-	rows := []record{row(-1), row(0), agent, child, other, row(20000), row(60001)}
+	rows := []*record{row(-1), row(0), agent, child, other, row(20000), row(60001)}
 	measure := func(events []interval, sessions ...profiles.OpenSession) []Live {
 		var report Report
 		report.live(sessions, rows, ownership{"claude" + id: events}, now)
@@ -55,14 +55,14 @@ func TestLiveTokensRequireUniqueRunEvidence(t *testing.T) {
 func TestLiveManySessions(t *testing.T) {
 	now := time.Unix(12345, 0)
 	open := make([]profiles.OpenSession, 200)
-	var rows []record
+	var rows []*record
 	own := ownership{}
 	for i := range open {
 		id := string(rune('A' + i))
 		s := profiles.OpenSession{Tool: "codex", Profile: "work", Conversation: id, PID: i + 1, Started: now.Add(-time.Hour)}
 		open[i] = s
 		own["codex"+key(id)] = []interval{{Event: Event{From: s.Started.UnixMilli(), Until: now.UnixMilli(), Account: s.Profile}, PID: s.PID, Started: s.Started.UnixMilli()}}
-		rows = append(rows, record{Provider: "codex", Session: key(id), At: now.UnixMilli() - 1, Counts: Counts{Input: int64(i + 1)}})
+		rows = append(rows, &record{Provider: "codex", Session: key(id), At: now.UnixMilli() - 1, Counts: Counts{Input: int64(i + 1)}})
 	}
 	var report Report
 	report.live(open, rows, own, now)

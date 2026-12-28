@@ -18,19 +18,34 @@ import (
 )
 
 const (
-	legacyIndex = "index-v1.json"
 	summaryFile = "summary-v2.json"
 	pendingFile = "import-pending.json"
 	shardCount  = 64
 )
 
-func part(n int) string { return fmt.Sprintf("index-v2-%02x.json", n) }
-func dropIndex() error {
-	// Only remove known cache names. Leave other Aims and user files alone.
-	names := []string{summaryFile, legacyIndex, pendingFile}
+func part(n int) string { return fmt.Sprintf("index-v3-%02x.bin", n) }
+
+// legacyFiles are the JSON indexes of earlier versions, oldest first.
+func legacyFiles() []string {
+	names := []string{"index-v1.json"}
+	for i := range shardCount {
+		names = append(names, fmt.Sprintf("index-v2-%02x.json", i))
+	}
+	return names
+}
+
+func indexFiles() []string {
+	names := legacyFiles()
 	for i := range shardCount {
 		names = append(names, part(i))
 	}
+	return names
+}
+
+// Only remove known cache names. Leave other Aims and user files alone.
+func dropIndex() error { return remove(append(indexFiles(), summaryFile, pendingFile)) }
+
+func remove(names []string) error {
 	for _, file := range names {
 		if err := os.Remove(path(file)); err != nil && !os.IsNotExist(err) {
 			return err
@@ -41,21 +56,28 @@ func dropIndex() error {
 
 // Keep each source in one stable shard so appending to a single log
 // doesn't rewrite every provider's history. A migration can be retried
-// until all shards have been written. Newer shards win over the old file.
+// until all shards have been written. Newer shards win over the old files.
 func readParts(ctx context.Context) (index, bool, error) {
-	idx := index{}
-	legacy, err := read(legacyIndex, &idx)
-	if err != nil || idx == nil {
-		return nil, false, errors.New("unreadable local analytics index")
+	idx, legacy := index{}, false
+	for _, file := range legacyFiles() {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		var chunk index
+		found, err := read(file, &chunk)
+		if err != nil || found && chunk == nil {
+			return nil, false, errShard
+		}
+		maps.Copy(idx, chunk)
+		legacy = legacy || found
 	}
 	for i := range shardCount {
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		var chunk index
-		found, e := read(part(i), &chunk)
-		if e != nil || found && chunk == nil {
-			return nil, false, errors.New("unreadable analytics shard")
+		chunk, err := readShard(part(i))
+		if err != nil {
+			return nil, false, err
 		}
 		maps.Copy(idx, chunk)
 	}
@@ -114,12 +136,12 @@ func saveChanges(ctx context.Context, idx, before index, migrate bool, now time.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := write(part(i), chunks[i]); err != nil {
+		if err := writeShard(part(i), chunks[i]); err != nil {
 			return err
 		}
 	}
 	if migrate {
-		return os.Remove(path(legacyIndex))
+		return remove(legacyFiles())
 	}
 	return nil
 }
@@ -134,11 +156,7 @@ type memo struct {
 
 func indexStamp() string {
 	sum := sha256.New()
-	for i := -1; i < shardCount; i++ {
-		name := legacyIndex
-		if i >= 0 {
-			name = part(i)
-		}
+	for _, name := range indexFiles() {
 		info, err := os.Lstat(path(name))
 		if os.IsNotExist(err) {
 			continue
@@ -172,7 +190,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 
 // The next wall-clock change that can affect the same query, even with
 // no writes: local midnight, the rolling alert windows or a live rate.
-func expiry(rows []record, open []profiles.OpenSession, v Settings, now time.Time) int64 {
+func expiry(rows []*record, open []profiles.OpenSession, v Settings, now time.Time) int64 {
 	at := now.UnixMilli()
 	end := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()).UnixMilli()
 	consider := func(ms int64) {

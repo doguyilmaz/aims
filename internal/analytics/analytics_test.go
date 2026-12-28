@@ -192,7 +192,7 @@ func TestSwitchEvidence(t *testing.T) {
 		return interval{Event: Event{Account: name, Provider: "codex", Session: "s", From: start, Until: end}, Binding: binding(p, "")}
 	}
 	a, b := makeEvent("work", 10, 20), makeEvent("home", 20, 30)
-	r := record{Provider: "codex", Session: "s", At: 20}
+	r := &record{Provider: "codex", Session: "s", At: 20}
 	for _, tc := range []struct {
 		rows []interval
 		want string
@@ -288,9 +288,9 @@ func TestOfflineEndToEnd(t *testing.T) {
 func TestWindowsAlertsAttributionAndAgentRate(t *testing.T) {
 	now := time.Date(2026, 12, 12, 11, 0, 0, 0, time.FixedZone("east", 3*3600))
 	out := Report{Settings: Settings{DailyTokens: 5, MonthlyUSD: 0.001, LongMinutes: 1, Plans: []Plan{{Account: "claude/work"}, {Account: "claude/idle"}}}}
-	var rows []record
-	makeRow := func(d time.Duration, in, read int64) record {
-		return record{Provider: "claude", Model: "claude-sonnet-4-6", Session: key("test"), At: now.Add(-d).UnixMilli(), Counts: Counts{Input: in, Read: read, Output: 100}}
+	var rows []*record
+	makeRow := func(d time.Duration, in, read int64) *record {
+		return &record{Provider: "claude", Model: "claude-sonnet-4-6", Session: key("test"), At: now.Add(-d).UnixMilli(), Counts: Counts{Input: in, Read: read, Output: 100}}
 	}
 	for i := range 12 {
 		rows = append(rows, makeRow(time.Duration(70+i)*time.Minute, 100, 900))

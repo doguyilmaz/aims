@@ -20,9 +20,9 @@ func TestVerifiedSnapshotAndUnpricedBudget(t *testing.T) {
 	now := time.Now()
 	var out Report
 	out.Settings.MonthlyUSD = .5
-	var rows []record
+	var rows []*record
 	for _, name := range []string{"claude-haiku-4-5-20251001", "claude-haiku-4-5-20251002"} {
-		rows = append(rows, record{Provider: "claude", Model: name, At: now.UnixMilli(), Counts: Counts{Input: 1000000}})
+		rows = append(rows, &record{Provider: "claude", Model: name, At: now.UnixMilli(), Counts: Counts{Input: 1000000}})
 	}
 	out.aggregate(rows, nil, nil, Query{Days: 1, Group: "model"}, now)
 	if out.Month.Unpriced != 1 || out.Month.APIUSD == nil || *out.Month.APIUSD != 1 || len(out.Alerts) != 1 || out.Total.Tokens != 2000000 || out.UnassignedTokens != out.Total.Tokens {
