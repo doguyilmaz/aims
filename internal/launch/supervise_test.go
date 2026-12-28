@@ -405,6 +405,24 @@ func TestChooseAsksWhenAllLimited(t *testing.T) {
 	}
 }
 
+// It asks too when the only account without a limit of its own lacks the
+// model and has a short rate limit.
+func TestChooseAsksWhenNoneWorksForAnyModel(t *testing.T) {
+	o := setup(t)
+	testutil.Fakes(t)
+	limitSpark(t, 3*time.Hour, "b")
+	cfg, _ := config.Load()
+	if err := profiles.MarkLimited(cfg, "codex", "b", profiles.Limit{Reason: "busy", For: 2 * time.Minute, By: "a session"}); err != nil {
+		t.Fatal(err)
+	}
+	limit(t, "a", 2*time.Hour)
+	limit(t, "c", time.Hour)
+	testutil.Write(t, filepath.Join(cfg.Dir("codex", "c"), "LIMITED"), "")
+	if got, err := choose(t.Context(), o, cfg, "a", nil, spark); got != "a" || err != nil {
+		t.Fatalf("started on %q (%v)", got, err)
+	}
+}
+
 // Existing scenarios emit an event for the currently registered child.
 func currentFailure(ctx context.Context, o Options, name string, ev tool.SessionEvent) (string, string, string, *profiles.Pick) {
 	cfg, err := config.LoadIn(o.Dir)

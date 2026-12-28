@@ -404,12 +404,16 @@ func sessionEnv(o Options, cfg *config.Config, name string) ([]string, error) {
 // an error when every profile is on hold.
 func choose(ctx context.Context, o Options, cfg *config.Config, preferred string, exclude []string, models ...string) (string, error) {
 	a := o.Tool
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
-	if pick.Name == "" && lacks(pick) == "" && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
-		pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
+	look := func(models ...string) profiles.Pick {
+		return profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
+	}
+	pick := look(models...)
+	works := pick.Name != "" || lacks(pick) != "" && look().Name != ""
+	if !works && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
+		pick = look(models...)
 	}
 	if lacks(pick) != "" {
-		if works := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude); works.Name != "" {
+		if works := look(); works.Name != "" {
 			o.say(Warn, "%s: no account has room for %s: %s; starting on %s", a.ID(), profiles.Names(models, ", "), describe(cfg, a.ID(), pick.Skipped), works.Name)
 			return works.Name, nil
 		}
