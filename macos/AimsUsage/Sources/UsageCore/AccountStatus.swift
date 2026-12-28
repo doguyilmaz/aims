@@ -59,6 +59,8 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
     public let usable: Bool
     public let reasons: [String]?
     public let readyAt: Date?
+    /// Models without room while the account's others work; nil from an older CLI or without any.
+    public let modelLimits: [ModelLimit]?
     public let lastUsed: Date?
     public let sameAs: String?
     public let needsLogin: Bool
@@ -75,7 +77,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
     public var id: String { name }
 
     private enum CodingKeys: String, CodingKey {
-        case name, active, pinned, existing, dir, email, plan, method, loggedIn, stale, usable, reasons, readyAt, lastUsed, sameAs,
+        case name, active, pinned, existing, dir, email, plan, method, loggedIn, stale, usable, reasons, readyAt, modelLimits, lastUsed, sameAs,
             needsLogin, loginEndsAt, verified, held, thresholds, ownThresholds
     }
 
@@ -94,6 +96,7 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
         usable = try c.decode(Bool.self, forKey: .usable)
         reasons = try c.decodeIfPresent([String].self, forKey: .reasons)
         readyAt = try c.decodeIfPresent(Date.self, forKey: .readyAt)
+        modelLimits = try c.decodeIfPresent([ModelLimit].self, forKey: .modelLimits)
         lastUsed = try c.decodeIfPresent(Date.self, forKey: .lastUsed)
         sameAs = try c.decodeIfPresent(String.self, forKey: .sameAs)
         needsLogin = try c.decodeIfPresent(Bool.self, forKey: .needsLogin) ?? false
@@ -103,6 +106,14 @@ public struct AccountStatus: Decodable, Identifiable, Sendable {
         thresholds = try c.decodeIfPresent(FailoverThresholds.self, forKey: .thresholds)
         ownThresholds = try c.decodeIfPresent(FailoverThresholds.self, forKey: .ownThresholds) ?? .init(short: 0, weekly: 0)
     }
+}
+
+/// A model that reached a limit of its own.
+public struct ModelLimit: Decodable, Sendable, Equatable {
+    public let model: String
+    public let readyAt: Date?
+    /// The provider's message, when a session hit the limit.
+    public let detail: String?
 }
 
 /// Usage percentages at which aims treats a window as limited: weekly for the
@@ -134,6 +145,11 @@ public struct VerifiedAccount: Decodable, Sendable, Equatable {
 }
 
 extension AccountStatus {
+    /// The model limits that still hold.
+    public func modelLimits(at now: Date) -> [ModelLimit] {
+        (modelLimits ?? []).filter { $0.readyAt.map { $0 > now } ?? true }
+    }
+
     /// The date to show while the sign-in still works but ends soon.
     public func loginEnd(at now: Date) -> Date? {
         !needsLogin && loggedIn != false && LoginEnd.isSoon(loginEndsAt, now: now) ? loginEndsAt : nil
