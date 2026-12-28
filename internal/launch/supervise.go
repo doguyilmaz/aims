@@ -129,6 +129,9 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		if e.held {
 			held = name
 		}
+		if parked != nil && parked.model != "" {
+			needs.hit = []string{parked.model}
+		}
 		if e.proof != nil {
 			expected, source, prepared, origin = e.proof, e.source, e.cfg, e.proof.ID
 		}

@@ -610,3 +610,26 @@ func TestHandedOverConversationNeedsItsModel(t *testing.T) {
 		t.Errorf("ended on %q: %q", res.Profile, said)
 	}
 }
+
+// A conversation that comes back with its wait keeps waiting for its model
+// before the tool has said which conversation it is.
+func TestParkedConversationKeepsWaitingForItsModel(t *testing.T) {
+	const id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	o, cfg := relaySetup(t)
+	waitQuickly(t)
+	t.Setenv("FAKE_LINGER", "1s")
+	limitSpark(t, 5*time.Hour, "a", "b", "c")
+	o.entry = &entry{account: "a", cfg: cfg, parked: &halt{why: "a hit its " + spark + " limit", at: time.Now(), model: spark}}
+	var said []string
+	o.Notify = func(_ Level, msg string) {
+		if said = append(said, msg); len(said) == 1 {
+			_ = profiles.Clear("codex", "b")
+		}
+	}
+	res, _ := supervise(t.Context(), o, &scripted{Supervisor: o.Tool.(tool.Supervisor), events: []tool.SessionEvent{
+		{Opened: true}, {Session: id, Transcript: rollout(t, cfg, id, spark), Opened: true},
+	}}, profiles.Bin(o.Tool), "a")
+	if res.Profile != "b" || len(said) != 2 || !strings.HasPrefix(said[0], "codex: a hit its "+spark+" limit"+pickAnother) {
+		t.Errorf("ended on %q: %q", res.Profile, said)
+	}
+}
