@@ -73,7 +73,7 @@ type Row struct {
 }
 
 // RefreshInterval is how long a refresh of every provider leaves this one's
-// last reading alone.
+// last reading alone. Grok's is longer while Grok is not in use.
 func RefreshInterval(id string) time.Duration {
 	switch tool.ID(id) {
 	case claude.ID:
@@ -81,7 +81,7 @@ func RefreshInterval(id string) time.Duration {
 	case codex.ID:
 		return codex.UsageInterval
 	}
-	return meter.RefreshInterval(id)
+	return meter.ScheduledInterval(id)
 }
 
 // Due reports whether a reading taken at is older than the provider's refresh

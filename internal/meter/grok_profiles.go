@@ -45,6 +45,13 @@ func (grok) SingleRow() string           { return grokRow }
 func (grok) LoginArgs(Profile) []string  { return []string{"login"} }
 func (grok) LogoutArgs(Profile) []string { return []string{"logout"} }
 
+func (g grok) authPath(env []string) string {
+	if path := getenv(env, "GROK_AUTH_PATH"); path != "" {
+		return path
+	}
+	return filepath.Join(g.NativeHome(env), "auth.json")
+}
+
 // grokAuthLimit bounds the auth file aims reads; Grok's is a few KB.
 const grokAuthLimit = 1 << 20
 
@@ -54,11 +61,7 @@ const grokAuthLimit = 1 << 20
 // tokens are skipped by the decoder and never kept, printed or stored.
 // User and team IDs are kept only as hashes.
 func (g grok) Identity(env []string) (Identity, bool) {
-	path := getenv(env, "GROK_AUTH_PATH")
-	if path == "" {
-		path = filepath.Join(g.NativeHome(env), "auth.json")
-	}
-	f, err := os.Open(path)
+	f, err := os.Open(g.authPath(env))
 	if err != nil {
 		return Identity{}, false
 	}

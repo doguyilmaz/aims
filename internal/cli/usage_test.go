@@ -127,7 +127,7 @@ func TestBulkUsageRefreshesCodexWhenDue(t *testing.T) {
 		if err := json.Unmarshal(out.Bytes(), &snapshot); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]int{"claude": 300, "codex": 120, "kiro": 120, "grok": 120, "agy": 900, "opencode": 120}
+		want := map[string]int{"claude": 300, "codex": 120, "kiro": 120, "grok": 1800, "agy": 900, "opencode": 120}
 		for _, provider := range snapshot.Providers {
 			if provider.RefreshInterval != want[provider.ID] || provider.RefreshInterval == 0 {
 				t.Errorf("%s refreshInterval = %d, want %d", provider.ID, provider.RefreshInterval, want[provider.ID])
