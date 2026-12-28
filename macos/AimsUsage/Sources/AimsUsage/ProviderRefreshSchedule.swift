@@ -35,6 +35,7 @@ struct ProviderRefreshSchedule: View {
         switch provider {
         case "claude": "Claude limits how often usage can be read."
         case "agy": "Frequent checks can trigger Google verification."
+        case "grok": "Every 2 min while you use Grok, every 30 min otherwise."
         default: "Each check briefly starts the provider’s CLI."
         }
     }

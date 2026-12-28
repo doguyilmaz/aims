@@ -40,11 +40,23 @@ func (c claimRecord) live(now time.Time) bool {
 // claim takes the readings this process should ask for, keyed by target. A
 // scheduled refresh skips claimed targets and checks whether each unclaimed
 // target is due using the current cache. Other refreshes share active reads.
-func claim(ts []target, dueOnly bool) (mine, busy map[string]claimRecord) {
+func claim(ts []target, when timing) (mine, busy map[string]claimRecord) {
 	if len(ts) == 0 {
 		return nil, nil
 	}
 	mine, busy = make(map[string]claimRecord), make(map[string]claimRecord)
+	isDue := func(t target, last Reading, now time.Time) bool { return due(t.m.ID(), last, now) }
+	if when == scheduled {
+		intervals := map[string]time.Duration{}
+		for _, t := range ts {
+			if id := t.m.ID(); intervals[id] == 0 {
+				intervals[id] = scheduledInterval(id, ts)
+			}
+		}
+		isDue = func(t target, last Reading, now time.Time) bool {
+			return scheduledDue(t.m.ID(), last, intervals[t.m.ID()], now)
+		}
+	}
 	err := fsx.WithLock(claimsPath(), func() error {
 		claims, cache, now := loadClaims(), loadReadings(), config.Now()
 		for id, c := range claims {
@@ -54,12 +66,12 @@ func claim(ts []target, dueOnly bool) (mine, busy map[string]claimRecord) {
 		}
 		for _, t := range ts {
 			if other, taken := claims[t.key]; taken {
-				if !dueOnly {
+				if when == forced {
 					busy[t.key] = other
 				}
 				continue
 			}
-			if dueOnly && !due(t.m.ID(), observedReading(cache[t.key]), now) {
+			if when != forced && !isDue(t, observedReading(cache[t.key]), now) {
 				continue
 			}
 			claims[t.key] = claimRecord{PID: os.Getpid(), At: now.UTC()}
@@ -78,12 +90,12 @@ func claim(ts []target, dueOnly bool) (mine, busy map[string]claimRecord) {
 				continue
 			}
 			if other, taken := claims[t.key]; taken && other.live(now) {
-				if !dueOnly {
+				if when == forced {
 					busy[t.key] = other
 				}
 				continue
 			}
-			if !dueOnly || due(t.m.ID(), observedReading(cache[t.key]), now) {
+			if when == forced || isDue(t, observedReading(cache[t.key]), now) {
 				mine[t.key] = claimRecord{}
 			}
 		}

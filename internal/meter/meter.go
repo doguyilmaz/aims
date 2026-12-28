@@ -208,6 +208,7 @@ const readTimeout = 45 * time.Second
 // that home's background service, each OpenCode one a private server.
 const readsPerMeter = 2
 
+// RefreshInterval is the least time between two reads of a tool in use.
 func RefreshInterval(id string) time.Duration {
 	switch id {
 	case "agy":
@@ -266,20 +267,32 @@ func Cached() []Status {
 // Refresh asks every installed tool at once and saves what they report. A
 // tool that fails keeps its last numbers, with the error beside them.
 func Refresh(ctx context.Context, ids ...string) ([]Status, error) {
-	return refresh(ctx, ids, len(ids) == 0)
+	if len(ids) == 0 {
+		return refresh(ctx, nil, scheduled)
+	}
+	return refresh(ctx, ids, forced)
 }
 
 // RefreshDue asks the named tools whose last reading is missing or old.
 func RefreshDue(ctx context.Context, ids ...string) ([]Status, error) {
-	return refresh(ctx, ids, true)
+	return refresh(ctx, ids, onlyDue)
 }
 
 // RefreshNow asks every installed meter, sharing any read already in progress.
 func RefreshNow(ctx context.Context) ([]Status, error) {
-	return refresh(ctx, nil, false)
+	return refresh(ctx, nil, forced)
 }
 
-func refresh(ctx context.Context, ids []string, dueOnly bool) ([]Status, error) {
+// timing decides which readings a refresh asks for again.
+type timing int
+
+const (
+	forced    timing = iota // every one
+	onlyDue                 // those older than RefreshInterval
+	scheduled               // those older than ScheduledInterval
+)
+
+func refresh(ctx context.Context, ids []string, when timing) ([]Status, error) {
 	var mu sync.Mutex
 	got := map[string]Reading{}
 	var wg sync.WaitGroup
@@ -296,7 +309,7 @@ func refresh(ctx context.Context, ids []string, dueOnly bool) ([]Status, error) 
 	for _, t := range asked {
 		byKey[t.key] = t
 	}
-	mine, busy := claim(asked, dueOnly)
+	mine, busy := claim(asked, when)
 	for _, t := range asked {
 		if _, owned := mine[t.key]; !owned {
 			continue
@@ -359,7 +372,7 @@ func refresh(ctx context.Context, ids []string, dueOnly bool) ([]Status, error) 
 }
 
 // Due lists the profiles of meter id whose cached reading is missing or as
-// old as a refresh of every tool allows, as "id@profile" for Refresh.
+// old as RefreshInterval, as "id@profile" for Refresh.
 func Due(id string) []string {
 	cache := loadReadings()
 	now := config.Now()
@@ -383,9 +396,13 @@ func RowID(r Row, i int) string {
 // RowKey is row i's key in the usage history of the reading keyed key.
 func RowKey(key string, r Row, i int) string { return key + "/" + RowID(r, i) }
 
-// due reports whether a refresh of every tool should ask this one again.
+// due reports whether a reading is as old as its tool's normal interval.
 func due(id string, last Reading, now time.Time) bool {
-	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= RefreshInterval(id)-tool.IntervalSlack
+	return dueAfter(last, RefreshInterval(id), now)
+}
+
+func dueAfter(last Reading, interval time.Duration, now time.Time) bool {
+	return last.AttemptedAt.IsZero() || last.AttemptedAt.After(now) || now.Sub(last.AttemptedAt) >= interval-tool.IntervalSlack
 }
 
 // Older caches overwrote At on failure. That observation time cannot be
