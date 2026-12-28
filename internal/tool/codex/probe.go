@@ -61,7 +61,8 @@ type reply struct {
 
 // rpc runs one app-server session: initialize, then each call in order.
 func rpc(ctx context.Context, h tool.Home, calls []call) (map[string]*reply, error) {
-	cmd, err := proc.CommandContext(ctx, h.Bin, []string{"app-server"}, h.Env)
+	// With plugins on, every start checks each plugin marketplace with git.
+	cmd, err := proc.CommandContext(ctx, h.Bin, []string{"app-server", "-c", "features.plugins=false"}, h.Env)
 	if err != nil {
 		return nil, err
 	}
