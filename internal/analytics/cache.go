@@ -190,7 +190,7 @@ func fingerprint(q Query, v Settings, src []source, own ownership, open []profil
 
 // The next wall-clock change that can affect the same query, even with
 // no writes: local midnight, the rolling alert windows or a live rate.
-func expiry(rows []record, open []profiles.OpenSession, v Settings, now time.Time) int64 {
+func expiry(rows []*record, open []profiles.OpenSession, v Settings, now time.Time) int64 {
 	at := now.UnixMilli()
 	end := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()).UnixMilli()
 	consider := func(ms int64) {

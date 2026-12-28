@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func referenceRates(r record) (prices, bool) {
 	return p, true
 }
 
-func (m *Metric) add(r record) {
+func (m *Metric) add(r *record) {
 	m.KiroCredits += r.KiroCredits
 	if r.Total() == 0 {
 		return
@@ -136,7 +137,7 @@ func (m *Metric) add(r record) {
 		v := 100 * float64(m.Read) / float64(n)
 		m.Hit = &v
 	}
-	p, ok := referenceRates(r)
+	p, ok := referenceRates(*r)
 	if !ok {
 		m.Unpriced++
 		return
@@ -146,16 +147,27 @@ func (m *Metric) add(r record) {
 	}
 	*m.APIUSD += (float64(r.Input)*p.input + float64(r.Output)*p.output + float64(r.Read)*p.read + float64(r.Write-r.Hour)*p.write + float64(r.Hour)*p.hour) / 1e6
 }
-func unique(idx index, stats *Stats) []record { return uniqueRegistered(idx, stats, nil) }
-func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
-	byID := map[string]*record{}
+func unique(idx index, stats *Stats) []*record { return uniqueRegistered(idx, stats, nil) }
+
+// The records of the result are those of the index, which must stay as it is.
+func uniqueRegistered(idx index, stats *Stats, reg registrations) []*record {
+	// Copies of a record can disagree. Going through the sources in one order
+	// makes the same one win each time.
+	order := slices.Sorted(maps.Keys(idx))
+	total := 0
+	for _, item := range idx {
+		if s := item.reading(); s != nil {
+			total += len(s.Rows)
+		}
+	}
+	byID := make(map[string]*record, total)
 	creditConflict := map[string]bool{}
 	ledger := map[string]bool{}
 	// A duplicate export may retain only the request ID. Resolve that
 	// alias to a message when it is unique, without storing either raw ID.
 	aliases := map[string]string{}
-	for _, item := range idx {
-		s := item.reading()
+	for _, source := range order {
+		s := idx[source].reading()
 		if s == nil {
 			continue
 		}
@@ -170,8 +182,8 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			}
 		}
 	}
-	for _, item := range idx {
-		s := item.reading()
+	for _, source := range order {
+		s := idx[source].reading()
 		if s == nil {
 			stats.unavailable("")
 			continue
@@ -245,7 +257,7 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			byID[id] = r
 		}
 	}
-	rows := make([]record, 0, len(byID))
+	rows := make([]*record, 0, len(byID))
 	for _, r := range byID {
 		if creditConflict[r.ID] && r.Total() == 0 {
 			continue
@@ -254,9 +266,9 @@ func uniqueRegistered(idx index, stats *Stats, reg registrations) []record {
 			stats.skipped(r.Provider, r.At, 1)
 			continue
 		}
-		rows = append(rows, *r)
+		rows = append(rows, r)
 	}
-	slices.SortFunc(rows, func(a, b record) int {
+	slices.SortFunc(rows, func(a, b *record) int {
 		if a.At == b.At {
 			return strings.Compare(a.ID, b.ID)
 		}
@@ -278,7 +290,7 @@ func original(a, b *record) (*record, *record) {
 	copied.At, copied.Session, copied.profile, copied.Copied = a.At, a.Session, a.profile, false
 	return a, &copied
 }
-func group(r record, account, by string) string {
+func group(r *record, account, by string) string {
 	switch by {
 	case "app":
 		if r.App == "" {
@@ -302,7 +314,7 @@ func group(r record, account, by string) string {
 	}
 	return r.Provider
 }
-func (out *Report) aggregate(rows []record, own ownership, reg registrations, q Query, now time.Time) {
+func (out *Report) aggregate(rows []*record, own ownership, reg registrations, q Query, now time.Time) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	from := today.AddDate(0, 0, 1-q.Days)
 	out.From = from.Format(time.DateOnly)
@@ -324,13 +336,21 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 	for i := 0; i < 14; i++ {
 		dockDays[today.AddDate(0, 0, i-13).Format(time.DateOnly)] = i
 	}
+	// The rows are in order of time, so a day is worked out once.
+	var date string
+	var tomorrow int64
 	var recent, prior Metric
 	for _, r := range rows {
 		if r.At > now.UnixMilli() {
 			out.Stats.skipped(r.Provider, r.At, 1)
 			continue
 		}
-		if day, ok := dockDays[time.UnixMilli(r.At).In(now.Location()).Format(time.DateOnly)]; ok {
+		if date == "" || r.At >= tomorrow {
+			at := time.UnixMilli(r.At).In(now.Location())
+			date = at.Format(time.DateOnly)
+			tomorrow = time.Date(at.Year(), at.Month(), at.Day()+1, 0, 0, 0, 0, now.Location()).UnixMilli()
+		}
+		if day, ok := dockDays[date]; ok {
 			if out.Dock[r.Provider] == nil {
 				out.Dock[r.Provider] = make([]int64, 14)
 			}
@@ -376,7 +396,7 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 		}
 		buckets[name].add(r)
 		out.Total.add(r)
-		days[time.UnixMilli(r.At).In(now.Location()).Format(time.DateOnly)].add(r)
+		days[date].add(r)
 	}
 	for _, v := range buckets {
 		out.Groups = append(out.Groups, *v)
@@ -428,7 +448,7 @@ func (out *Report) aggregate(rows []record, own ownership, reg registrations, q 
 // Live counters cover the current conversation since this aims process
 // started, across verified profile changes. They are independent of the
 // Activity date range. Child activity stays separate from direct tokens.
-func (out *Report) live(open []profiles.OpenSession, rows []record, own ownership, now time.Time) {
+func (out *Report) live(open []profiles.OpenSession, rows []*record, own ownership, now time.Time) {
 	type progress struct {
 		index, count                  int
 		first, last, produced, tokens int64

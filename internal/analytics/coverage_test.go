@@ -98,13 +98,13 @@ func TestReferenceTiers(t *testing.T) {
 	}
 	var m Metric
 	r := record{Provider: "claude", Model: "claude-fable-5-2", Counts: Counts{Write: 1000, Hour: 500}}
-	m.add(r)
+	m.add(&r)
 	if m.APIUSD == nil || *m.APIUSD != .013 {
 		t.Fatal(m)
 	}
 	r.UnknownTTL = true
-	m.add(r)
-	m.add(record{Provider: "codex", Model: "gpt-6.3-astra", Counts: Counts{Write: 33}})
+	m.add(&r)
+	m.add(&record{Provider: "codex", Model: "gpt-6.3-astra", Counts: Counts{Write: 33}})
 	if m.Unpriced != 2 || *m.APIUSD != .013 || m.Tokens != 2033 {
 		t.Fatal(m)
 	}

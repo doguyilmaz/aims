@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,7 +121,7 @@ func TestReportExpiry(t *testing.T) {
 	if expiry(nil, nil, v, now) != now.Add(12*time.Hour).UnixMilli() {
 		t.Fatal("midnight")
 	}
-	rows := []record{{At: now.Add(-time.Minute).UnixMilli()}}
+	rows := []*record{{At: now.Add(-time.Minute).UnixMilli()}}
 	if expiry(rows, nil, v, now) != now.Add(59*time.Minute).UnixMilli()+1 {
 		t.Fatal("spike window")
 	}
@@ -145,6 +146,20 @@ func TestRequestAlias(t *testing.T) {
 	st := Stats{}
 	if n := len(unique(index{"a": s}, &st)); n != 1 || st.Duplicates != 2 {
 		t.Fatal(n, st)
+	}
+}
+
+// The same reply in several logs can say different things about its app.
+func TestCopiesOfARecordGiveTheSameReport(t *testing.T) {
+	idx := index{}
+	for i := range 40 {
+		idx[hash(fmt.Sprint(i))] = &stream{Rows: []record{{ID: "a", At: 1, App: fmt.Sprint("app-", i), Counts: Counts{Input: 5}, MissingCache: i%2 == 0}}}
+	}
+	want := *unique(idx, &Stats{})[0]
+	for range 50 {
+		if got := *unique(maps.Clone(idx), &Stats{})[0]; got != want {
+			t.Fatal(got, want)
+		}
 	}
 }
 

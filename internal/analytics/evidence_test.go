@@ -149,7 +149,7 @@ func TestBusyDatabaseKeepsPartialMemoUntilCheckpoint(t *testing.T) {
 
 func TestKiroDockUsesLocalDaysAcrossFilters(t *testing.T) {
 	now := time.Date(2026, 12, 12, 0, 10, 0, 0, time.FixedZone("UTC+3", 3*3600))
-	rows := []record{
+	rows := []*record{
 		{Provider: "kiro", At: now.AddDate(0, 0, -14).UnixMilli(), KiroCredits: 9},
 		{Provider: "kiro", At: now.AddDate(0, 0, -13).UnixMilli(), KiroCredits: 0.0001},
 		{Provider: "kiro", At: now.Add(-11 * time.Minute).UnixMilli(), KiroCredits: 1.25, Counts: Counts{Input: 80}},
