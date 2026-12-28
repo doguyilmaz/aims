@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"crypto/rand"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -36,8 +37,11 @@ type ProfileStatus struct {
 	UsageAt      time.Time          `json:"usageAt,omitzero"`
 	BankedResets *tool.ResetBalance `json:"bankedResets,omitempty"`
 	UsageGroups  []tool.QuotaGroup  `json:"usageGroups,omitempty"`
-	UsageError   string             `json:"usageError,omitempty"`
-	Until        time.Time          `json:"until,omitzero"`
+	// ModelLimits are the models the profile has no room for while its others
+	// work.
+	ModelLimits []ModelLimit `json:"modelLimits,omitempty"`
+	UsageError  string       `json:"usageError,omitempty"`
+	Until       time.Time    `json:"until,omitzero"`
 	// Reason ("limit", "busy"), MarkedBy and Detail explain a mark.
 	Reason   string    `json:"reason,omitempty"`
 	MarkedBy string    `json:"markedBy,omitempty"`
@@ -62,6 +66,49 @@ type ProfileStatus struct {
 	OwnThresholds config.Thresholds `json:"ownThresholds,omitzero"`
 	// Held: the user took the profile out of automatic choices (aims hold).
 	Held bool `json:"held"`
+}
+
+// ModelLimit is a model that hit a limit of its own, or is about to.
+// MarkedBy and Detail explain a saved mark.
+type ModelLimit struct {
+	Model    string    `json:"model"`
+	ReadyAt  time.Time `json:"readyAt,omitzero"`
+	MarkedBy string    `json:"markedBy,omitempty"`
+	Detail   string    `json:"detail,omitempty"`
+}
+
+func (m ModelLimit) String() string {
+	text := m.Model + " limited"
+	if !m.ReadyAt.IsZero() {
+		text += " for " + profiles.Duration(m.ReadyAt.Sub(config.Now()))
+	}
+	return text
+}
+
+func modelLimits(cfg *config.Config, id tool.ID, name string, ps *config.ProfileState) []ModelLimit {
+	models := slices.Sorted(maps.Keys(ps.Models))
+	add := func(name string) {
+		if !slices.ContainsFunc(models, func(m string) bool { return strings.EqualFold(m, name) }) {
+			models = append(models, name)
+		}
+	}
+	if ps.Usage != nil {
+		for _, g := range ps.Usage.Groups {
+			add(g.Name)
+		}
+		for _, w := range ps.Usage.Windows {
+			if w.ModelScoped() {
+				add(w.Label[:strings.LastIndex(w.Label, " ")])
+			}
+		}
+	}
+	var out []ModelLimit
+	for _, m := range models {
+		if why, until := profiles.ModelLimited(cfg, id, name, ps, m, config.Now()); why != "" {
+			out = append(out, ModelLimit{Model: m, ReadyAt: until, MarkedBy: ps.Models[m].MarkedBy, Detail: ps.Models[m].Detail})
+		}
+	}
+	return out
 }
 
 // Verified is the account the provider says a login belongs to. Match
@@ -204,7 +251,7 @@ func toolStatus(ctx context.Context, cfg *config.Config, st config.State, a tool
 			row.BankedResets = ps.Usage.Resets
 			row.UsageGroups = ps.Usage.Groups
 		}
-		row.UsageError = ps.UsageError
+		row.UsageError, row.ModelLimits = ps.UsageError, modelLimits(cfg, id, ev.Name, ps)
 		if ev.Cooldown {
 			row.Until, row.Reason = ps.Until, ps.Reason
 		}

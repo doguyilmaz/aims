@@ -25,6 +25,7 @@ var (
 	_ tool.Supervisor = (*Adapter)(nil)
 	_ tool.Hooker     = (*Adapter)(nil)
 	_ tool.Diagnoser  = (*Adapter)(nil)
+	_ tool.Modeler    = (*Adapter)(nil)
 )
 
 // HoldPrompt blocks the prompt of a UserPromptSubmit hook; Claude Code shows
@@ -122,8 +123,9 @@ func (*Adapter) Watch(w tool.Watch) ([]string, func() []tool.SessionEvent, error
 // carry on.
 const graceNote = "[Usage limit reached"
 
-// withGrace adds to poll a limit for each grace note written to the
-// conversation since aims began following its transcript.
+// withGrace adds to poll a limit for each grace note, and for each question
+// about credits nobody answered, written to the conversation since aims began
+// following its transcript.
 func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 	var path string
 	var offset int64
@@ -154,7 +156,14 @@ func withGrace(poll func() []tool.SessionEvent) func() []tool.SessionEvent {
 func graceEvent(line []byte, path string) (tool.SessionEvent, bool) {
 	j := gjson.ParseBytes(line)
 	text := j.Get("message.content").String()
-	if j.Get("type").String() != "user" || !j.Get("isMeta").Bool() || j.Get("isSidechain").Bool() || !strings.HasPrefix(text, graceNote) {
+	note := j.Get("type").String() == "user" && j.Get("isMeta").Bool() && strings.HasPrefix(text, graceNote)
+	// A model that goes on only with credits: Claude Code asks, and ends the
+	// turn without an error code when there is no answer.
+	if j.Get("apiError").String() == "consent_unanswered" {
+		text = j.Get("message.content.0.text").String()
+		note = tool.LimitedModel(text) != ""
+	}
+	if !note || j.Get("isSidechain").Bool() {
 		return tool.SessionEvent{}, false
 	}
 	return tool.SessionEvent{Session: j.Get("sessionId").String(), Transcript: path, Failure: tool.FailLimit, Text: text, Grace: true}, true
@@ -329,6 +338,11 @@ func (*Adapter) HookEvent(raw []byte) (tool.SessionEvent, bool) {
 // failureOf reads the code Claude Code gives an error, in a hook and in
 // structured output. Its text tells a used-up plan from a passing rate limit.
 func failureOf(code, text string) tool.Failure {
+	// A model's limit comes under several codes: a compaction it stopped is
+	// an invalid request, credits it needs are none.
+	if tool.LimitedModel(text) != "" {
+		return tool.FailLimit
+	}
 	switch code {
 	case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
 		return tool.FailLogin
@@ -451,9 +465,9 @@ func (*Adapter) ResumeArgs(bin string, args []string, r tool.Resume) ([]string, 
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // setupOf is how the conversation was set up at its last turn: the model
-// and effort of its last answer, and its permission mode. Bypassing
-// permissions is not carried over; the flags the session started with
-// decide that.
+// picked with /model since its last answer, else the one of that answer, the
+// effort of that answer, and its permission mode. Bypassing permissions is not
+// carried over; the flags the session started with decide that.
 func setupOf(r tool.Resume) map[string]string {
 	out := map[string]string{}
 	if r.Mode != "" && r.Mode != "bypassPermissions" {
@@ -465,6 +479,10 @@ func setupOf(r tool.Resume) map[string]string {
 	lines := tool.TailLines(r.Transcript, 1<<20)
 	for i := len(lines) - 1; i >= 0; i-- {
 		j := gjson.ParseBytes(lines[i])
+		if m := picked(j); m != "" && out["--model"] == "" {
+			out["--model"] = m
+			continue
+		}
 		// An error ending the turn (a limit) is written as an answer too.
 		if j.Get("type").String() != "assistant" || j.Get("isSidechain").Bool() || j.Get("isApiErrorMessage").Bool() {
 			continue
@@ -473,13 +491,73 @@ func setupOf(r tool.Resume) map[string]string {
 		if m == "" || strings.HasPrefix(m, "-") || strings.HasPrefix(m, "<") {
 			continue
 		}
-		out["--model"] = m
+		if out["--model"] == "" {
+			out["--model"] = m
+		}
 		if e := j.Get("effort").String(); slices.Contains(efforts, e) {
 			out["--effort"] = e
 		}
 		break
 	}
 	return out
+}
+
+var pickedRe = regexp.MustCompile("^<local-command-stdout>Set model to `(?:(claude-[^`]+)|([A-Z][a-z]+) ([\\d.]+))`")
+
+// picked is the model a line of the transcript says /model set, "" for any
+// other line.
+func picked(j gjson.Result) string {
+	if j.Get("type").String() != "user" || j.Get("isSidechain").Bool() {
+		return ""
+	}
+	m := pickedRe.FindStringSubmatch(j.Get("message.content").String())
+	switch {
+	case m == nil:
+		return ""
+	case m[1] != "":
+		return m[1]
+	}
+	return "claude-" + strings.ToLower(m[2]) + "-" + strings.ReplaceAll(m[3], ".", "-")
+}
+
+// StartModel follows Claude Code's order: the flag, the environment, the
+// settings from the closest, then the environment's default.
+func (*Adapter) StartModel(h tool.Home, dir string, args []string) string {
+	if m := tool.OptionValue(args, "--model", ""); m != "" {
+		return family(m)
+	}
+	if m := os.Getenv("ANTHROPIC_MODEL"); m != "" {
+		return family(m)
+	}
+	for _, f := range []string{
+		filepath.Join(dir, ".claude", "settings.local.json"), filepath.Join(dir, ".claude", "settings.json"),
+		filepath.Join(h.Dir, "settings.json"),
+	} {
+		b, _ := os.ReadFile(f)
+		if m := gjson.GetBytes(b, "model").String(); m != "" {
+			return family(m)
+		}
+	}
+	return family(os.Getenv("ANTHROPIC_DEFAULT_MODEL"))
+}
+
+func (*Adapter) LastModel(transcript string) string {
+	return family(setupOf(tool.Resume{Transcript: transcript})["--model"])
+}
+
+// ModelOf is the model of the session behind a status line.
+func ModelOf(raw []byte) string { return family(gjson.GetBytes(raw, "model.id").String()) }
+
+var familyRe = regexp.MustCompile(`(?i)(?:^|-)(opus|sonnet|haiku|fable|mythos)(?:$|[-\[])`)
+
+// family is the model a name or alias stands for, whatever its version:
+// "Fable" for "claude-fable-5-2", "Opus" for "opus[1m]". opusplan is two.
+func family(model string) string {
+	m := familyRe.FindStringSubmatch(model)
+	if m == nil {
+		return ""
+	}
+	return strings.ToUpper(m[1][:1]) + strings.ToLower(m[1][1:])
 }
 
 // optionHelp is the part of help about one option: its line and the ones

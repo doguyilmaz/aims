@@ -24,10 +24,13 @@ const (
 // prompts or model text, so plain status codes are safe to match.
 var (
 	loginRe = regexp.MustCompile(`(?i)please run /login|oauth token (?:has expired|revoked)|invalid api key|not logged in|could not be refreshed|refresh token (?:was|has been) (?:already used|revoked)|sign in again|signing in again|log out and sign in|authentication required|run codex login|unauthori[sz]ed|\b401\b|token_expired|login (?:has )?reached its time limit|your account is on hold|has disabled claude subscription access`)
-	limitRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?:\w+(?:'|’)s )?(?:shared budget|(?:monthly |individual )?(?:usage |session |weekly |5-hour |spend |(?-i:[A-Z][a-z]+) (?:[\d.]+ )?)?limit)|hit your usage limit|usage limit reached|usage limit for|(?:5-hour|weekly|session|opus) limit|limit reached|quota exceeded|spend cap|out of (?:usage )?credits|out of extra usage|credit balance is too low|\b(?:opus|sonnet|haiku|fable|mythos)(?: [\d.]+)? requires usage credits|reached its spend limit|to use codex with your chatgpt plan, upgrade to`)
-	// modelRe: a limit of one model, not of the account.
-	modelRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?-i:[A-Z][a-z]+) (?:[\d.]+ )?limit|\b(?:opus|sonnet|haiku|fable|mythos) (?:[\d.]+ )?(?:(?:weekly )?limit|requires usage credits)`)
-	busyRe  = regexp.MustCompile(`(?i)rate[ _-]?limit(?:ed|[ _-]exceeded|_error)?|too many requests|\b429\b`)
+	limitRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?:\w+(?:'|’)s )?(?:shared budget|(?:monthly |individual )?(?:usage |session |weekly |5-hour |spend |(?-i:[A-Z][a-z]+) (?:[\d.]+ )?)?limit)|hit your usage limit|usage limit reached|usage limit for|(?:5-hour|weekly|session|opus) limit|limit reached|quota exceeded|spend cap|out of (?:usage )?credits|out of extra usage|credit balance is too low|\b(?:opus|sonnet|haiku|fable|mythos)(?: [\d.]+)? (?:now )?(?:requires|uses) usage credits|reached its spend limit|to use codex with your chatgpt plan, upgrade to`)
+	// A limit of one model, not of the account: modelRe names it, Claude's by
+	// family and Codex's by the limit's name, newModelRe may be a model aims
+	// does not know.
+	modelRe    = regexp.MustCompile(`(?i)\b(opus|sonnet|haiku|fable|mythos) (?:[\d.]+ )?(?:(?:weekly )?limit|(?:now )?(?:requires|uses) usage credits)|out of usage credits\b.* to keep using (opus|sonnet|haiku|fable|mythos)\b|usage limit for (.+?)\. switch to another model`)
+	newModelRe = regexp.MustCompile(`(?i)you(?:'|’)ve (?:hit|reached) your (?-i:[A-Z][a-z]+) (?:[\d.]+ )?limit`)
+	busyRe     = regexp.MustCompile(`(?i)rate[ _-]?limit(?:ed|[ _-]exceeded|_error)?|too many requests|\b429\b`)
 )
 
 // Classify maps provider error text to a Failure.
@@ -63,8 +66,25 @@ func limitLine(text string) string {
 }
 
 // ModelLimit reports whether the limit in text is one model's: the account's
-// other models work, so it must not rest for days.
-func ModelLimit(text string) bool { return modelRe.MatchString(limitLine(text)) }
+// other models work.
+func ModelLimit(text string) bool {
+	return LimitedModel(text) != "" || newModelRe.MatchString(limitLine(text))
+}
+
+// LimitedModel names the model whose own limit text reports, as Modeler does:
+// "Fable", "gpt-5.3-codex-spark". It is "" for a limit of the account, and
+// for a model aims does not know, which cannot be told from other words.
+func LimitedModel(text string) string {
+	m := modelRe.FindStringSubmatch(limitLine(text))
+	switch {
+	case m == nil:
+		return ""
+	case m[3] != "":
+		return strings.ToLower(m[3])
+	}
+	family := m[1] + m[2]
+	return strings.ToUpper(family[:1]) + strings.ToLower(family[1:])
+}
 
 // LimitWindow reads which usage window a limit message is about: "7d" for
 // the weekly limit, "5h" for the five-hour one (Claude Code calls it the
@@ -94,10 +114,10 @@ const months = "janfebmaraprmayjunjulaugsepoctnovdec"
 // ResetTime reads when a limit lifts from a provider message: Claude Code's
 // "usage limit reached|<epoch>", "resets 5pm" and "resets Oct 9 at 11am",
 // Codex's "try again at 3:14 PM", "try again at Nov 2nd, 2026 3:14 PM" and
-// "try again in 2 days 3 hours". Zero when it says nothing, and for one
-// model's limit.
+// "try again in 2 days 3 hours". Zero when it says nothing, and for the limit
+// of one model that aims cannot name (LimitedModel).
 func ResetTime(text string, now time.Time) time.Time {
-	if ModelLimit(text) {
+	if ModelLimit(text) && LimitedModel(text) == "" {
 		return time.Time{}
 	}
 	if m := epochRe.FindStringSubmatch(text); m != nil {

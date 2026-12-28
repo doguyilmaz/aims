@@ -45,6 +45,10 @@ type halt struct {
 	at  time.Time
 	// wake is the account that works again first, nil when that is not known.
 	wake *profiles.Pick
+	// model is the one whose own limit ended it, "" for the account's: then
+	// the user can go on right here with another model, so no other tool
+	// takes the conversation over.
+	model string
 	// winding: the tool lets the turn go on for a little.
 	winding bool
 	// told: the user knows what happens next.
@@ -64,7 +68,7 @@ func (h *halt) over() bool { return !h.winding || time.Since(h.at) >= windDown }
 
 // due reports whether to look for another tool now.
 func (h *halt) due() bool {
-	return h != nil && h.over() && (h.wake == nil || h.wake.ReadyAt.Sub(config.Now()) > patience) && time.Since(h.looked) >= recheck
+	return h != nil && h.model == "" && h.over() && (h.wake == nil || h.wake.ReadyAt.Sub(config.Now()) > patience) && time.Since(h.looked) >= recheck
 }
 
 // waitsFor reports whether h waits for the reset in pick.
@@ -88,6 +92,11 @@ func (h *halt) tell(o Options) {
 	h.told = true
 	var parts []string
 	switch {
+	case h.model != "":
+		parts = append(parts, fmt.Sprintf("%s and no other account has room for %s", h.why, h.model), "Pick another model with /model to go on now")
+		if h.wake != nil {
+			parts[1] += fmt.Sprintf("; otherwise this conversation continues on %s at %s", h.wake.Soonest, waitAt(*h.wake))
+		}
 	case h.wake != nil:
 		parts = append(parts, fmt.Sprintf("every account is limited; this conversation continues on %s at %s", h.wake.Soonest, waitAt(*h.wake)))
 	case len(h.refused) > 0:

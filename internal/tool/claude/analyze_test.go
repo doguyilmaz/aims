@@ -26,7 +26,9 @@ func TestAnalyzerReadsErrorCodes(t *testing.T) {
 	}{
 		"login, in words aims does not know": {lines: []string{answer("authentication_failed"), failed("Something new")}, want: tool.FailLogin},
 		"plan limit":                         {lines: []string{rejected, answer("rate_limit"), failed("You've hit your session limit")}, want: tool.FailLimit, resets: reset},
-		"one model's limit":                  {lines: []string{rejected, answer("rate_limit"), failed("You've hit your Fable 5 limit")}, want: tool.FailLimit},
+		"one model's limit":                  {lines: []string{rejected, answer("rate_limit"), failed("You've hit your Fable 5 limit")}, want: tool.FailLimit, resets: reset},
+		"a model aims cannot name":           {lines: []string{rejected, answer("rate_limit"), failed("You've hit your Newname limit")}, want: tool.FailLimit},
+		"a model that needs credits":         {lines: []string{failed("Fable 5.2 now requires usage credits")}, want: tool.FailLimit},
 		"passing rate limit":                 {lines: []string{answer("rate_limit"), failed("API Error: 429")}, want: tool.FailBusy},
 		"another error":                      {lines: []string{answer("server_error"), failed("upstream said 401")}, want: tool.FailNone},
 		"a subagent's error":                 {lines: []string{`{"type":"assistant","error":"rate_limit","parent_tool_use_id":"T"}`, failed("out of turns")}, want: tool.FailNone},

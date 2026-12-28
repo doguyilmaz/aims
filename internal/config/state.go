@@ -34,8 +34,11 @@ type ProfileState struct {
 	Reason string    `json:"reason,omitempty"`
 	// Window is the usage window the limit is for ("5h", "7d"), when the
 	// provider's message or the usage report tells.
-	Window     string `json:"window,omitempty"`
-	NeedsLogin bool   `json:"needsLogin,omitempty"`
+	Window string `json:"window,omitempty"`
+	// Models are the limits of single models, by the name tool.Modeler gives
+	// them. Each keeps only sessions on that model off the profile.
+	Models     map[string]ModelLimit `json:"models,omitempty"`
+	NeedsLogin bool                  `json:"needsLogin,omitempty"`
 	// MarkedBy and Detail say who set the limit or login mark and the
 	// provider's message, so a surprising mark can be explained.
 	MarkedBy string `json:"markedBy,omitempty"`
@@ -56,6 +59,16 @@ type ProfileState struct {
 	Account         *Account  `json:"account,omitempty"`
 	AccountRevision string    `json:"accountRevision,omitempty"`
 	LastUsedAt      time.Time `json:"lastUsedAt,omitzero"`
+}
+
+// ModelLimit is a limit one model hit while the account's others work.
+type ModelLimit struct {
+	Until time.Time `json:"until"`
+	// Dated: Until is the reset the provider gave, not a guess.
+	Dated    bool      `json:"dated,omitempty"`
+	MarkedBy string    `json:"markedBy,omitempty"`
+	MarkedAt time.Time `json:"markedAt"`
+	Detail   string    `json:"detail,omitempty"`
 }
 
 // State is ~/.aims/state.json.

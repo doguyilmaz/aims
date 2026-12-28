@@ -166,6 +166,12 @@ func run(ctx context.Context, o Options) (Result, error) {
 	}
 	auto := cfg.Failover.Auto && o.Profile == ""
 	name := preferred
+	var models []string
+	if m, ok := a.(tool.Modeler); ok && o.entry == nil && !continues(a, o.Args) {
+		if on := m.StartModel(profiles.Home(cfg, a, name), sessionDir(o), o.Args); on != "" {
+			models = []string{on}
+		}
+	}
 	if e := o.entry; e != nil && t.Profiles[e.account] != nil {
 		name = e.account
 		if e.held || slices.Contains(profiles.Apart(cfg, a.ID(), name), preferred) {
@@ -176,10 +182,10 @@ func run(ctx context.Context, o Options) (Result, error) {
 		if continues(a, o.Args) {
 			apart = profiles.Apart(cfg, a.ID(), preferred)
 		}
-		if name, err = choose(ctx, o, cfg, preferred, apart); err != nil {
+		if name, err = choose(ctx, o, cfg, preferred, apart, models...); err != nil {
 			return Result{Code: 2}, err
 		}
-	} else if ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, name); !ev.Usable {
+	} else if ev := profiles.Evaluate(ctx, cfg, config.LoadStateFor(cfg), a, name, models...); !ev.Usable {
 		why := ev.Reasons
 		if o.Profile != "" {
 			why = ev.Problems() // a hold leaves explicit starts alone
@@ -247,18 +253,18 @@ func run(ctx context.Context, o Options) (Result, error) {
 			return Result{Code: 1, Profile: name}, err
 		}
 
-		res, retry, err := attempt(ctx, o, cfg, bin, env, input, name, auto, tried)
+		res, retry, err := attempt(ctx, o, cfg, bin, env, input, name, auto, tried, models...)
 		if err != nil || retry.Name == "" {
 			return res, err
 		}
-		o.say(Info, "%s/%s hit %s before doing anything, retrying with %q", a.ID(), name, failureText(res.Failure), retry.Name)
+		o.say(Info, "%s/%s hit %s before doing anything, retrying with %q", a.ID(), name, failureText(res.Failure, res.ErrorText), retry.Name)
 		name = retry.Name
 	}
 }
 
 // attempt runs one headless try. retry is the profile to try next; its Name
-// is "" when there is none.
-func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env []string, input []byte, name string, auto bool, tried []string) (Result, profiles.Pick, error) {
+// is "" when there is none. models are the ones the run is on, when known.
+func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env []string, input []byte, name string, auto bool, tried []string, models ...string) (Result, profiles.Pick, error) {
 	a := o.Tool
 	an := a.NewAnalyzer(o.Args)
 	successState := config.LoadStateFor(cfg).Get(a.ID(), name)
@@ -276,6 +282,9 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		cap.Flush()
 		// It worked; clear only the marks this worker started with.
 		_ = profiles.ClearAfterSuccess(cfg, a.ID(), name, successState)
+		for _, m := range models {
+			_ = profiles.ClearModel(cfg, a.ID(), name, successState, m)
+		}
 		return res, profiles.Pick{}, nil
 	}
 	var resets time.Time
@@ -307,7 +316,7 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		markErr = profiles.MarkLimited(cfg, a.ID(), name, profiles.Limit{Reason: "busy", For: busyFor, By: by, Detail: res.ErrorText})
 	}
 	if markErr != nil && !errors.Is(markErr, config.ErrProfileChanged) {
-		o.say(Warn, "%s/%s: could not save that it hit %s (%v); new runs may pick it again", a.ID(), name, failureText(res.Failure), markErr)
+		o.say(Warn, "%s/%s: could not save that it hit %s (%v); new runs may pick it again", a.ID(), name, failureText(res.Failure, res.ErrorText), markErr)
 	}
 	// Retry only when the failed run provably changed nothing: structured
 	// output that shows no tool call. Plain output hides tool calls, and even a
@@ -320,7 +329,10 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		exclude = append(slices.Clone(tried), apart...)
 	}
 	if res.Failure != tool.FailNone && auto && !cap.Committed && safe {
-		if next := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", exclude); next.Name != "" {
+		if m := tool.LimitedModel(res.ErrorText); m != "" && !slices.Contains(models, m) {
+			models = append(slices.Clone(models), m)
+		}
+		if next := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, "", exclude, models...); next.Name != "" {
 			return res, next, nil
 		}
 	}
@@ -336,7 +348,7 @@ func attempt(ctx context.Context, o Options, cfg *config.Config, bin string, env
 		default:
 			why = " (no other usable profile)"
 		}
-		o.say(Warn, "%s/%s hit %s; new runs will use another profile%s", a.ID(), name, failureText(res.Failure), why)
+		o.say(Warn, "%s/%s hit %s; new runs will use another profile%s", a.ID(), name, failureText(res.Failure, res.ErrorText), why)
 	}
 	return res, profiles.Pick{}, nil
 }
@@ -378,13 +390,23 @@ func sessionEnv(o Options, cfg *config.Config, name string) ([]string, error) {
 
 // choose picks the profile a session starts on and says why when it is not
 // the preferred one: the first usable profile in order, or, when every one is
-// limited, the one that works again first. It is an error when every profile
-// is on hold.
-func choose(ctx context.Context, o Options, cfg *config.Config, preferred string, exclude []string) (string, error) {
+// limited, the one that works again first. With no room for models anywhere,
+// it goes by the accounts alone: the user can pick another model there. It is
+// an error when every profile is on hold.
+func choose(ctx context.Context, o Options, cfg *config.Config, preferred string, exclude []string, models ...string) (string, error) {
 	a := o.Tool
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude)
-	if pick.Name == "" && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
-		pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude)
+	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
+	lacks := func() bool {
+		return pick.Name == "" && slices.ContainsFunc(pick.Skipped, func(e profiles.Evaluation) bool { return e.Model != "" })
+	}
+	if pick.Name == "" && !lacks() && profiles.AskFree(ctx, cfg, a, others(cfg.Tools[a.ID()].Order, exclude)) {
+		pick = profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude, models...)
+	}
+	if lacks() {
+		if works := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, exclude); works.Name != "" {
+			o.say(Warn, "%s: no account has room for %s: %s; starting on %s", a.ID(), profiles.Names(models, ", "), describe(cfg, a.ID(), pick.Skipped), works.Name)
+			return works.Name, nil
+		}
 	}
 	switch {
 	case pick.Name == preferred:
@@ -516,12 +538,15 @@ func startIn(o Options, dir string) (there Options, other bool) {
 }
 
 // failureText names a failure in a sentence: "hit its usage limit".
-func failureText(f tool.Failure) string {
+func failureText(f tool.Failure, text string) string {
 	switch f {
 	case tool.FailLogin:
 		return "a login error"
 	case tool.FailBusy:
 		return "a rate limit"
+	}
+	if m := tool.LimitedModel(text); m != "" {
+		return "its " + m + " limit"
 	}
 	return "its usage limit"
 }

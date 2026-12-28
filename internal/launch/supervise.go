@@ -104,6 +104,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 	var parked *halt
 	// avoid: accounts that failed here without a mark other sessions see.
 	avoid := unmarked{}
+	needs := &modelNeeds{}
 	// probed is when a session waiting for a reset last asked the provider.
 	// Each time a conversation sent on sooner hits the limit again (early),
 	// it asks half as often.
@@ -191,8 +192,8 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 			}
 		}
 		env = append(env, profiles.RunVar+"="+dir)
-		successState := config.LoadStateFor(cfg).Get(a.ID(), name)
-		revision := successState.AccountRevision
+		before := config.LoadStateFor(cfg).Get(a.ID(), name)
+		successState, revision := before, before.AccountRevision
 		childStarted := time.Now()
 		child, err = proc.StartAttached(bin, watched, env, o.Dir)
 		if err != nil {
@@ -234,6 +235,11 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 		// it waits for a moment that loses nothing.
 		var chosen, chosenWhy string
 		var checked time.Time
+		var looked int64 // the size of the transcript then
+		look := func() {
+			chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names(), needs.now(a, transcript)...)
+			checked, looked = time.Now(), size(transcript)
+		}
 		_, gated := sv.(tool.Hooker)
 		ticker := time.NewTicker(pollEvery)
 		var next, prompt, why, revive string
@@ -369,7 +375,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 					running, halted = true, nil
 				case ev.Failure != tool.FailNone:
 					running, held, chosen = false, "", ""
-					next, prompt, why, halted = onFailure(ctx, o, cfg, name, ev, avoid)
+					next, prompt, why, halted = onFailure(ctx, o, cfg, name, ev, avoid, needs.after(a, transcript, ev)...)
 					if early {
 						probeEvery = min(2*probeEvery, time.Hour)
 					}
@@ -381,6 +387,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 						if err := profiles.ClearAfterSuccess(cfg, a.ID(), name, successState); err == nil {
 							successState = nil
 						}
+						_ = profiles.ClearModel(cfg, a.ID(), name, before, needs.of(a, transcript))
 					}
 					running = false
 					if halted != nil && halted.winding {
@@ -389,17 +396,19 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 						break
 					}
 					halted = nil
-					chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names())
-					checked = time.Now()
+					look()
 					probeEvery, early = waitProbe, false
 				}
 			}
 			locate()
+			if halted != nil && halted.model != "" && time.Since(checked) >= recheck && !slices.Contains(needs.now(a, transcript), halted.model) {
+				halted = nil // the user picked another model
+			}
 			// While the session sits idle, accounts can come back (a reset,
-			// aims clear): look again now and then.
-			if !running && session != "" && halted == nil && next == "" && time.Since(checked) >= recheck {
-				chosen, chosenWhy = onStop(ctx, o, name, held, avoid.names())
-				checked = time.Now()
+			// aims clear): look again now and then. Another model can make a
+			// move pointless.
+			if !running && session != "" && halted == nil && next == "" && (time.Since(checked) >= recheck || chosen != "" && size(transcript) != looked) {
+				look()
 			}
 			// Waiting for a reset, an account can come back sooner (aims clear,
 			// a new login, a limit lifted early): look again now and then.
@@ -409,7 +418,7 @@ func supervise(ctx context.Context, o Options, sv tool.Supervisor, bin, name str
 				if live {
 					probed = time.Now()
 				}
-				switch pick := onWait(ctx, o, name, live, avoid.names()); {
+				switch pick := onWait(ctx, o, name, live, avoid.names(), needs.now(a, transcript)...); {
 				case halted.resets(pick.Name):
 				case pick.Name != "":
 					switch {
@@ -759,19 +768,70 @@ func (u unmarked) names() []string {
 	return out
 }
 
+// modelNeeds are the models an account must have room for to take a
+// conversation: the one it is on, and those whose limits cut its turns short
+// since it is.
+type modelNeeds struct {
+	on  string
+	hit []string
+}
+
+// of is the model the conversation in transcript is on, "" when not known.
+func (m *modelNeeds) of(a tool.Adapter, transcript string) string {
+	r, ok := a.(tool.Modeler)
+	if !ok || transcript == "" {
+		return m.on
+	}
+	if on := r.LastModel(transcript); on != "" && on != m.on {
+		if m.on != "" {
+			m.hit = nil // the user changed it
+		}
+		m.on = on
+	}
+	return m.on
+}
+
+func (m *modelNeeds) now(a tool.Adapter, transcript string) []string {
+	var out []string
+	if on := m.of(a, transcript); on != "" {
+		out = append(out, on)
+	}
+	for _, h := range m.hit {
+		if !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// after is now, with the model whose limit ev reports.
+func (m *modelNeeds) after(a tool.Adapter, transcript string, ev tool.SessionEvent) []string {
+	_ = m.of(a, transcript)
+	if hit := tool.LimitedModel(ev.Text); hit != "" && ev.Failure == tool.FailLimit && !slices.Contains(m.hit, hit) {
+		m.hit = append(m.hit, hit)
+		if m.on == "" {
+			m.on = hit // it ended before the first answer
+		}
+	}
+	return m.now(a, transcript)
+}
+
 // onFailure handles a turn that ended on an error: it marks the profile and
-// names the profile to continue on. halted is what is still open: with no
-// profile named, the turn waits. A mark that cannot be saved is said, and
-// avoid keeps this session off the profile instead.
-func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked) (next, prompt, why string, halted *halt) {
+// names the profile to continue on, one with room for models. halted is what
+// is still open: with no profile named, the turn waits. A mark that cannot be
+// saved is said, and avoid keeps this session off the profile instead.
+func onFailure(ctx context.Context, o Options, started *config.Config, name string, ev tool.SessionEvent, avoid unmarked, models ...string) (next, prompt, why string, halted *halt) {
 	a, f := o.Tool, ev.Failure
-	halted = &halt{why: name + " hit " + failureText(f), at: time.Now(), winding: ev.Grace, failed: map[string]Onward{}}
+	halted = &halt{why: name + " hit " + failureText(f, ev.Text), at: time.Now(), winding: ev.Grace, failed: map[string]Onward{}}
+	if f == tool.FailLimit {
+		halted.model = tool.LimitedModel(ev.Text)
+	}
 	pass := func() time.Time {
 		until := tool.ResetTime(ev.Text, config.Now())
 		switch {
 		case f == tool.FailBusy:
 			until = config.Now().Add(busyFor)
-		case until.IsZero():
+		case until.IsZero(), halted.model != "":
 			until = config.Now().Add(unmarkedFor)
 		}
 		avoid[name] = until
@@ -815,11 +875,11 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 		return "", "", "", nil
 	}
 	if markErr != nil {
-		o.tell(Warn, "%s: could not save that %s hit %s (%v); other sessions may still pick it; this one passes it over until %s", a.ID(), name, failureText(f), markErr, pass().Local().Format("15:04"))
+		o.tell(Warn, "%s: could not save that %s hit %s (%v); other sessions may still pick it; this one passes it over until %s", a.ID(), name, failureText(f, ev.Text), markErr, pass().Local().Format("15:04"))
 	}
 	preferred, _ := cfg.Preferred(a.ID(), "")
 	apart := profiles.Apart(cfg, a.ID(), name)
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, append(slices.Clone(apart), avoid.names()...))
+	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, append(slices.Clone(apart), avoid.names()...), models...)
 	if pick.Name == "" && len(apart) > 0 {
 		o.tell(Warn, "%s: %s cannot receive this conversation because history is not fully shared (aims doctor)", a.ID(), profiles.Names(apart, ", "))
 	}
@@ -839,8 +899,8 @@ func onFailure(ctx context.Context, o Options, started *config.Config, name stri
 
 // onWait looks, while every account is limited, for one that works before
 // the soonest reset: its mark cleared (aims clear, a live check elsewhere)
-// or, with live, the provider saying so now.
-func onWait(ctx context.Context, o Options, name string, live bool, avoid []string) profiles.Pick {
+// or, with live, the provider saying so now. It has room for models.
+func onWait(ctx context.Context, o Options, name string, live bool, avoid []string, models ...string) profiles.Pick {
 	a := o.Tool
 	cfg, err := config.LoadIn(o.project)
 	if err != nil {
@@ -857,7 +917,7 @@ func onWait(ctx context.Context, o Options, name string, live bool, avoid []stri
 		profiles.AskFree(ctx, cfg, a, names)
 	}
 	preferred, _ := cfg.Preferred(a.ID(), "")
-	return profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, apart)
+	return profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), a, preferred, apart, models...)
 }
 
 // waitAt is when a conversation waiting for pick goes on: the time, with the
@@ -875,8 +935,9 @@ func waitAt(pick profiles.Pick) string {
 // once it works again, or the next usable one when this one is about to
 // run out or is on hold. Under StrategyResetFirst only the latter: a
 // conversation is not moved off a usable account because another one now
-// resets sooner, so it does not bounce as reset times change.
-func onStop(ctx context.Context, o Options, name, held string, avoid []string) (next, why string) {
+// resets sooner, so it does not bounce as reset times change. The profile
+// has room for models.
+func onStop(ctx context.Context, o Options, name, held string, avoid []string, models ...string) (next, why string) {
 	cfg, err := config.LoadIn(o.project)
 	if err != nil {
 		return "", ""
@@ -886,14 +947,17 @@ func onStop(ctx context.Context, o Options, name, held string, avoid []string) (
 		preferred = held
 	}
 	avoid = slices.DeleteFunc(slices.Clone(avoid), func(n string) bool { return n == name })
-	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), o.Tool, preferred, append(profiles.Apart(cfg, o.Tool.ID(), name), avoid...))
+	pick := profiles.Choose(ctx, cfg, config.LoadStateFor(cfg), o.Tool, preferred, append(profiles.Apart(cfg, o.Tool.ID(), name), avoid...), models...)
 	switch {
 	case pick.Name == "" || pick.Name == name:
 		return "", ""
 	}
 	if i := slices.IndexFunc(pick.Skipped, func(e profiles.Evaluation) bool { return e.Name == name }); i >= 0 {
-		if e := pick.Skipped[i]; e.Held && len(e.Problems()) == 0 {
+		switch e := pick.Skipped[i]; {
+		case e.Held && len(e.Problems()) == 0:
 			return pick.Name, name + " is on hold; this conversation moves to " + pick.Name
+		case e.Model != "":
+			return pick.Name, name + " is about to run out of " + e.Model + "; this conversation moves to " + pick.Name
 		}
 		return pick.Name, name + " is about to run out; this conversation moves to " + pick.Name
 	}
@@ -911,6 +975,13 @@ const (
 	FolderFile = "folder"
 	ToolFile   = "tool"
 )
+
+func size(path string) int64 {
+	if fi := fsx.Stat(path); fi != nil {
+		return fi.Size()
+	}
+	return 0
+}
 
 func isDir(path string) bool {
 	fi := fsx.Stat(path)

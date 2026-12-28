@@ -76,6 +76,15 @@ func TestResumeArgs(t *testing.T) {
 	if want := []string{"--add-dir", "a", "--model", "claude-opus-5-5", "--effort", "low", "--permission-mode", "auto", "--resume", "S"}; !slices.Equal(got, want) {
 		t.Errorf("as at the last turn:\n got %q\nwant %q", got, want)
 	}
+	// The model picked since, with the effort of the last answer.
+	testutil.Write(t, transcript, `{"type":"user","message":{"content":"<local-command-stdout>Set model to `+"`claude-haiku-5-5`"+`</local-command-stdout>"}}
+{"type":"assistant","requestedModel":"claude-opus-5-5","effort":"low"}
+{"type":"user","message":{"content":"<local-command-stdout>Set model to `+"`Fable 5.2`"+` and saved as your default for new sessions</local-command-stdout>"}}
+`)
+	got, _ = a.ResumeArgs(bin, start, tool.Resume{ID: "S", Transcript: transcript})
+	if want := []string{"--permission-mode", "plan", "--add-dir", "a", "--model", "claude-fable-5-2", "--effort", "low", "--resume", "S"}; !slices.Equal(got, want) {
+		t.Errorf("after /model:\n got %q\nwant %q", got, want)
+	}
 	// A mode carried over turns off bypassing permissions from the start.
 	got, _ = a.ResumeArgs(bin, []string{"--dangerously-skip-permissions"}, tool.Resume{ID: "S", Mode: "plan"})
 	if want := []string{"--permission-mode", "plan", "--resume", "S"}; !slices.Equal(got, want) {
@@ -348,11 +357,113 @@ func TestStopFailureRespectsErrorType(t *testing.T) {
 		{"billing_error", "cannot verify card", tool.FailNone},
 		{"billing_error", "credit balance is too low", tool.FailLimit},
 		{"", "usage limit reached", tool.FailLimit},
+		// One model's limit comes under several codes.
+		{"rate_limit", "You've hit your Fable limit", tool.FailLimit},
+		{"invalid_request", "Prompt is too long · automatic compaction failed: You've hit your Fable limit", tool.FailLimit},
 	} {
 		raw := []byte(`{"hook_event_name":"StopFailure","session_id":"S","error":"` + tc.kind + `","error_details":"` + tc.text + `"}`)
 		ev, ok := (&Adapter{}).HookEvent(raw)
 		if !ok || ev.Succeeded || ev.Started || ev.Failure != tc.want || (ev.Failure == tool.FailNone && ev.Text != "") {
 			t.Errorf("%q: got %v, %v", tc.kind, ev.Failure, ok)
 		}
+	}
+}
+
+func TestLastModel(t *testing.T) {
+	said := func(text string) string {
+		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": "<local-command-stdout>" + text + "</local-command-stdout>"}})
+		return string(b) + "\n"
+	}
+	const (
+		opus  = `{"type":"assistant","requestedModel":"claude-opus-5-5"}` + "\n"
+		cut   = `{"type":"assistant","isApiErrorMessage":true,"requestedModel":"claude-fable-5-2"}` + "\n"
+		agent = `{"type":"assistant","isSidechain":true,"requestedModel":"claude-haiku-5-5"}` + "\n"
+	)
+	for name, c := range map[string]struct{ transcript, want string }{
+		"last answer":       {opus + agent + cut, "Opus"},
+		"1M context":        {`{"type":"assistant","requestedModel":"claude-sonnet-5-5[1m]"}` + "\n", "Sonnet"},
+		"picked by name":    {opus + said("Set model to `Fable 5.2` and saved as your default for new sessions"), "Fable"},
+		"picked by id":      {opus + said("Set model to `claude-fable-5-2`"), "Fable"},
+		"kept":              {opus + said("Kept model as `Fable 5.2`"), "Opus"},
+		"answered since":    {said("Set model to `Fable 5.2`") + opus, "Opus"},
+		"quoted by someone": {opus + `{"type":"user","message":{"content":"it says <local-command-stdout>Set model to ` + "`Fable 5.2`" + `"}}` + "\n", "Opus"},
+		"a model of others": {`{"type":"assistant","requestedModel":"my-gateway-model"}` + "\n", ""},
+		"nothing said":      {"", ""},
+	} {
+		path := filepath.Join(t.TempDir(), "t.jsonl")
+		testutil.Write(t, path, c.transcript)
+		if got := New().LastModel(path); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestStartModel(t *testing.T) {
+	t.Setenv("ANTHROPIC_MODEL", "")
+	t.Setenv("ANTHROPIC_DEFAULT_MODEL", "")
+	root := t.TempDir()
+	home, dir := tool.Home{Dir: filepath.Join(root, "home")}, filepath.Join(root, "work")
+	model := func(args ...string) string { return New().StartModel(home, dir, args) }
+	if got := model("fix it"); got != "" {
+		t.Errorf("nothing says: %q", got)
+	}
+	t.Setenv("ANTHROPIC_DEFAULT_MODEL", "opus")
+	if got := model(); got != "Opus" {
+		t.Errorf("the environment's default: %q", got)
+	}
+	testutil.Write(t, filepath.Join(home.Dir, "settings.json"), `{"model":"fable"}`)
+	if got := model(); got != "Fable" {
+		t.Errorf("home: %q", got)
+	}
+	testutil.Write(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"claude-haiku-5-5"}`)
+	if got := model(); got != "Haiku" {
+		t.Errorf("project: %q", got)
+	}
+	testutil.Write(t, filepath.Join(dir, ".claude", "settings.local.json"), `{"model":"sonnet[1m]"}`)
+	if got := model(); got != "Sonnet" {
+		t.Errorf("local: %q", got)
+	}
+	t.Setenv("ANTHROPIC_MODEL", "claude-fable-5-2")
+	if got := model(); got != "Fable" {
+		t.Errorf("environment: %q", got)
+	}
+	for _, args := range [][]string{{"-p", "--model", "opus", "hi"}, {"--model=claude-opus-5-6", "hi"}} {
+		if got := model(args...); got != "Opus" {
+			t.Errorf("%q: %q", args, got)
+		}
+	}
+	for _, m := range []string{"default", "opusplan", "best"} {
+		if got := model("--model", m); got != "" {
+			t.Errorf("%s stands for %q", m, got)
+		}
+	}
+	if got := model("--", "--model", "opus"); got != "Fable" {
+		t.Errorf("a prompt was read as a flag: %q", got)
+	}
+}
+
+// Claude Code asks before a model goes on with credits, and ends the turn
+// without an error code when nobody answers.
+func TestUnansweredCreditsQuestion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "S.jsonl")
+	line := func(more, text string) string {
+		return `{"type":"assistant","sessionId":"S","isApiErrorMessage":true,"apiError":"consent_unanswered"` + more + `,"message":{"content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	}
+	const asks = "Claude stopped here because Fable 5.2 now requires usage credits. Switch models with /model, or send a message to choose again."
+	testutil.Write(t, path, line("", asks)) // from before
+	start := []tool.SessionEvent{{Session: "S", Transcript: path, Started: true}}
+	poll := withGrace(func() []tool.SessionEvent { evs := start; start = nil; return evs })
+	if evs := poll(); len(evs) != 1 {
+		t.Fatalf("read an old question: %+v", evs)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	_, _ = f.WriteString(line(`,"isSidechain":true`, asks) + line("", "Claude stopped here.") + line("", asks))
+	evs := poll()
+	if len(evs) != 1 || evs[0].Failure != tool.FailLimit || evs[0].Session != "S" || tool.LimitedModel(evs[0].Text) != "Fable" {
+		t.Errorf("got %+v", evs)
 	}
 }

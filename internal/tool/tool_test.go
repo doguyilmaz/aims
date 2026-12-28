@@ -29,14 +29,15 @@ func TestClassify(t *testing.T) {
 		"You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit": FailLimit,
 		"You’ve hit your org’s monthly usage limit":                                                           FailLimit,
 		"You're out of usage credits. Run /usage-credits to keep using Fable":                                 FailLimit,
-		"You're out of extra usage":                                                                              FailLimit,
-		"You've reached your Fable limit for this week.":                                                         FailLimit,
-		"You've hit your Fable 5 limit · resets Dec 25 at 1pm":                                                   FailLimit,
-		"You've hit your individual spend limit · ask your admin for a higher limit":                             FailLimit,
-		"You've hit your individual usage limit":                                                                 FailLimit,
-		"You've hit your team's shared budget · ask your admin to raise it":                                      FailLimit,
-		"You've hit your channel's monthly spend limit":                                                          FailLimit,
-		"Fable 5 requires usage credits":                                                                         FailLimit,
+		"You're out of extra usage":                                                  FailLimit,
+		"You've reached your Fable limit for this week.":                             FailLimit,
+		"You've hit your Fable 5 limit · resets Dec 25 at 1pm":                       FailLimit,
+		"You've hit your individual spend limit · ask your admin for a higher limit": FailLimit,
+		"You've hit your individual usage limit":                                     FailLimit,
+		"You've hit your team's shared budget · ask your admin to raise it":          FailLimit,
+		"You've hit your channel's monthly spend limit":                              FailLimit,
+		"Fable 5 requires usage credits":                                             FailLimit,
+		"Claude stopped here because Fable 5.2 now requires usage credits. Switch models with /model, or send a message to choose again.": FailLimit,
 		"Fast mode requires usage credits":                                                                       FailNone,
 		"Your workspace is out of credits. Add credits to continue.":                                             FailLimit,
 		"Your organization has reached its spend limit.":                                                         FailLimit,
@@ -88,6 +89,30 @@ func TestWindows(t *testing.T) {
 	for in, want := range cases {
 		if got := LimitWindow(in); got != want {
 			t.Errorf("LimitWindow(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestLimitedModel(t *testing.T) {
+	for in, want := range map[string]string{
+		"You've hit your Fable limit · resets Nov 22 at 7am (Europe/Istanbul)":                                        "Fable",
+		"You've hit your Fable 5.1 limit":                                                                             "Fable",
+		"Opus weekly limit reached ∙ resets Oct 9, 11am":                                                              "Opus",
+		"Prompt is too long · automatic compaction failed: You've hit your Fable limit · resets Nov 22 at 7am":        "Fable",
+		"Fable limit reached · continuing on Fable 5.1 uses usage credits, and the prompt to confirm went unanswered": "Fable",
+		"Fable 5.1 now uses usage credits · the prompt to confirm went unanswered":                                    "Fable",
+		"You're out of usage credits. Run /usage-credits to keep using Fable":                                         "Fable",
+		"You've hit your usage limit for GPT-5.3-Codex-Spark. Switch to another model now, or try again at 3:14 PM.":  "gpt-5.3-codex-spark",
+		// The account's, or no telling whose.
+		"You've hit your session limit · resets 5pm":    "",
+		"You've hit your weekly limit":                  "",
+		"You've hit your usage limit. Try again later.": "",
+		"You've hit your Newname limit":                 "",
+		"You're out of usage credits":                   "",
+		"Fable is a fine model":                         "",
+	} {
+		if got := LimitedModel(in); got != want {
+			t.Errorf("LimitedModel(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -165,9 +190,11 @@ func TestResetTime(t *testing.T) {
 		"You've hit your weekly limit · resets Jun 4 at 1pm (Europe/Istanbul)":                          time.Date(2026, 6, 4, 13, 0, 0, 0, loc),
 		"You've hit your weekly limit · resets Jan 3, 2027 at 9:30am":                                   time.Date(2027, 1, 3, 9, 30, 0, 0, loc),
 		"You've hit your org's monthly spend limit · your 5-hour limit resets 5:20pm (Europe/Istanbul)": time.Date(2026, 6, 1, 17, 20, 0, 0, loc),
-		// The account's other models work, so it must not rest until then.
-		"Opus weekly limit reached ∙ resets Oct 9, 11am":                   {},
-		"You've hit your Fable limit · resets Jun 4 at 1pm":                {},
+		"Opus weekly limit reached ∙ resets Oct 9, 11am":                                                time.Date(2026, 10, 9, 11, 0, 0, 0, loc),
+		"You've hit your Fable limit · resets Jun 4 at 1pm":                                             time.Date(2026, 6, 4, 13, 0, 0, 0, loc),
+		// A model aims cannot name counts for the account, whose other models
+		// work: it must not rest until then.
+		"You've hit your Newname limit · resets Jun 4 at 1pm":              {},
 		"Weekly limit reached ∙ resets Jan 3, 9:30am (Europe/Istanbul)":    time.Date(2027, 1, 3, 9, 30, 0, 0, loc),
 		"You've hit your usage limit. Try again at May 2nd, 2026 3:14 PM.": {}, // in the past
 		"You've hit your usage limit.":                                     {},

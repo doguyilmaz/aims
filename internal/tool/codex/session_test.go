@@ -629,3 +629,47 @@ func TestResumeLegacyCLIClassification(t *testing.T) {
 		}
 	}
 }
+
+func TestLastModel(t *testing.T) {
+	turn := func(model string) string {
+		return `{"type":"turn_context","payload":{"cwd":"/work","model":"` + model + `"}}` + "\n"
+	}
+	for name, c := range map[string]struct{ rollout, want string }{
+		"last turn":        {turn("gpt-5.4") + turn("GPT-5.3-Codex-Spark"), "gpt-5.3-codex-spark"},
+		"on the reserve":   {turn("gpt-5.4") + turn(reserveModel), "gpt-5.4"},
+		"only the reserve": {turn(reserveModel), ""},
+		"nothing said":     {"", ""},
+	} {
+		path := filepath.Join(t.TempDir(), "rollout.jsonl")
+		testutil.Write(t, path, c.rollout)
+		if got := New().LastModel(path); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestStartModel(t *testing.T) {
+	home := tool.Home{Dir: t.TempDir()}
+	model := func(args ...string) string { return New().StartModel(home, "", args) }
+	if got := model("fix it"); got != "" {
+		t.Errorf("nothing says: %q", got)
+	}
+	testutil.Write(t, filepath.Join(home.Dir, "config.toml"), "model = \"gpt-5.4\"\n[profiles.fast]\nmodel = \"gpt-5.3-codex-spark\"\n")
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{"gpt-5.4", nil},
+		{"gpt-5.4", []string{"exec", "--", "-m", "o5"}},
+		{"gpt-5.3-codex-spark", []string{"exec", "-m", "GPT-5.3-Codex-Spark", "hi"}},
+		{"o5", []string{"--model=o5"}},
+		{"o5", []string{"-c", `model="o5"`}},
+		{"gpt-5.4", []string{"-c", "model_reasoning_effort=low"}},
+		{"", []string{"-p", "fast"}},
+		{"o5", []string{"-p", "fast", "-m", "o5"}},
+	} {
+		if got := model(c.args...); got != c.want {
+			t.Errorf("%q: %q, want %q", c.args, got, c.want)
+		}
+	}
+}

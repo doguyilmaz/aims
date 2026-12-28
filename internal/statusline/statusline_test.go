@@ -83,18 +83,28 @@ func TestRender(t *testing.T) {
 		{[]tool.Window{w("5h", 11, time.Hour)}, nil, "", "work ▰▱▱▱▱  11% · not via aims"},
 	}
 	for _, c := range cases {
-		if got := render(cfg, "work", c.windows, c.ps, c.mode, "personal", next, now, false); got != c.want {
+		if got := render(cfg, "work", c.windows, c.ps, c.mode, "personal", next, now, false, ""); got != c.want {
 			t.Errorf("got  %q\nwant %q", got, c.want)
 		}
 	}
-	if got := render(cfg, "work", []tool.Window{w("5h", 97, time.Hour)}, nil, profiles.Watched, "", func() string { return "" }, now, false); got != "work ▰▰▰▰▰  97% ↻1h · auto" {
+	if got := render(cfg, "work", []tool.Window{w("5h", 97, time.Hour)}, nil, profiles.Watched, "", func() string { return "" }, now, false, ""); got != "work ▰▰▰▰▰  97% ↻1h · auto" {
 		t.Errorf("no other account: %q", got)
+	}
+	// Only a session on the model that ran out moves on.
+	fable := &config.ProfileState{Models: map[string]config.ModelLimit{"Fable": {Until: now.Add(48 * time.Hour)}}}
+	for model, want := range map[string]string{
+		"Fable": "work Fable limited ↻2d ▰▱▱▱▱  11% → personal",
+		"Opus":  "work ▰▱▱▱▱  11% · auto → personal",
+	} {
+		if got := render(cfg, "work", []tool.Window{w("5h", 11, time.Hour)}, fable, profiles.Watched, "personal", next, now, false, model); got != want {
+			t.Errorf("%s: %q, want %q", model, got, want)
+		}
 	}
 	// The account's own weekly threshold moves the session sooner.
 	own := &config.Config{Failover: config.Failover{Threshold: 95}, Tools: map[tool.ID]*config.Tool{
 		"claude": {Profiles: map[string]*config.Profile{"work": {WeeklyThreshold: 60}}},
 	}}
-	if got := render(own, "work", []tool.Window{w("5h", 11, time.Hour), w("7d", 61, 48*time.Hour)}, nil, profiles.Watched, "personal", next, now, false); got != "work ▰▱▱▱▱  11% · 7d 61% → personal" {
+	if got := render(own, "work", []tool.Window{w("5h", 11, time.Hour), w("7d", 61, 48*time.Hour)}, nil, profiles.Watched, "personal", next, now, false, ""); got != "work ▰▱▱▱▱  11% · 7d 61% → personal" {
 		t.Errorf("own weekly threshold: %q", got)
 	}
 }
@@ -139,7 +149,7 @@ func TestRenderEffectiveCooldown(t *testing.T) {
 				text := render(cfg, "work", []tool.Window{window}, ps, mode, "personal", func() string {
 					nextCalled = true
 					return "personal"
-				}, now, false)
+				}, now, false, "")
 				wantLimited := kind != "reset" && kind != "busy" && kind != "expired"
 				if strings.Contains(text, "limited") != wantLimited || strings.Contains(text, "retry in 2m") != (kind == "busy") {
 					t.Fatalf("%s/%s: misleading cooldown: %q", kind, mode, text)
